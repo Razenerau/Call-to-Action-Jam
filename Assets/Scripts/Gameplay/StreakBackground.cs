@@ -333,7 +333,6 @@ public class StreakBackground : MonoBehaviour
         if (_capture == null || _capture.width != w || _capture.height != h)
         {
             if (_capture != null) { _capture.Release(); Destroy(_capture); }
-        if (_overlayCanvas != null) Destroy(_overlayCanvas);
             _capture = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Bilinear, name = "Streak Transition Capture" };
         }
         try
@@ -710,5 +709,6 @@ public class StreakBackground : MonoBehaviour
         if (_fractalTexture != null) Destroy(_fractalTexture);
         if (_pixelated != null) RenderTexture.ReleaseTemporary(_pixelated);
         if (_capture != null) { _capture.Release(); Destroy(_capture); }
+        if (_overlayCanvas != null) Destroy(_overlayCanvas);
     }
 }
