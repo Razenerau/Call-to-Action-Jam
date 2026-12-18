@@ -12,7 +12,7 @@ using UnityEngine.UI;
 //   tier 3 (30 keys)  - dancing pigeons appear while the colors keep changing
 //   tier 4 (50 keys)  - moving rainbow gradient
 //   tier 5 (75 keys)  - rainbow 1s and 0s falling like in the Matrix
-//   tier 6 (100 keys) - rainbow Mandelbrot set, zooming in forever (a seamless loop)
+//   tier 6 (100 keys) - rainbow Mandelbrot set, zooming into its mini copy forever (a seamless loop)
 // Every change of screen (losing the streak too) pixelates the monitor screen, flashes it white
 // and fades into the next screen. Turn UseTransition off to switch straight away.
 public class StreakBackground : MonoBehaviour
@@ -51,6 +51,14 @@ public class StreakBackground : MonoBehaviour
     [Tooltip("Frame line thickness, in canvas units.")]
     public float FrameThickness = 6f;
     [Range(0f, 1f)] public float FrameStartAlpha = 0.9f;
+
+    [Header("Mandelbrot (last tier)")]
+    [Tooltip("Where the whole Mandelbrot shape sits on the monitor (0-1 across, 0-1 up). It's on the left by default, clear of the letter window.")]
+    public Vector2 FractalFocus = new Vector2(0.03f, 0.5f);
+    [Tooltip("How much of the set fits across the monitor at the start of each loop. Smaller shows a bigger shape.")]
+    public float FractalStartWidth = 10f;
+    [Tooltip("Seconds for one loop, from the whole shape to the mini copy that looks just like it.")]
+    public float FractalLoopSeconds = 8f;
 
     [Header("Matrix 1s and 0s")]
     [Tooltip("How many times per second each column flips one of its 1s and 0s. 0 turns flipping off.")]
@@ -92,14 +100,13 @@ public class StreakBackground : MonoBehaviour
     private const int MatrixRows = 22;
     private const int FractalWidth = 120;
     private const int FractalHeight = 80;
-    private const double FractalCenterX = 0.0;  // c = i
-    private const double FractalCenterY = 1.0;
-    private const double FractalRepeatZoom = 5.656854249492381;          // |4 + 4i|
-    private const double FractalRepeatTurn = System.Math.PI / 4.0;        // 45 degrees
-    private const double FractalLoopStart = 3.0;                          // loop once 5.66^3 = 181x deep
-    private const double FractalLoopsPerSecond = 0.26;
-    private const double FractalColorBand = 6.0;
-    private const int FractalMaxIterations = 250;
+    // The period-3 mini Mandelbrot on the antenna (nucleus -1.7549) is a 0.01812x copy of the whole set.
+    // Zooming towards the point the two share (FractalFocusC) by 1 / 0.01812 = 55x turns the whole set
+    // into the mini copy, so the zoom can start over from there.
+    private const double FractalMiniScale = 0.01812;
+    private const double FractalFocusC = -1.754877666246693 / (1.0 - FractalMiniScale); // -1.7873
+    private const double FractalColorBand = 8.0;
+    private const float FractalCrossfade = 0.25f; // last quarter of each loop blends back into the start
 
     // Creates the layer as the first child of the Background image so the window, keys and NPCs stay on top.
     public static StreakBackground Create(Image background)
@@ -612,9 +619,7 @@ public class StreakBackground : MonoBehaviour
         if (_fractal.gameObject.activeSelf)
         {
             _fractalTime += Time.deltaTime;
-            // Once looping, keep the clock small so it never loses precision.
-            if (_fractalTime * FractalLoopsPerSecond > FractalLoopStart + 1.0)
-                _fractalTime -= (float)(1.0 / FractalLoopsPerSecond);
+            if (_fractalTime >= FractalLoopSeconds) _fractalTime -= FractalLoopSeconds;
             _fractalTimer += Time.deltaTime;
             if (_fractalTimer >= 1f / 20f) // redraw 20 times a second
             {
@@ -649,58 +654,63 @@ public class StreakBackground : MonoBehaviour
         col.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
     }
 
-    // Zooms towards c = i, a point where the Mandelbrot set repeats itself: zooming in 5.66x and
-    // turning 45 degrees gives (almost exactly) the same picture again. So after a short zoom in from
-    // the whole set, the picture loops forever with no seam and the work per frame stays the same,
-    // which keeps it cheap on phones and in the browser.
+    // Zooms from the whole Mandelbrot shape into the mini copy on its antenna, over and over.
+    // Near the end of each loop the picture blends back into the start, so there's no jump,
+    // and the work per frame stays about the same, which keeps it cheap on phones and in the browser.
     private void DrawMandelbrot()
     {
-        double s = _fractalTime * FractalLoopsPerSecond;          // how many "repeats" deep we are
+        float loop = Mathf.Repeat(_fractalTime / Mathf.Max(0.5f, FractalLoopSeconds), 1f);
+        float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(1f - FractalCrossfade, 1f, loop));
+        float hueShift = Time.time * 0.15f;
 
-        double zoom = System.Math.Pow(FractalRepeatZoom, s);
-        double angle = -FractalRepeatTurn * s;
-        double cos = System.Math.Cos(angle), sin = System.Math.Sin(angle);
-        double scale = 3.0 / (FractalWidth * zoom);
-        // Each repeat takes 2 more steps to escape, so shift the colors back to match.
-        float hueShift = (float)(-2.0 * s / FractalColorBand) + Time.time * 0.15f;
+        double width = FractalStartWidth * System.Math.Pow(FractalMiniScale, loop);
+        double scale = width / FractalWidth;
+        double shallowScale = scale / FractalMiniScale; // the same moment one loop earlier: what we blend into
+        int maxIter = 150 + (int)(250 * loop);
 
         for (int py = 0; py < FractalHeight; py++)
         {
-            double y = (py - FractalHeight * 0.5) * scale;
+            double y = py - FractalFocus.y * FractalHeight;
             for (int px = 0; px < FractalWidth; px++)
             {
-                double x = (px - FractalWidth * 0.5) * scale;
-                double cr = FractalCenterX + x * cos - y * sin;
-                double ci = FractalCenterY + x * sin + y * cos;
-                double zr = 0, zi = 0, r2 = 0;
-                int n = 0;
-                while (n < FractalMaxIterations)
+                double x = px - FractalFocus.x * FractalWidth;
+                Color color = MandelbrotColor(FractalFocusC + x * scale, y * scale, maxIter, hueShift);
+                if (blend > 0f)
                 {
-                    double tmp = zr * zr - zi * zi + cr;
-                    zi = 2.0 * zr * zi + ci;
-                    zr = tmp;
-                    n++;
-                    r2 = zr * zr + zi * zi;
-                    if (r2 > 65536.0) break;
+                    Color start = MandelbrotColor(FractalFocusC + x * shallowScale, y * shallowScale, 150, hueShift);
+                    color = Color.Lerp(color, start, blend);
                 }
-
-                Color32 c;
-                if (n >= FractalMaxIterations)
-                {
-                    c = new Color32(0, 0, 0, 255);
-                }
-                else
-                {
-                    // Smooth escape count, so the color bands blend instead of stepping.
-                    double nu = n + 1 - System.Math.Log(System.Math.Log(r2) * 0.5) / System.Math.Log(2.0);
-                    c = Color.HSVToRGB(Mathf.Repeat((float)(nu / FractalColorBand) + hueShift, 1f), 0.85f, 1f);
-                }
-                _fractalPixels[py * FractalWidth + px] = c;
+                _fractalPixels[py * FractalWidth + px] = color;
             }
         }
 
         _fractalTexture.SetPixels32(_fractalPixels);
         _fractalTexture.Apply(false);
+    }
+
+    private static Color MandelbrotColor(double cr, double ci, int maxIter, float hueShift)
+    {
+        // Skip the big inside parts (main cardioid and the bulb to its left) without iterating.
+        double xq = cr - 0.25, ci2 = ci * ci;
+        double q = xq * xq + ci2;
+        if (q * (q + xq) <= 0.25 * ci2 || (cr + 1.0) * (cr + 1.0) + ci2 <= 0.0625) return Color.black;
+
+        double zr = 0, zi = 0, r2 = 0;
+        int n = 0;
+        while (n < maxIter)
+        {
+            double tmp = zr * zr - zi * zi + cr;
+            zi = 2.0 * zr * zi + ci;
+            zr = tmp;
+            n++;
+            r2 = zr * zr + zi * zi;
+            if (r2 > 65536.0) break;
+        }
+        if (n >= maxIter) return Color.black;
+
+        // Smooth escape count, so the color bands blend instead of stepping.
+        double nu = n + 1 - System.Math.Log(System.Math.Log(r2) * 0.5) / System.Math.Log(2.0);
+        return Color.HSVToRGB(Mathf.Repeat((float)(nu / FractalColorBand) + hueShift, 1f), 0.85f, 1f);
     }
 
     private void OnDestroy()
