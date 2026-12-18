@@ -207,7 +207,7 @@ public class KeyboardManager : MonoBehaviour
 
         string text = $"Streak {_streak.Count}  x{_streak.Multiplier:0.00}";
         if (_streak.IsMaxed) text += " MAX";
-        else text += $"  (next at {_streak.NextTierStreak})";
+        //else text += $"  (next at {_streak.NextTierStreak})";
         StreakText.text = text;
 
         if (tierUp)
