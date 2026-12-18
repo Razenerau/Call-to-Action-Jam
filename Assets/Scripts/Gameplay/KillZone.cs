@@ -38,6 +38,9 @@ public class KillZone : MonoBehaviour
 
     public KillZoneType Type = KillZoneType.Pigeon;
 
+    [Tooltip("0 for the clicker screen, 1 for the city view. NPCs only see zones of their own group.")]
+    public int Group;
+
     [Tooltip("Drop an NPC within this distance (canvas units) of the zone to kill it here.")]
     public float Radius = 130f;
 
@@ -90,25 +93,32 @@ public class KillZone : MonoBehaviour
 
     #region Highlight
 
-    public static void SetAllHighlighted(bool on)
+    public static void SetAllHighlighted(bool on, int group = 0)
     {
-        foreach (KillZone zone in All) zone.SetHighlighted(on);
+        foreach (KillZone zone in All) if (zone.Group == group) zone.SetHighlighted(on);
+    }
+
+    public static int CountInGroup(int group)
+    {
+        int n = 0;
+        foreach (KillZone zone in All) if (zone.Group == group) n++;
+        return n;
     }
 
     // Marks the zone the NPC would land in if dropped now.
-    public static void UpdateHover(Vector3 worldPosition)
+    public static void UpdateHover(Vector3 worldPosition, int group = 0)
     {
-        KillZone target = FindDropTarget(worldPosition);
-        foreach (KillZone zone in All) zone.SetHovered(zone == target);
+        KillZone target = FindDropTarget(worldPosition, group);
+        foreach (KillZone zone in All) if (zone.Group == group) zone.SetHovered(zone == target);
     }
 
-    public static KillZone FindDropTarget(Vector3 worldPosition)
+    public static KillZone FindDropTarget(Vector3 worldPosition, int group = 0)
     {
         KillZone best = null;
         float bestDistance = float.MaxValue;
         foreach (KillZone zone in All)
         {
-            if (zone == null || !zone.isActiveAndEnabled || zone.IsBusy) continue;
+            if (zone == null || !zone.isActiveAndEnabled || zone.IsBusy || zone.Group != group) continue;
             float distance = zone.CanvasDistance(worldPosition);
             if (distance <= zone.Radius && distance < bestDistance)
             {
@@ -243,19 +253,21 @@ public class KillZone : MonoBehaviour
 
         if (container != null) container.SetSiblingIndex(containerIndex);
 
-        if (npc != null && EnemyController.Instance != null)
+        if (npc != null)
         {
             // The death sound and blood already played at the moment of death.
-            EnemyController.Instance.OnEnemyKilled(npc.gameObject, effectsPlayed: true);
+            if (npc.Killed != null) npc.Killed(npc);
+            else if (EnemyController.Instance != null) EnemyController.Instance.OnEnemyKilled(npc.gameObject, effectsPlayed: true);
         }
 
         IsBusy = false;
     }
 
     // Death sound (and blood for kills that leave any), right at the moment of death.
-    private static void Die(Vector3 worldPosition, bool blood)
+    private static void Die(NpcDragKill npc, Vector3 worldPosition, bool blood)
     {
-        if (EnemyController.Instance != null) EnemyController.Instance.PlayDeathEffects(worldPosition, blood);
+        if (npc != null && npc.DeathEffects != null) npc.DeathEffects(npc, worldPosition, blood);
+        else if (EnemyController.Instance != null) EnemyController.Instance.PlayDeathEffects(worldPosition, blood);
     }
 
     private Vector3 NpcLocal(NpcDragKill npc) => transform.InverseTransformPoint(npc.WorldCenter);
@@ -300,7 +312,7 @@ public class KillZone : MonoBehaviour
         flash.rectTransform.localScale = Vector3.one * 0.2f;
         flash.rectTransform.DOScale(1.5f, 0.25f);
         flash.DOFade(0f, 0.3f);
-        Die(npc.WorldCenter, true);
+        Die(npc, npc.WorldCenter, true);
         _visual.DOPunchPosition(new Vector3(-12f * _visual.localScale.x, 0, 0), 0.2f);
         npc.transform.DORotate(new Vector3(0, 0, 90), 0.25f);
         npc.Group.DOFade(0f, 0.45f);
@@ -324,7 +336,7 @@ public class KillZone : MonoBehaviour
         rotor.rectTransform.DORotate(new Vector3(0, 0, 360), 0.15f, RotateMode.FastBeyond360).SetLoops(-1, LoopType.Restart).SetEase(Ease.Linear);
         yield return new WaitForSeconds(0.25f);
 
-        Die(npc.WorldCenter, false);
+        Die(npc, npc.WorldCenter, false);
         _visual.DOLocalMoveY(_visual.localPosition.y + 700f, 0.8f).SetEase(Ease.InQuad);
         npc.transform.DOMoveY(npc.transform.position.y + 700f * (_canvas != null ? _canvas.scaleFactor : 1f), 0.8f).SetEase(Ease.InQuad);
         npc.Group.DOFade(0f, 0.8f);
@@ -350,7 +362,7 @@ public class KillZone : MonoBehaviour
         Image boom = PlaceholderShapes.AddImage(transform, "Boom", PlaceholderShapes.Circle, new Color(1f, 0.55f, 0.1f), new Vector2(80, 80), middle);
         boom.rectTransform.DOScale(3f, 0.35f);
         boom.DOFade(0f, 0.4f);
-        Die(transform.TransformPoint(middle), true);
+        Die(npc, transform.TransformPoint(middle), true);
         _visualGroup.alpha = 0f;
         npc.Group.alpha = 0f;
         yield return new WaitForSeconds(0.4f);
@@ -369,7 +381,7 @@ public class KillZone : MonoBehaviour
         npc.transform.DOScale(npc.transform.localScale * 0.2f, 0.25f);
         npc.Group.DOFade(0f, 0.25f);
         yield return new WaitForSeconds(0.25f);
-        Die(npc.WorldCenter, false);
+        Die(npc, npc.WorldCenter, false);
         if (_lid != null) yield return _lid.DOLocalRotate(Vector3.zero, 0.1f).WaitForCompletion();
         yield return _body.DOShakeAnchorPos(0.3f, 8f).WaitForCompletion();
         _body.anchoredPosition = Vector2.zero;
@@ -379,7 +391,7 @@ public class KillZone : MonoBehaviour
     {
         MoveNpcTo(npc, Vector3.zero, 0.15f);
         yield return new WaitForSeconds(0.15f);
-        Die(npc.WorldCenter, false);
+        Die(npc, npc.WorldCenter, false);
         npc.transform.DORotate(new Vector3(0, 0, 360), 0.4f, RotateMode.FastBeyond360);
         npc.transform.DOScale(Vector3.zero, 0.4f).SetEase(Ease.InBack);
         yield return new WaitForSeconds(0.45f);
@@ -389,7 +401,7 @@ public class KillZone : MonoBehaviour
     {
         MoveNpcTo(npc, Vector3.zero, 0.15f);
         yield return new WaitForSeconds(0.15f);
-        Die(npc.WorldCenter, false);
+        Die(npc, npc.WorldCenter, false);
         MoveNpcTo(npc, new Vector3(0, -25, 0), 0.6f);
         npc.Group.DOFade(0f, 0.6f);
         for (int i = 0; i < 4; i++)
@@ -414,7 +426,7 @@ public class KillZone : MonoBehaviour
         yield return new WaitForSeconds(0.28f);
 
         float scale = _canvas != null ? _canvas.scaleFactor : 1f;
-        Die(npc.WorldCenter, true);
+        Die(npc, npc.WorldCenter, true);
         npc.transform.DOMove(npc.transform.position + new Vector3(250f, 180f, 0) * scale, 0.4f);
         npc.transform.DORotate(new Vector3(0, 0, -720), 0.4f, RotateMode.FastBeyond360);
         npc.Group.DOFade(0f, 0.4f);

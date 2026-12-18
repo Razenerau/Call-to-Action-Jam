@@ -49,6 +49,9 @@ public class EnemyController : MonoBehaviour
 
         ReductionRate = 0;
         SetupNpcs();
+
+        // The city: NPCs on this screen are humans from its unlocked districts.
+        CityManager.Ensure(gameObject);
     }
 
     private void Start()
@@ -102,6 +105,8 @@ public class EnemyController : MonoBehaviour
     public void SpawnEnemy()
     {
         if (!SceneTimer.timerIsRunning) return;
+        CityManager city = CityManager.Instance;
+        if (city != null && city.IsOpen) return;
 
         if (Random.Range(0, 101) >= SpawnRate)
         {
@@ -121,13 +126,25 @@ public class EnemyController : MonoBehaviour
             inactiveEnemies.Add(child.gameObject);
         }
 
+        // Borrow a human from an unlocked district. Nobody left there means nobody shows up.
+        int district = -1;
+        if (city != null)
+        {
+            district = city.Model.TakeHumanForClicker();
+            if (district < 0) return;
+        }
+
         int randSprite = Random.Range(0, EnemySprites.Count);
         int randText = Random.Range(0, EnemyTexts.Count);
 
         inactiveEnemies[rand].GetComponentInChildren<Image>().sprite = EnemySprites[randSprite];
         inactiveEnemies[rand].GetComponentInChildren<TextMeshProUGUI>().text = EnemyTexts[randText];
         NpcDragKill drag = inactiveEnemies[rand].GetComponent<NpcDragKill>();
-        if (drag != null) drag.ResetForSpawn();
+        if (drag != null)
+        {
+            drag.ResetForSpawn();
+            drag.District = district;
+        }
 
         Button button = inactiveEnemies[rand].GetComponent<Button>();
         if (button != null) button.enabled = _clickToKillEnabled;
@@ -159,6 +176,9 @@ public class EnemyController : MonoBehaviour
                 GameManager.instance.RecoverStolenData(stolen, refund);
                 SpawnFloatingText(killPosition, refund, RefundTextColor, "+");
             }
+            // It was one of the city's humans: one fewer in its district.
+            if (drag.District >= 0 && CityManager.Instance != null) CityManager.Instance.Model.Kill(drag.District, true);
+            drag.District = -1;
             drag.ResetForPool();
         }
 
@@ -186,6 +206,13 @@ public class EnemyController : MonoBehaviour
     // NPCs on screen steal 2% of the player's data per second each (NPCs being held don't steal).
     void FixedUpdate()
     {
+        // While the city view is open the clicker is paused.
+        if (CityManager.Instance != null && CityManager.Instance.IsOpen)
+        {
+            ReductionRate = 0;
+            return;
+        }
+
         EachEnemyRate = GameManager.instance.CurrentResourceCount * 0.02f;
         BigDouble stolenPerEnemy = EachEnemyRate * Time.fixedDeltaTime;
 
