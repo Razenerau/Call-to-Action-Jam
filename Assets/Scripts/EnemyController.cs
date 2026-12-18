@@ -23,6 +23,13 @@ public class EnemyController : MonoBehaviour
     public GameObject FloatingTextPreFab;
     public GameObject FloatingTextParent;
 
+    [Header("Killing NPCs")]
+    [Tooltip("Killing an NPC gives back the data it stole times this. Special events can raise it.")]
+    public float KillRefundMultiplier = 1.1f;
+    [Tooltip("Off by default: NPCs are killed by drag and drop. Rare events can turn tap-to-kill on.")]
+    [SerializeField] private bool _clickToKillEnabled = false;
+    public Color RefundTextColor = new Color(0.22f, 1f, 0f, 1f);
+
     private void Awake()
     {
         if (Instance == null)
@@ -31,6 +38,42 @@ public class EnemyController : MonoBehaviour
         }
 
         ReductionRate = 0;
+        SetupNpcs();
+    }
+
+    // Adds drag-and-drop killing to every NPC and turns off the old tap-to-kill button.
+    private void SetupNpcs()
+    {
+        List<Transform> npcs = new List<Transform>();
+        foreach (GameObject enemy in EnemyList) if (enemy != null) npcs.Add(enemy.transform);
+        foreach (Transform child in ActiveEnemies) if (!npcs.Contains(child)) npcs.Add(child);
+        foreach (Transform child in InactiveEnemies) if (!npcs.Contains(child)) npcs.Add(child);
+
+        foreach (Transform npc in npcs)
+        {
+            NpcDragKill drag = npc.GetComponent<NpcDragKill>();
+            if (drag == null) drag = npc.gameObject.AddComponent<NpcDragKill>();
+            drag.Init();
+            drag.ResetForSpawn();
+        }
+
+        SetClickToKill(_clickToKillEnabled);
+    }
+
+    public bool ClickToKillEnabled => _clickToKillEnabled;
+
+    // For future special events: lets the player kill NPCs with a single tap again.
+    public void SetClickToKill(bool enabled)
+    {
+        _clickToKillEnabled = enabled;
+        foreach (Transform parent in new[] { ActiveEnemies, InactiveEnemies })
+        {
+            foreach (Transform npc in parent)
+            {
+                Button button = npc.GetComponent<Button>();
+                if (button != null) button.enabled = enabled;
+            }
+        }
     }
     public void SpawnEnemy()
     {
@@ -54,32 +97,66 @@ public class EnemyController : MonoBehaviour
             inactiveEnemies.Add(child.gameObject);
         }
 
-        Debug.Log($"Array: {inactiveEnemies} of size: {inactiveEnemies.Count}");
-
         int randSprite = Random.Range(0, EnemySprites.Count);
         int randText = Random.Range(0, EnemyTexts.Count);
 
         inactiveEnemies[rand].GetComponentInChildren<Image>().sprite = EnemySprites[randSprite];
         inactiveEnemies[rand].GetComponentInChildren<TextMeshProUGUI>().text = EnemyTexts[randText];
+        NpcDragKill drag = inactiveEnemies[rand].GetComponent<NpcDragKill>();
+        if (drag != null) drag.ResetForSpawn();
+
+        Button button = inactiveEnemies[rand].GetComponent<Button>();
+        if (button != null) button.enabled = _clickToKillEnabled;
+
         inactiveEnemies[rand].gameObject.SetActive(true);
         inactiveEnemies[rand].transform.SetParent(ActiveEnemies);
     }
 
     public void OnEnemyKilled(GameObject killedEnemy)
     {
+        Vector3 killPosition = killedEnemy.transform.position;
+
+        // Give back what this NPC stole, with the kill bonus.
+        NpcDragKill drag = killedEnemy.GetComponent<NpcDragKill>();
+        if (drag != null)
+        {
+            BigDouble stolen = drag.Stolen;
+            BigDouble refund = stolen * KillRefundMultiplier;
+            if (refund > 0)
+            {
+                GameManager.instance.RecoverStolenData(stolen, refund);
+                SpawnFloatingText(killPosition, refund, RefundTextColor, "+");
+            }
+            drag.ResetForPool();
+        }
+
         killedEnemy.transform.SetParent(InactiveEnemies);
         killedEnemy.SetActive(false);
 
         SoundManager.PlaySound(SoundType.DEATH);
 
-        StartCoroutine(BloodSplash(killedEnemy.transform.position));
+        StartCoroutine(BloodSplash(killPosition));
     }
 
-    // Update is called once per frame
+    // NPCs on screen steal 2% of the player's data per second each (NPCs being held don't steal).
     void FixedUpdate()
     {
         EachEnemyRate = GameManager.instance.CurrentResourceCount * 0.02f;
-        ReductionRate = EachEnemyRate * ActiveEnemies.childCount / 50;
+        BigDouble stolenPerEnemy = EachEnemyRate * Time.fixedDeltaTime;
+
+        int stealing = 0;
+        foreach (Transform enemy in ActiveEnemies)
+        {
+            NpcDragKill drag = enemy.GetComponent<NpcDragKill>();
+            if (drag != null)
+            {
+                if (drag.IsHeld) continue;
+                drag.AddStolen(stolenPerEnemy);
+            }
+            stealing++;
+        }
+
+        ReductionRate = stolenPerEnemy * stealing;
         GameManager.instance.CurrentResourceCount -= ReductionRate;
     }
 
@@ -96,9 +173,17 @@ public class EnemyController : MonoBehaviour
     {
         foreach(Transform enemy in ActiveEnemies)
         {
-            GameObject ft = Instantiate(FloatingTextPreFab, enemy.position, Quaternion.identity);
-            ft.transform.SetParent(FloatingTextParent.transform);
-            ft.GetComponent<FloatingText>().Setup(EachEnemyRate, Color.red, "-");
+            NpcDragKill drag = enemy.GetComponent<NpcDragKill>();
+            if (drag != null && drag.IsHeld) continue;
+            SpawnFloatingText(enemy.position, EachEnemyRate, Color.red, "-");
         }
+    }
+
+    private void SpawnFloatingText(Vector3 position, BigDouble amount, Color color, string prefix)
+    {
+        if (FloatingTextPreFab == null || FloatingTextParent == null) return;
+        GameObject ft = Instantiate(FloatingTextPreFab, position, Quaternion.identity);
+        ft.transform.SetParent(FloatingTextParent.transform);
+        ft.GetComponent<FloatingText>().Setup(amount, color, prefix);
     }
 }
