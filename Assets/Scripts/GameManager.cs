@@ -97,9 +97,16 @@ public class GameManager : MonoBehaviour {
 
     // Adds base click value (1) plus any upgrades, then updates the UI
     public void IncreaseCount() {
-        CurrentResourceCount += ResourcePerClickUpgrade;
-        TotalResourceCount += ResourcePerClickUpgrade;
+        IncreaseCount(1.0);
+    }
+
+    // Same as IncreaseCount, with a multiplier (e.g. the typing streak). Returns the data added.
+    public BigDouble IncreaseCount(double multiplier) {
+        BigDouble gained = ResourcePerClickUpgrade * multiplier;
+        CurrentResourceCount += gained;
+        TotalResourceCount += gained;
         UpdateResourceUI();
+        return gained;
     }
 
     #endregion
@@ -157,6 +164,14 @@ public class GameManager : MonoBehaviour {
         UpdateResourceUI();
     }
     
+    // Gives back data an NPC stole, plus the kill bonus (refund > stolen).
+    // Only the bonus counts as newly mined data.
+    public void RecoverStolenData(BigDouble stolen, BigDouble refund) {
+        CurrentResourceCount += refund;
+        if (refund > stolen) TotalResourceCount += refund - stolen;
+        UpdateResourceUI();
+    }
+
     // Adds to the passive income per second value
     public void SimpleResourcePerSecondIncrease(BigDouble amount) {
         CurrentResourcePerSecond += amount;
