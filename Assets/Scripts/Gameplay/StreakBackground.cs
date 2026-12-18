@@ -12,8 +12,8 @@ using UnityEngine.UI;
 //   tier 3 (30 keys)  - dancing pigeons appear while the colors keep changing
 //   tier 4 (50 keys)  - moving rainbow gradient
 //   tier 5 (75 keys)  - rainbow 1s and 0s falling like in the Matrix
-//   tier 6 (100 keys) - rainbow Mandelbrot set, always zooming in
-// Every change of screen (losing the streak too) pixelates the whole screen, flashes white
+//   tier 6 (100 keys) - rainbow Mandelbrot set, zooming in forever (a seamless loop)
+// Every change of screen (losing the streak too) pixelates the monitor screen, flashes it white
 // and fades into the next screen. Turn UseTransition off to switch straight away.
 public class StreakBackground : MonoBehaviour
 {
@@ -25,12 +25,12 @@ public class StreakBackground : MonoBehaviour
     public TMP_FontAsset Font;
 
     [Header("Transition between streak screens")]
-    [Tooltip("Pixelate the whole screen, flash white, then fade into the next streak screen.")]
+    [Tooltip("Pixelate the monitor screen, flash it white, then fade into the next streak screen.")]
     public bool UseTransition = true;
     [Tooltip("Seconds for the screen to go from sharp to fully pixelated.")]
     public float PixelateTime = 0.35f;
-    [Tooltip("Size of the biggest pixels, in screen pixels.")]
-    public float MaxPixelSize = 64f;
+    [Tooltip("How many big pixels fit across the monitor screen when it is fully pixelated.")]
+    public int MinPixelsAcross = 12;
     [Tooltip("Seconds the screen stays fully white.")]
     public float FlashHoldTime = 0.06f;
     [Tooltip("Seconds for the white to fade out into the next screen.")]
@@ -43,7 +43,7 @@ public class StreakBackground : MonoBehaviour
 
     private int _targetTier = -1;
     private bool _transitioning;
-    private Canvas _overlayCanvas;
+    private RectTransform _overlay;
     private RawImage _overlayPixels;
     private Image _overlayWhite;
     private RenderTexture _capture;
@@ -68,10 +68,17 @@ public class StreakBackground : MonoBehaviour
     private float _fractalTimer;
 
     private const int GradientSize = 256;
+    private const int MatrixRows = 22;
     private const int FractalWidth = 120;
     private const int FractalHeight = 80;
-    private const double FractalCenterX = -0.743643887037151;
-    private const double FractalCenterY = 0.131825904205330;
+    private const double FractalCenterX = 0.0;  // c = i
+    private const double FractalCenterY = 1.0;
+    private const double FractalRepeatZoom = 5.656854249492381;          // |4 + 4i|
+    private const double FractalRepeatTurn = System.Math.PI / 4.0;        // 45 degrees
+    private const double FractalLoopStart = 3.0;                          // loop once 5.66^3 = 181x deep
+    private const double FractalLoopsPerSecond = 0.26;
+    private const double FractalColorBand = 6.0;
+    private const int FractalMaxIterations = 250;
 
     // Creates the layer as the first child of the Background image so the window, keys and NPCs stay on top.
     public static StreakBackground Create(Image background)
@@ -117,6 +124,7 @@ public class StreakBackground : MonoBehaviour
         _gradient.gameObject.SetActive(tier == 3);
         _matrixBack.gameObject.SetActive(tier == 4);
         _matrix.gameObject.SetActive(tier == 4);
+        if (tier == 4) foreach (TextMeshProUGUI col in _matrixColumns) col.ForceMeshUpdate();
         _fractal.gameObject.SetActive(tier >= 5);
         if (tier >= 5) _fractalTime = 0f;
     }
@@ -134,7 +142,8 @@ public class StreakBackground : MonoBehaviour
             yield return new WaitForEndOfFrame();
             bool captured = CaptureScreen();
 
-            _overlayCanvas.gameObject.SetActive(true);
+            _overlay.SetAsLastSibling();
+            _overlay.gameObject.SetActive(true);
             _overlayPixels.gameObject.SetActive(captured);
             _overlayWhite.color = new Color(1f, 1f, 1f, 0f);
 
@@ -142,7 +151,7 @@ public class StreakBackground : MonoBehaviour
             for (float t = 0f; t < PixelateTime; t += Time.unscaledDeltaTime)
             {
                 float k = t / PixelateTime;
-                if (captured) Pixelate(Mathf.Lerp(1f, MaxPixelSize, k * k));
+                if (captured) Pixelate(k * k);
                 _overlayWhite.color = new Color(1f, 1f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 1f, k)));
                 yield return null;
             }
@@ -160,33 +169,36 @@ public class StreakBackground : MonoBehaviour
                 yield return null;
             }
             _overlayWhite.color = new Color(1f, 1f, 1f, 0f);
-            _overlayCanvas.gameObject.SetActive(false);
+            _overlay.gameObject.SetActive(false);
         }
 
         _transitioning = false;
     }
 
-    // A separate overlay canvas drawn above everything. It doesn't block clicks or taps.
+    // The effect lives inside the monitor screen, on top of the streak screens but under the
+    // letter window, keys and NPCs, so the game stays readable while it plays.
     private void EnsureOverlay()
     {
-        if (_overlayCanvas != null) return;
-        var go = new GameObject("Streak Transition (placeholder)", typeof(RectTransform));
-        _overlayCanvas = go.AddComponent<Canvas>();
-        _overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        _overlayCanvas.sortingOrder = 1000;
+        if (_overlay != null) return;
+        _overlay = PlaceholderShapes.AddEmpty(transform, "Streak Transition", Vector2.zero);
+        Stretch(_overlay);
 
         _overlayPixels = new GameObject("Pixelated Screen", typeof(RectTransform)).AddComponent<RawImage>();
-        _overlayPixels.transform.SetParent(go.transform, false);
+        _overlayPixels.transform.SetParent(_overlay, false);
         Stretch(_overlayPixels.rectTransform);
         _overlayPixels.raycastTarget = false;
 
         _overlayWhite = new GameObject("White Flash", typeof(RectTransform)).AddComponent<Image>();
-        _overlayWhite.transform.SetParent(go.transform, false);
+        _overlayWhite.transform.SetParent(_overlay, false);
         Stretch(_overlayWhite.rectTransform);
         _overlayWhite.raycastTarget = false;
 
-        go.SetActive(false);
+        _overlay.gameObject.SetActive(false);
     }
+
+    // Where the monitor screen is on the captured screen, in 0-1 texture coordinates.
+    private Vector2 _cropMin, _cropSize;
+    private Vector2 _cropPixels;
 
     private bool CaptureScreen()
     {
@@ -207,24 +219,40 @@ public class StreakBackground : MonoBehaviour
             return false;
         }
 
+        // Find the monitor screen's rectangle on the screen.
+        var corners = new Vector3[4];
+        ((RectTransform)transform).GetWorldCorners(corners);
+        Canvas canvas = GetComponentInParent<Canvas>();
+        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.rootCanvas.worldCamera : null;
+        Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+        Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+        _cropPixels = new Vector2(Mathf.Max(1f, b.x - a.x), Mathf.Max(1f, b.y - a.y));
+        _cropMin = new Vector2(a.x / w, a.y / h);
+        _cropSize = new Vector2(_cropPixels.x / w, _cropPixels.y / h);
+
         // On DirectX, Metal and Vulkan the capture comes out upside down.
-        bool flip = SystemInfo.graphicsUVStartsAtTop != FlipCapture;
-        _overlayPixels.uvRect = flip ? new Rect(0f, 1f, 1f, -1f) : new Rect(0f, 0f, 1f, 1f);
+        if (SystemInfo.graphicsUVStartsAtTop != FlipCapture)
+        {
+            _cropMin.y = 1f - _cropMin.y;
+            _cropSize.y = -_cropSize.y;
+        }
+        _overlayPixels.uvRect = new Rect(0f, 0f, 1f, 1f);
         return true;
     }
 
-    // Shrinks the still to blocks of the given size and shows it with hard pixel edges.
-    private void Pixelate(float pixelSize)
+    // Shows the monitor part of the still in blocks: amount 0 is sharp, 1 is MinPixelsAcross blocks wide.
+    private void Pixelate(float amount)
     {
-        int w = Mathf.Max(1, Mathf.RoundToInt(_capture.width / pixelSize));
-        int h = Mathf.Max(1, Mathf.RoundToInt(_capture.height / pixelSize));
+        float across = Mathf.Lerp(_cropPixels.x, Mathf.Max(2, MinPixelsAcross), amount);
+        int w = Mathf.Max(1, Mathf.RoundToInt(across));
+        int h = Mathf.Max(1, Mathf.RoundToInt(across * _cropPixels.y / _cropPixels.x));
         if (_pixelated == null || _pixelated.width != w || _pixelated.height != h)
         {
             if (_pixelated != null) RenderTexture.ReleaseTemporary(_pixelated);
             _pixelated = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
             _pixelated.filterMode = FilterMode.Point;
         }
-        Graphics.Blit(_capture, _pixelated);
+        Graphics.Blit(_capture, _pixelated, _cropSize, _cropMin);
         _overlayPixels.texture = _pixelated;
     }
 
@@ -234,7 +262,7 @@ public class StreakBackground : MonoBehaviour
         if (!_transitioning) return;
         StopAllCoroutines();
         _transitioning = false;
-        if (_overlayCanvas != null) _overlayCanvas.gameObject.SetActive(false);
+        if (_overlay != null) _overlay.gameObject.SetActive(false);
         if (_targetTier >= 0 && _wallpaper != null) ApplyTier(_targetTier);
     }
 
@@ -316,7 +344,7 @@ public class StreakBackground : MonoBehaviour
             text.alignment = TextAlignmentOptions.Top;
             text.raycastTarget = false;
             text.enableWordWrapping = false;
-            text.text = RandomBits(22);
+            text.text = RandomBits(MatrixRows);
             crt.anchoredPosition = new Vector2(0, Random.Range(-900f, 0f));
             _matrixColumns.Add(text);
             _matrixSpeeds.Add(Random.Range(120f, 320f));
@@ -415,17 +443,21 @@ public class StreakBackground : MonoBehaviour
                 if (pos.y < -crt.sizeDelta.y - ((RectTransform)transform).rect.height)
                 {
                     pos.y = 0f;
-                    col.text = RandomBits(22);
+                    col.text = RandomBits(MatrixRows);
+                    col.ForceMeshUpdate();
                     _matrixSpeeds[i] = Random.Range(120f, 320f);
                 }
                 crt.anchoredPosition = pos;
-                col.color = Color.HSVToRGB((t * 0.3f + i / (float)_matrixColumns.Count) % 1f, 0.8f, 1f);
+                ColorMatrixColumn(col, t * 0.3f + i / (float)_matrixColumns.Count);
             }
         }
 
         if (_fractal.gameObject.activeSelf)
         {
             _fractalTime += Time.deltaTime;
+            // Once looping, keep the clock small so it never loses precision.
+            if (_fractalTime * FractalLoopsPerSecond > FractalLoopStart + 1.0)
+                _fractalTime -= (float)(1.0 / FractalLoopsPerSecond);
             _fractalTimer += Time.deltaTime;
             if (_fractalTimer >= 1f / 20f) // redraw 20 times a second
             {
@@ -435,45 +467,76 @@ public class StreakBackground : MonoBehaviour
         }
     }
 
+    // Colors each 1 or 0 on its own: the hue shifts a little from one character to the next,
+    // and the upper half of the column fades out towards the top, like a falling trail.
+    private static void ColorMatrixColumn(TextMeshProUGUI col, float hueStart)
+    {
+        TMP_TextInfo info = col.textInfo;
+        if (info == null || info.characterCount == 0) return;
+        int rows = Mathf.Max(1, info.lineCount);
+
+        for (int c = 0; c < info.characterCount; c++)
+        {
+            TMP_CharacterInfo ch = info.characterInfo[c];
+            if (!ch.isVisible) continue;
+
+            float row = rows > 1 ? ch.lineNumber / (float)(rows - 1) : 1f; // 0 = top, 1 = bottom (the head)
+            float alpha = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(row * 2f));
+            Color32 color = Color.HSVToRGB(Mathf.Repeat(hueStart + ch.lineNumber * 0.035f, 1f), 0.8f, 1f);
+            color.a = (byte)(alpha * 255f);
+
+            Color32[] colors = info.meshInfo[ch.materialReferenceIndex].colors32;
+            int v = ch.vertexIndex;
+            colors[v] = colors[v + 1] = colors[v + 2] = colors[v + 3] = color;
+        }
+        col.UpdateVertexData(TMP_VertexDataUpdateFlags.Colors32);
+    }
+
+    // Zooms towards c = i, a point where the Mandelbrot set repeats itself: zooming in 5.66x and
+    // turning 45 degrees gives (almost exactly) the same picture again. So after a short zoom in from
+    // the whole set, the picture loops forever with no seam and the work per frame stays the same,
+    // which keeps it cheap on phones and in the browser.
     private void DrawMandelbrot()
     {
-        // Zoom in exponentially; start over before doubles run out of precision.
-        double zoom = System.Math.Exp(_fractalTime * 0.45);
-        if (zoom > 1e11)
-        {
-            _fractalTime = 0f;
-            zoom = 1.0;
-        }
+        double s = _fractalTime * FractalLoopsPerSecond;          // how many "repeats" deep we are
 
+        double zoom = System.Math.Pow(FractalRepeatZoom, s);
+        double angle = -FractalRepeatTurn * s;
+        double cos = System.Math.Cos(angle), sin = System.Math.Sin(angle);
         double scale = 3.0 / (FractalWidth * zoom);
-        int maxIter = 60 + (int)(25 * System.Math.Log10(zoom));
-        float hueShift = Time.time * 0.15f;
+        // Each repeat takes 2 more steps to escape, so shift the colors back to match.
+        float hueShift = (float)(-2.0 * s / FractalColorBand) + Time.time * 0.15f;
 
         for (int py = 0; py < FractalHeight; py++)
         {
-            double ci = FractalCenterY + (py - FractalHeight * 0.5) * scale;
+            double y = (py - FractalHeight * 0.5) * scale;
             for (int px = 0; px < FractalWidth; px++)
             {
-                double cr = FractalCenterX + (px - FractalWidth * 0.5) * scale;
-                double zr = 0, zi = 0;
+                double x = (px - FractalWidth * 0.5) * scale;
+                double cr = FractalCenterX + x * cos - y * sin;
+                double ci = FractalCenterY + x * sin + y * cos;
+                double zr = 0, zi = 0, r2 = 0;
                 int n = 0;
-                while (n < maxIter && zr * zr + zi * zi < 4.0)
+                while (n < FractalMaxIterations)
                 {
                     double tmp = zr * zr - zi * zi + cr;
                     zi = 2.0 * zr * zi + ci;
                     zr = tmp;
                     n++;
+                    r2 = zr * zr + zi * zi;
+                    if (r2 > 65536.0) break;
                 }
 
                 Color32 c;
-                if (n >= maxIter)
+                if (n >= FractalMaxIterations)
                 {
                     c = new Color32(0, 0, 0, 255);
                 }
                 else
                 {
-                    Color rgb = Color.HSVToRGB((n / 40f + hueShift) % 1f, 0.85f, 1f);
-                    c = rgb;
+                    // Smooth escape count, so the color bands blend instead of stepping.
+                    double nu = n + 1 - System.Math.Log(System.Math.Log(r2) * 0.5) / System.Math.Log(2.0);
+                    c = Color.HSVToRGB(Mathf.Repeat((float)(nu / FractalColorBand) + hueShift, 1f), 0.85f, 1f);
                 }
                 _fractalPixels[py * FractalWidth + px] = c;
             }
@@ -489,6 +552,5 @@ public class StreakBackground : MonoBehaviour
         if (_fractalTexture != null) Destroy(_fractalTexture);
         if (_pixelated != null) RenderTexture.ReleaseTemporary(_pixelated);
         if (_capture != null) { _capture.Release(); Destroy(_capture); }
-        if (_overlayCanvas != null) Destroy(_overlayCanvas.gameObject);
     }
 }

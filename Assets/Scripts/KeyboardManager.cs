@@ -38,6 +38,39 @@ public class KeyboardManager : MonoBehaviour
     [Tooltip("Optional. Leave empty and the placeholder background effects are created on the laptop desktop.")]
     public StreakBackground StreakBackground;
     private readonly TypingStreak _streak = new TypingStreak();
+    private StreakTextFx _streakFx;
+
+    [Header("Streak tier sounds")]
+    [Tooltip("Played when reaching tiers 1 to 5 (streak 10 to 75).")]
+    public AudioClip TierUpSound;
+    [Tooltip("Played when reaching the last tier (streak 100). Swap in its own sound here.")]
+    public AudioClip MaxTierUpSound;
+    public float TierUpVolume = 1f;
+    [Tooltip("Pitch at tier 1 and at tier 5. Tiers in between are spaced evenly.")]
+    public float FirstTierPitch = 0.75f;
+    public float FifthTierPitch = 1.15f;
+    [Tooltip("Pitch at the last tier. Set it to 1 once the last tier has its own sound.")]
+    public float MaxTierPitch = 1.25f;
+
+#if UNITY_EDITOR
+    private const string DefaultTierUpSoundPath = "Assets/SFX/Streak - Tier 1-5.mp3";
+
+    // Fills in the tier sound the first time, so it works without setting anything up.
+    private void OnValidate()
+    {
+        if (TierUpSound != null && MaxTierUpSound != null) return;
+        AudioClip clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(DefaultTierUpSoundPath);
+        if (clip == null) return;
+        if (TierUpSound == null) TierUpSound = clip;
+        if (MaxTierUpSound == null) MaxTierUpSound = clip;
+        UnityEditor.EditorApplication.delayCall += () =>
+        {
+            if (this == null || Application.isPlaying) return;
+            UnityEditor.EditorUtility.SetDirty(this);
+            if (gameObject.scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+        };
+    }
+#endif
 
     private void Awake()
     {
@@ -66,6 +99,7 @@ public class KeyboardManager : MonoBehaviour
             SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
             SpawnDataGainedText(gained, KeyFrame.transform);
             UpdateStreakUI(tierUp);
+            if (tierUp) OnTierUp();
             if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         }
         else
@@ -146,6 +180,19 @@ public class KeyboardManager : MonoBehaviour
         return Mathf.Lerp(MinCorrectPitch, MaxCorrectPitch, Mathf.Clamp01(_streak.Count / (float)maxStreak));
     }
 
+    private void OnTierUp()
+    {
+        int tier = _streak.TierIndex;
+        bool max = _streak.IsMaxed;
+
+        // Tier sound, higher at every tier.
+        AudioClip clip = max && MaxTierUpSound != null ? MaxTierUpSound : TierUpSound;
+        float pitch = max ? MaxTierPitch : Mathf.Lerp(FirstTierPitch, FifthTierPitch, Mathf.Clamp01(tier / 4f));
+        SoundManager.PlayClip(clip, TierUpVolume, pitch);
+
+        if (_streakFx != null) _streakFx.Burst(tier, max);
+    }
+
     private void EnsureStreakBackground()
     {
         if (StreakBackground != null || ScreenLetter == null) return;
@@ -162,6 +209,14 @@ public class KeyboardManager : MonoBehaviour
     // Placeholder label made from a plain TextMeshPro text so no art is needed yet.
     // It sits on the desktop just above the letter window.
     private void EnsureStreakText()
+    {
+        CreateStreakTextIfMissing();
+        if (StreakText == null) return;
+        _streakFx = StreakText.GetComponent<StreakTextFx>();
+        if (_streakFx == null) _streakFx = StreakText.gameObject.AddComponent<StreakTextFx>();
+    }
+
+    private void CreateStreakTextIfMissing()
     {
         if (StreakText != null || ScreenLetter == null) return;
 
@@ -198,6 +253,7 @@ public class KeyboardManager : MonoBehaviour
         StreakText.transform.DOKill(true);
         StreakText.alpha = 1f;
         StreakText.color = StreakColor;
+        if (_streakFx != null) _streakFx.SetStreak(_streak.Count);
 
         if (_streak.Count == 0)
         {
@@ -222,6 +278,7 @@ public class KeyboardManager : MonoBehaviour
 
         StreakText.DOKill(true);
         StreakText.transform.DOKill(true);
+        if (_streakFx != null) _streakFx.SetStreak(0);
         StreakText.text = "Streak lost!";
         StreakText.color = StreakLostColor;
         StreakText.alpha = 1f;
