@@ -3,15 +3,16 @@ using DG.Tweening;
 using UnityEngine;
 using UnityEngine.EventSystems;
 
-// Lets the player pick up an NPC and drop it to kill it (see "Change NPC System" in the planner doc).
-// A plain tap no longer kills: the NPC has to be dragged at least KillDragDistance before release.
-// While it is held, the NPC stops stealing data.
+// Lets the player pick up an NPC and drop it on a highlighted kill spot (see "NPC: Drag and drop to kill"
+// in the planner doc). A plain tap no longer kills. While held, every KillZone lights up; dropping the NPC
+// inside one plays that zone's kill animation. Dropped on regular ground, the NPC is put back unharmed.
+// While it is held or dying, the NPC stops stealing data.
 // EnemyController adds this component to every NPC at startup, so nothing needs wiring in the scene.
 [DisallowMultipleComponent]
 public class NpcDragKill : MonoBehaviour,
     IPointerDownHandler, IPointerUpHandler, IInitializePotentialDragHandler, IDragHandler
 {
-    [Tooltip("How far (in canvas units) the NPC must be carried before letting go kills it.")]
+    [Tooltip("Only used when the scene has no kill zones: how far (canvas units) the NPC must be carried before letting go kills it.")]
     public float KillDragDistance = 80f;
 
     [Tooltip("Scale while the NPC is held, so it reads as 'picked up'.")]
@@ -20,12 +21,40 @@ public class NpcDragKill : MonoBehaviour,
     // Data this NPC has stolen since it appeared. Refunded (with a bonus) when it is killed.
     public BigDouble Stolen { get; private set; }
     public bool IsHeld { get; private set; }
+    // True while a kill zone is playing its kill animation on this NPC.
+    public bool IsDying { get; private set; }
+
+    // Middle of the NPC's rect in world space (its pivot may not be in the middle).
+    public Vector3 WorldCenter
+    {
+        get
+        {
+            Init();
+            return _rect.TransformPoint(_rect.rect.center);
+        }
+    }
+
+    // Used by kill animations to fade the NPC out.
+    public CanvasGroup Group
+    {
+        get
+        {
+            if (_group == null)
+            {
+                _group = GetComponent<CanvasGroup>();
+                if (_group == null) _group = gameObject.AddComponent<CanvasGroup>();
+            }
+            return _group;
+        }
+    }
 
     private RectTransform _rect;
     private Animator _animator;
     private Canvas _canvas;
     private Vector3 _pickupLocalPosition;
     private Vector3 _pickupScale;
+    private Quaternion _pickupRotation;
+    private CanvasGroup _group;
     private Vector3 _grabOffset;
     private Vector2 _pressScreenPosition;
     private int _pickupSiblingIndex;
@@ -50,6 +79,7 @@ public class NpcDragKill : MonoBehaviour,
         Init();
         Stolen = 0;
         IsHeld = false;
+        IsDying = false;
     }
 
     public void AddStolen(BigDouble amount)
@@ -62,14 +92,21 @@ public class NpcDragKill : MonoBehaviour,
     {
         Init();
         transform.DOKill();
+        if (_group != null)
+        {
+            _group.DOKill();
+            _group.alpha = 1f;
+        }
         if (_hasPickup)
         {
             transform.localPosition = _pickupLocalPosition;
             transform.localScale = _pickupScale;
+            transform.localRotation = _pickupRotation;
             transform.SetSiblingIndex(_pickupSiblingIndex);
             _hasPickup = false;
         }
         IsHeld = false;
+        IsDying = false;
         Stolen = 0;
         if (_animator != null) _animator.enabled = true;
     }
@@ -82,7 +119,7 @@ public class NpcDragKill : MonoBehaviour,
 
     public void OnPointerDown(PointerEventData eventData)
     {
-        if (!SceneTimer.timerIsRunning || IsHeld) return;
+        if (!SceneTimer.timerIsRunning || IsHeld || IsDying) return;
         Init();
 
         IsHeld = true;
@@ -90,6 +127,7 @@ public class NpcDragKill : MonoBehaviour,
         _pressScreenPosition = eventData.position;
         _pickupLocalPosition = transform.localPosition;
         _pickupScale = transform.localScale;
+        _pickupRotation = transform.localRotation;
         _pickupSiblingIndex = transform.GetSiblingIndex();
 
         // The wiggle animation would fight the drag, so pause it while held.
@@ -98,6 +136,7 @@ public class NpcDragKill : MonoBehaviour,
         transform.SetAsLastSibling();
         transform.DOKill();
         transform.DOScale(_pickupScale * HeldScale, 0.08f);
+        KillZone.SetAllHighlighted(true);
 
         if (TryGetLocalPoint(eventData, out Vector3 local))
         {
@@ -116,23 +155,35 @@ public class NpcDragKill : MonoBehaviour,
         {
             transform.localPosition = local + _grabOffset;
         }
+        KillZone.UpdateHover(WorldCenter);
     }
 
     public void OnPointerUp(PointerEventData eventData)
     {
         if (!IsHeld) return;
+        KillZone.SetAllHighlighted(false);
 
+        // Dropped on a kill spot: the zone animates the kill, then EnemyController refunds the stolen data.
+        KillZone zone = KillZone.FindDropTarget(WorldCenter);
+        if (zone != null)
+        {
+            IsHeld = false;
+            IsDying = true;
+            transform.DOKill();
+            zone.Kill(this);
+            return;
+        }
+
+        // Fallback for scenes without kill zones: carrying it far enough kills it.
         float scale = _canvas != null ? _canvas.scaleFactor : 1f;
         float distance = Vector2.Distance(_pressScreenPosition, eventData.position) / Mathf.Max(scale, 0.0001f);
-
-        if (distance >= KillDragDistance && EnemyController.Instance != null)
+        if (KillZone.All.Count == 0 && distance >= KillDragDistance && EnemyController.Instance != null)
         {
-            // Dropped: EnemyController refunds the stolen data and calls ResetForPool.
             EnemyController.Instance.OnEnemyKilled(gameObject);
             return;
         }
 
-        // Not carried far enough: put the NPC back down where it was.
+        // Dropped on regular ground: put the NPC back where it was, unharmed.
         IsHeld = false;
         _hasPickup = false;
         transform.DOKill();

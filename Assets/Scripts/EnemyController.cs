@@ -30,6 +30,16 @@ public class EnemyController : MonoBehaviour
     [SerializeField] private bool _clickToKillEnabled = false;
     public Color RefundTextColor = new Color(0.22f, 1f, 0f, 1f);
 
+    [Header("Kill zones (ways to kill)")]
+    [Tooltip("When the scene has no KillZone objects, these placeholder ones are created at startup (positions in canvas units from the screen centre).")]
+    public bool CreateDefaultKillZones = true;
+    public List<KillZoneSpawn> DefaultKillZones = new List<KillZoneSpawn>
+    {
+        new KillZoneSpawn(KillZoneType.Pigeon, new Vector2(-430f, -10f)),
+        new KillZoneSpawn(KillZoneType.Pigeon, new Vector2(250f, 665f)),
+        new KillZoneSpawn(KillZoneType.TrashCan, new Vector2(440f, 150f)),
+    };
+
     private void Awake()
     {
         if (Instance == null)
@@ -39,6 +49,20 @@ public class EnemyController : MonoBehaviour
 
         ReductionRate = 0;
         SetupNpcs();
+    }
+
+    private void Start()
+    {
+        if (CreateDefaultKillZones && FindObjectsOfType<KillZone>().Length == 0)
+        {
+            // Put the zones just above the blood layer so NPCs are drawn on top of them.
+            RectTransform container = PlaceholderShapes.AddEmpty(transform, "Kill Zones", Vector2.zero);
+            if (Blood != null && Blood.parent == transform) container.SetSiblingIndex(Blood.GetSiblingIndex() + 1);
+            foreach (KillZoneSpawn spawn in DefaultKillZones)
+            {
+                KillZone.Create(container, spawn.Type, spawn.Position);
+            }
+        }
     }
 
     // Adds drag-and-drop killing to every NPC and turns off the old tap-to-kill button.
@@ -150,7 +174,7 @@ public class EnemyController : MonoBehaviour
             NpcDragKill drag = enemy.GetComponent<NpcDragKill>();
             if (drag != null)
             {
-                if (drag.IsHeld) continue;
+                if (drag.IsHeld || drag.IsDying) continue;
                 drag.AddStolen(stolenPerEnemy);
             }
             stealing++;
@@ -174,7 +198,7 @@ public class EnemyController : MonoBehaviour
         foreach(Transform enemy in ActiveEnemies)
         {
             NpcDragKill drag = enemy.GetComponent<NpcDragKill>();
-            if (drag != null && drag.IsHeld) continue;
+            if (drag != null && (drag.IsHeld || drag.IsDying)) continue;
             SpawnFloatingText(enemy.position, EachEnemyRate, Color.red, "-");
         }
     }

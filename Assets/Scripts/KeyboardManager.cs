@@ -32,6 +32,11 @@ public class KeyboardManager : MonoBehaviour
     public TextMeshProUGUI StreakText;
     public Color StreakColor = new Color(0.22f, 1f, 0f, 1f);
     public Color StreakLostColor = new Color(1f, 0.25f, 0.25f, 1f);
+    [Tooltip("Correct-key sound pitch at streak 0 and at the max tier (100).")]
+    public float MinCorrectPitch = 1f;
+    public float MaxCorrectPitch = 2f;
+    [Tooltip("Optional. Leave empty and the placeholder background effects are created on the laptop desktop.")]
+    public StreakBackground StreakBackground;
     private readonly TypingStreak _streak = new TypingStreak();
 
     private void Awake()
@@ -47,6 +52,7 @@ public class KeyboardManager : MonoBehaviour
     {
         ChooseLetter(14);
         EnsureStreakText();
+        EnsureStreakBackground();
         UpdateStreakUI(false);
     }
 
@@ -57,15 +63,17 @@ public class KeyboardManager : MonoBehaviour
             bool tierUp = _streak.RegisterCorrect();
             BigDouble gained = OnCorrectClicked();
             StartCoroutine(CorrectLetter());
-            SoundManager.PlaySound(SoundType.CORRECT);
+            SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
             SpawnDataGainedText(gained, KeyFrame.transform);
             UpdateStreakUI(tierUp);
+            if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         }
         else
         {
             StartCoroutine(WrongLetter());
             SoundManager.PlaySound(SoundType.WRONG);
             if (_streak.RegisterWrong() > 0) OnStreakLost();
+            if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         }
 
         ChooseLetter();
@@ -131,20 +139,46 @@ public class KeyboardManager : MonoBehaviour
 
     #region Typing streak UI
 
+    // The correct-key sound rises in pitch with every key in the streak, topping out at the max tier.
+    private float CorrectPitch()
+    {
+        int maxStreak = TypingStreak.TierStreaks[TypingStreak.TierStreaks.Length - 1];
+        return Mathf.Lerp(MinCorrectPitch, MaxCorrectPitch, Mathf.Clamp01(_streak.Count / (float)maxStreak));
+    }
+
+    private void EnsureStreakBackground()
+    {
+        if (StreakBackground != null || ScreenLetter == null) return;
+
+        Canvas canvas = ScreenLetter.canvas != null ? ScreenLetter.canvas.rootCanvas : null;
+        Transform background = canvas != null ? canvas.transform.Find("Background") : null;
+        Image backgroundImage = background != null ? background.GetComponent<Image>() : null;
+        if (backgroundImage == null) return;
+
+        StreakBackground = StreakBackground.Create(backgroundImage);
+        StreakBackground.Font = ScreenLetter.font;
+    }
+
     // Placeholder label made from a plain TextMeshPro text so no art is needed yet.
+    // It sits on the desktop just above the letter window.
     private void EnsureStreakText()
     {
         if (StreakText != null || ScreenLetter == null) return;
 
+        RectTransform window = ScreenLetter.transform.parent as RectTransform;
+        if (window == null) return;
+
         GameObject go = new GameObject("Streak Text (placeholder)", typeof(RectTransform));
-        go.transform.SetParent(ScreenLetter.transform.parent, false);
+        go.transform.SetParent(window.parent, false);
+        go.transform.SetSiblingIndex(window.GetSiblingIndex() + 1);
 
         RectTransform rt = (RectTransform)go.transform;
-        rt.anchorMin = new Vector2(0f, 1f);
-        rt.anchorMax = new Vector2(1f, 1f);
+        rt.anchorMin = window.anchorMin;
+        rt.anchorMax = window.anchorMax;
         rt.pivot = new Vector2(0.5f, 0f);
-        rt.anchoredPosition = new Vector2(0f, 10f);
-        rt.sizeDelta = new Vector2(0f, 70f);
+        rt.anchoredPosition = window.anchoredPosition
+            + new Vector2(0f, window.rect.height * window.localScale.y * (1f - window.pivot.y) + 15f);
+        rt.sizeDelta = new Vector2(640f, 70f);
 
         StreakText = go.AddComponent<TextMeshProUGUI>();
         StreakText.font = ScreenLetter.font;
