@@ -245,16 +245,17 @@ public class KillZone : MonoBehaviour
 
         if (npc != null && EnemyController.Instance != null)
         {
-            // Blood, when a kill has any, was already spawned at the moment of impact.
-            EnemyController.Instance.OnEnemyKilled(npc.gameObject, spawnBlood: false);
+            // The death sound and blood already played at the moment of death.
+            EnemyController.Instance.OnEnemyKilled(npc.gameObject, effectsPlayed: true);
         }
 
         IsBusy = false;
     }
 
-    private static void SpawnBlood(Vector3 worldPosition)
+    // Death sound (and blood for kills that leave any), right at the moment of death.
+    private static void Die(Vector3 worldPosition, bool blood)
     {
-        if (EnemyController.Instance != null) EnemyController.Instance.SpawnBlood(worldPosition);
+        if (EnemyController.Instance != null) EnemyController.Instance.PlayDeathEffects(worldPosition, blood);
     }
 
     private Vector3 NpcLocal(NpcDragKill npc) => transform.InverseTransformPoint(npc.WorldCenter);
@@ -299,7 +300,7 @@ public class KillZone : MonoBehaviour
         flash.rectTransform.localScale = Vector3.one * 0.2f;
         flash.rectTransform.DOScale(1.5f, 0.25f);
         flash.DOFade(0f, 0.3f);
-        SpawnBlood(npc.WorldCenter);
+        Die(npc.WorldCenter, true);
         _visual.DOPunchPosition(new Vector3(-12f * _visual.localScale.x, 0, 0), 0.2f);
         npc.transform.DORotate(new Vector3(0, 0, 90), 0.25f);
         npc.Group.DOFade(0f, 0.45f);
@@ -323,6 +324,7 @@ public class KillZone : MonoBehaviour
         rotor.rectTransform.DORotate(new Vector3(0, 0, 360), 0.15f, RotateMode.FastBeyond360).SetLoops(-1, LoopType.Restart).SetEase(Ease.Linear);
         yield return new WaitForSeconds(0.25f);
 
+        Die(npc.WorldCenter, false);
         _visual.DOLocalMoveY(_visual.localPosition.y + 700f, 0.8f).SetEase(Ease.InQuad);
         npc.transform.DOMoveY(npc.transform.position.y + 700f * (_canvas != null ? _canvas.scaleFactor : 1f), 0.8f).SetEase(Ease.InQuad);
         npc.Group.DOFade(0f, 0.8f);
@@ -348,7 +350,7 @@ public class KillZone : MonoBehaviour
         Image boom = PlaceholderShapes.AddImage(transform, "Boom", PlaceholderShapes.Circle, new Color(1f, 0.55f, 0.1f), new Vector2(80, 80), middle);
         boom.rectTransform.DOScale(3f, 0.35f);
         boom.DOFade(0f, 0.4f);
-        SpawnBlood(transform.TransformPoint(middle));
+        Die(transform.TransformPoint(middle), true);
         _visualGroup.alpha = 0f;
         npc.Group.alpha = 0f;
         yield return new WaitForSeconds(0.4f);
@@ -367,6 +369,7 @@ public class KillZone : MonoBehaviour
         npc.transform.DOScale(npc.transform.localScale * 0.2f, 0.25f);
         npc.Group.DOFade(0f, 0.25f);
         yield return new WaitForSeconds(0.25f);
+        Die(npc.WorldCenter, false);
         if (_lid != null) yield return _lid.DOLocalRotate(Vector3.zero, 0.1f).WaitForCompletion();
         yield return _body.DOShakeAnchorPos(0.3f, 8f).WaitForCompletion();
         _body.anchoredPosition = Vector2.zero;
@@ -376,6 +379,7 @@ public class KillZone : MonoBehaviour
     {
         MoveNpcTo(npc, Vector3.zero, 0.15f);
         yield return new WaitForSeconds(0.15f);
+        Die(npc.WorldCenter, false);
         npc.transform.DORotate(new Vector3(0, 0, 360), 0.4f, RotateMode.FastBeyond360);
         npc.transform.DOScale(Vector3.zero, 0.4f).SetEase(Ease.InBack);
         yield return new WaitForSeconds(0.45f);
@@ -385,6 +389,7 @@ public class KillZone : MonoBehaviour
     {
         MoveNpcTo(npc, Vector3.zero, 0.15f);
         yield return new WaitForSeconds(0.15f);
+        Die(npc.WorldCenter, false);
         MoveNpcTo(npc, new Vector3(0, -25, 0), 0.6f);
         npc.Group.DOFade(0f, 0.6f);
         for (int i = 0; i < 4; i++)
@@ -409,7 +414,7 @@ public class KillZone : MonoBehaviour
         yield return new WaitForSeconds(0.28f);
 
         float scale = _canvas != null ? _canvas.scaleFactor : 1f;
-        SpawnBlood(npc.WorldCenter);
+        Die(npc.WorldCenter, true);
         npc.transform.DOMove(npc.transform.position + new Vector3(250f, 180f, 0) * scale, 0.4f);
         npc.transform.DORotate(new Vector3(0, 0, -720), 0.4f, RotateMode.FastBeyond360);
         npc.Group.DOFade(0f, 0.4f);

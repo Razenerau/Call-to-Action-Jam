@@ -1,6 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
-using System.Text;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -38,11 +38,30 @@ public class StreakBackground : MonoBehaviour
     [Tooltip("Tick this if the frozen screen shows upside down during the transition.")]
     public bool FlipCapture;
 
+    [Header("Tier-up frame burst")]
+    [Tooltip("Seconds between frames.")]
+    public float FrameBurstInterval = 0.12f;
+    [Tooltip("Seconds for one frame to grow and fade out.")]
+    public float FrameBurstDuration = 0.6f;
+    [Tooltip("How big frames grow at tier 1 and at tier 5, compared to the monitor screen.")]
+    public float FirstTierFrameScale = 1.08f;
+    public float FifthTierFrameScale = 1.2f;
+    [Tooltip("How big frames grow at the last tier. Its frames are also rainbow colored.")]
+    public float MaxTierFrameScale = 1.35f;
+    [Tooltip("Frame line thickness, in canvas units.")]
+    public float FrameThickness = 6f;
+    [Range(0f, 1f)] public float FrameStartAlpha = 0.9f;
+
+    [Header("Matrix 1s and 0s")]
+    [Tooltip("How many times per second each column flips one of its 1s and 0s. 0 turns flipping off.")]
+    public float MatrixFlipsPerSecond = 4f;
+
     // The streak screen that is showing now.
     public int Tier { get; private set; } = -1;
 
     private int _targetTier = -1;
     private bool _transitioning;
+    private GameObject _overlayCanvas;
     private RectTransform _overlay;
     private RawImage _overlayPixels;
     private Image _overlayWhite;
@@ -59,6 +78,8 @@ public class StreakBackground : MonoBehaviour
     private readonly List<RectTransform> _pigeonList = new List<RectTransform>();
     private readonly List<TextMeshProUGUI> _matrixColumns = new List<TextMeshProUGUI>();
     private readonly List<float> _matrixSpeeds = new List<float>();
+    private readonly List<char[]> _matrixBits = new List<char[]>();
+    private readonly List<float> _matrixFlipTimers = new List<float>();
 
     private Rect _wallpaperUv;
     private Texture2D _gradientTexture;
@@ -129,7 +150,7 @@ public class StreakBackground : MonoBehaviour
         if (tier >= 5) _fractalTime = 0f;
     }
 
-    // Pixelates a still of the whole screen, flashes white, switches the streak screen behind the white,
+    // Pixelates a still of the monitor screen, flashes it white, switches the streak screen behind the white,
     // then fades the white out. If the streak changes again meanwhile, the newest screen is shown.
     private IEnumerator Transition()
     {
@@ -142,7 +163,7 @@ public class StreakBackground : MonoBehaviour
             yield return new WaitForEndOfFrame();
             bool captured = CaptureScreen();
 
-            _overlay.SetAsLastSibling();
+            FitToMonitor(_overlay);
             _overlay.gameObject.SetActive(true);
             _overlayPixels.gameObject.SetActive(captured);
             _overlayWhite.color = new Color(1f, 1f, 1f, 0f);
@@ -175,13 +196,24 @@ public class StreakBackground : MonoBehaviour
         _transitioning = false;
     }
 
-    // The effect lives inside the monitor screen, on top of the streak screens but under the
-    // letter window, keys and NPCs, so the game stays readable while it plays.
+    // A canvas drawn above everything else, for the transition and the frame bursts.
+    // It doesn't block clicks or taps.
+    private void EnsureOverlayCanvas()
+    {
+        if (_overlayCanvas != null) return;
+        _overlayCanvas = new GameObject("Streak Effects (placeholder)", typeof(RectTransform));
+        var canvas = _overlayCanvas.AddComponent<Canvas>();
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        canvas.sortingOrder = 1000;
+    }
+
+    // The transition covers the whole monitor screen, letter window and NPCs on it included.
     private void EnsureOverlay()
     {
         if (_overlay != null) return;
-        _overlay = PlaceholderShapes.AddEmpty(transform, "Streak Transition", Vector2.zero);
-        Stretch(_overlay);
+        EnsureOverlayCanvas();
+        _overlay = PlaceholderShapes.AddEmpty(_overlayCanvas.transform, "Streak Transition", Vector2.zero);
+        _overlay.SetAsFirstSibling(); // frame bursts go on top of it
 
         _overlayPixels = new GameObject("Pixelated Screen", typeof(RectTransform)).AddComponent<RawImage>();
         _overlayPixels.transform.SetParent(_overlay, false);
@@ -196,6 +228,100 @@ public class StreakBackground : MonoBehaviour
         _overlay.gameObject.SetActive(false);
     }
 
+    // The monitor screen's rectangle on the screen, from 0 to 1 (bottom left is 0, 0).
+    private Rect MonitorScreenRect()
+    {
+        var corners = new Vector3[4];
+        ((RectTransform)transform).GetWorldCorners(corners);
+        Canvas canvas = GetComponentInParent<Canvas>();
+        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.rootCanvas.worldCamera : null;
+        Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+        Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+        float w = Mathf.Max(1, Screen.width), h = Mathf.Max(1, Screen.height);
+        return Rect.MinMaxRect(a.x / w, a.y / h, b.x / w, b.y / h);
+    }
+
+    // Places a rect of the effects canvas exactly over the monitor screen.
+    private void FitToMonitor(RectTransform rt)
+    {
+        Rect r = MonitorScreenRect();
+        rt.anchorMin = r.min;
+        rt.anchorMax = r.max;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+        rt.localScale = Vector3.one;
+    }
+
+    #region Tier-up frame burst
+
+    // White outlines of the monitor screen that grow and fade out, one per tier
+    // (1 at tier 1, 2 at tier 2, ...). The last tier's are the biggest and rainbow colored.
+    public void FrameBurst(int tier, bool isMaxTier)
+    {
+        if (!isActiveAndEnabled) return;
+        StartCoroutine(FrameBurstRoutine(Mathf.Max(0, tier), isMaxTier));
+    }
+
+    private IEnumerator FrameBurstRoutine(int tier, bool isMaxTier)
+    {
+        EnsureOverlay();
+        yield return null; // after the transition has taken its still, so the frames aren't in it
+        int frames = tier + 1;
+        float scale = isMaxTier
+            ? MaxTierFrameScale
+            : Mathf.Lerp(FirstTierFrameScale, FifthTierFrameScale, Mathf.Clamp01(tier / 4f));
+
+        for (int i = 0; i < frames; i++)
+        {
+            Color color = isMaxTier ? Color.HSVToRGB(i / (float)frames, 0.6f, 1f) : Color.white;
+            SpawnFrame(scale, color, isMaxTier ? FrameBurstDuration * 1.3f : FrameBurstDuration);
+            yield return new WaitForSeconds(FrameBurstInterval);
+        }
+    }
+
+    private void SpawnFrame(float scale, Color color, float duration)
+    {
+        RectTransform frame = PlaceholderShapes.AddEmpty(_overlayCanvas.transform, "Monitor Frame Burst", Vector2.zero);
+        FitToMonitor(frame);
+        frame.SetAsLastSibling();
+        var group = frame.gameObject.AddComponent<CanvasGroup>();
+        group.alpha = FrameStartAlpha;
+        group.blocksRaycasts = false;
+        group.interactable = false;
+
+        Canvas mainCanvas = GetComponentInParent<Canvas>();
+        float thickness = FrameThickness * (mainCanvas != null ? mainCanvas.rootCanvas.scaleFactor : 1f);
+        AddEdge(frame, new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1f), new Vector2(0, thickness), color); // top
+        AddEdge(frame, new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0f), new Vector2(0, thickness), color); // bottom
+        AddEdge(frame, new Vector2(0, 0), new Vector2(0, 1), new Vector2(0f, 0.5f), new Vector2(thickness, 0), color); // left
+        AddEdge(frame, new Vector2(1, 0), new Vector2(1, 1), new Vector2(1f, 0.5f), new Vector2(thickness, 0), color); // right
+
+        frame.DOScale(scale, duration).SetEase(Ease.OutCubic);
+        group.DOFade(0f, duration).SetEase(Ease.InQuad).OnComplete(() =>
+        {
+            if (frame == null) return;
+            frame.DOKill();
+            Destroy(frame.gameObject);
+        });
+    }
+
+    private static void AddEdge(RectTransform frame, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 size, Color color)
+    {
+        var edge = new GameObject("Edge", typeof(RectTransform)).AddComponent<Image>();
+        edge.transform.SetParent(frame, false);
+        edge.raycastTarget = false;
+        edge.color = color;
+        RectTransform rt = edge.rectTransform;
+        rt.anchorMin = anchorMin;
+        rt.anchorMax = anchorMax;
+        rt.pivot = pivot;
+        rt.anchoredPosition = Vector2.zero;
+        rt.sizeDelta = size;
+    }
+
+    #endregion
+
     // Where the monitor screen is on the captured screen, in 0-1 texture coordinates.
     private Vector2 _cropMin, _cropSize;
     private Vector2 _cropPixels;
@@ -207,6 +333,7 @@ public class StreakBackground : MonoBehaviour
         if (_capture == null || _capture.width != w || _capture.height != h)
         {
             if (_capture != null) { _capture.Release(); Destroy(_capture); }
+        if (_overlayCanvas != null) Destroy(_overlayCanvas);
             _capture = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Bilinear, name = "Streak Transition Capture" };
         }
         try
@@ -219,16 +346,10 @@ public class StreakBackground : MonoBehaviour
             return false;
         }
 
-        // Find the monitor screen's rectangle on the screen.
-        var corners = new Vector3[4];
-        ((RectTransform)transform).GetWorldCorners(corners);
-        Canvas canvas = GetComponentInParent<Canvas>();
-        Camera cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.rootCanvas.worldCamera : null;
-        Vector2 a = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
-        Vector2 b = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
-        _cropPixels = new Vector2(Mathf.Max(1f, b.x - a.x), Mathf.Max(1f, b.y - a.y));
-        _cropMin = new Vector2(a.x / w, a.y / h);
-        _cropSize = new Vector2(_cropPixels.x / w, _cropPixels.y / h);
+        Rect monitor = MonitorScreenRect();
+        _cropPixels = new Vector2(Mathf.Max(1f, monitor.width * w), Mathf.Max(1f, monitor.height * h));
+        _cropMin = monitor.min;
+        _cropSize = monitor.size;
 
         // On DirectX, Metal and Vulkan the capture comes out upside down.
         if (SystemInfo.graphicsUVStartsAtTop != FlipCapture)
@@ -263,6 +384,15 @@ public class StreakBackground : MonoBehaviour
         StopAllCoroutines();
         _transitioning = false;
         if (_overlay != null) _overlay.gameObject.SetActive(false);
+        if (_overlayCanvas != null)
+        {
+            // Frame bursts that were cut short.
+            for (int i = _overlayCanvas.transform.childCount - 1; i >= 0; i--)
+            {
+                Transform child = _overlayCanvas.transform.GetChild(i);
+                if (child != _overlay) Destroy(child.gameObject);
+            }
+        }
         if (_targetTier >= 0 && _wallpaper != null) ApplyTier(_targetTier);
     }
 
@@ -344,7 +474,10 @@ public class StreakBackground : MonoBehaviour
             text.alignment = TextAlignmentOptions.Top;
             text.raycastTarget = false;
             text.enableWordWrapping = false;
-            text.text = RandomBits(MatrixRows);
+            char[] bits = RandomBits(MatrixRows);
+            text.text = new string(bits);
+            _matrixBits.Add(bits);
+            _matrixFlipTimers.Add(NextFlipDelay());
             crt.anchoredPosition = new Vector2(0, Random.Range(-900f, 0f));
             _matrixColumns.Add(text);
             _matrixSpeeds.Add(Random.Range(120f, 320f));
@@ -387,15 +520,19 @@ public class StreakBackground : MonoBehaviour
         rt.offsetMax = Vector2.zero;
     }
 
-    private static string RandomBits(int count)
+    // 1s and 0s with a new line between each, so every bit sits at an even place.
+    private static char[] RandomBits(int count)
     {
-        var sb = new StringBuilder(count * 2);
-        for (int i = 0; i < count; i++)
-        {
-            sb.Append(Random.value < 0.5f ? '0' : '1');
-            if (i < count - 1) sb.Append('\n');
-        }
-        return sb.ToString();
+        var bits = new char[count * 2 - 1];
+        for (int i = 0; i < bits.Length; i++)
+            bits[i] = i % 2 == 0 ? (Random.value < 0.5f ? '0' : '1') : '\n';
+        return bits;
+    }
+
+    // Random wait until the next flip, averaging MatrixFlipsPerSecond.
+    private float NextFlipDelay()
+    {
+        return MatrixFlipsPerSecond > 0f ? Random.Range(0.3f, 1.7f) / MatrixFlipsPerSecond : 1f;
     }
 
     private void Update()
@@ -443,9 +580,30 @@ public class StreakBackground : MonoBehaviour
                 if (pos.y < -crt.sizeDelta.y - ((RectTransform)transform).rect.height)
                 {
                     pos.y = 0f;
-                    col.text = RandomBits(MatrixRows);
+                    _matrixBits[i] = RandomBits(MatrixRows);
+                    col.text = new string(_matrixBits[i]);
                     col.ForceMeshUpdate();
                     _matrixSpeeds[i] = Random.Range(120f, 320f);
+                }
+
+                // Flip a random 1 or 0 now and then, so the columns look alive.
+                if (MatrixFlipsPerSecond > 0f)
+                {
+                    bool flipped = false;
+                    _matrixFlipTimers[i] -= Time.deltaTime;
+                    while (_matrixFlipTimers[i] <= 0f)
+                    {
+                        _matrixFlipTimers[i] += NextFlipDelay();
+                        char[] bits = _matrixBits[i];
+                        int index = Random.Range(0, MatrixRows) * 2; // bits sit at even places, new lines between
+                        bits[index] = bits[index] == '0' ? '1' : '0';
+                        flipped = true;
+                    }
+                    if (flipped)
+                    {
+                        col.text = new string(_matrixBits[i]);
+                        col.ForceMeshUpdate();
+                    }
                 }
                 crt.anchoredPosition = pos;
                 ColorMatrixColumn(col, t * 0.3f + i / (float)_matrixColumns.Count);

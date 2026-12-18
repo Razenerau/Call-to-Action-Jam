@@ -191,6 +191,7 @@ public class KeyboardManager : MonoBehaviour
         SoundManager.PlayClip(clip, TierUpVolume, pitch);
 
         if (_streakFx != null) _streakFx.Burst(tier, max);
+        if (StreakBackground != null) StreakBackground.FrameBurst(tier, max);
     }
 
     private void EnsureStreakBackground()

@@ -139,12 +139,12 @@ public class EnemyController : MonoBehaviour
     // Kept with this exact signature: the NPC buttons in the Main scene call it from the Inspector.
     public void OnEnemyKilled(GameObject killedEnemy)
     {
-        OnEnemyKilled(killedEnemy, true);
+        OnEnemyKilled(killedEnemy, false);
     }
 
-    // spawnBlood is false for kills that leave no blood (trash can, manhole, water, carried away)
-    // or that already spawned it at the moment of impact (see SpawnBlood).
-    public void OnEnemyKilled(GameObject killedEnemy, bool spawnBlood)
+    // effectsPlayed is true when the kill animation already played the death sound (and blood, if any)
+    // at the moment of death, see PlayDeathEffects.
+    public void OnEnemyKilled(GameObject killedEnemy, bool effectsPlayed)
     {
         Vector3 killPosition = killedEnemy.transform.position;
 
@@ -165,9 +165,15 @@ public class EnemyController : MonoBehaviour
         killedEnemy.transform.SetParent(InactiveEnemies);
         killedEnemy.SetActive(false);
 
-        SoundManager.PlaySound(SoundType.DEATH);
+        if (!effectsPlayed) PlayDeathEffects(killPosition, true);
+    }
 
-        if (spawnBlood) SpawnBlood(killPosition);
+    // The death sound, plus a blood splash for kills that leave blood. Kill animations call this
+    // right at the moment of death (the shot, the explosion, the car hit, the lid closing...).
+    public void PlayDeathEffects(Vector3 worldPosition, bool blood)
+    {
+        SoundManager.PlaySound(SoundType.DEATH);
+        if (blood) SpawnBlood(worldPosition);
     }
 
     // Spawns a blood splash at a world position, e.g. right when a gun fires or a car hits.
