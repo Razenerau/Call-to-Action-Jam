@@ -17,6 +17,15 @@ public enum CityTile : byte
     Tree
 }
 
+// Made-up cities: a modern city, or one of the fictional (public domain legend) cities.
+public enum CityTheme
+{
+    Modern,
+    Atlantis,   // rings of canals around the centre, the sea all around
+    Camelot,    // castle walls in the middle, lots of fields
+    ElDorado    // golden buildings in the jungle
+}
+
 public struct CityRect
 {
     public int X, Y, W, H;
@@ -49,6 +58,7 @@ public class CityMap
     public uint[] Pixels;   // 0xRRGGBB per tile
     public string CityName;
     public string Biome;
+    public bool FromOpenStreetMap;  // real streets: show the OpenStreetMap credit
     public readonly List<CityDistrictInfo> Districts = new List<CityDistrictInfo>();
     public readonly List<CityKillSpot> KillSpots = new List<CityKillSpot>();
     public int StartDistrict;
@@ -79,14 +89,14 @@ public static class CityMapGenerator
         "Chinatown", "Little Italy", "Financial District", "Westside", "Eastside", "Docklands", "University"
     };
 
-    private class Palette
+    internal class Palette
     {
         public string Name;
         public uint Grass, Road, RoadLine, Sidewalk, Water, Park, Tree;
         public uint[] Buildings;
     }
 
-    private static readonly Palette[] Biomes =
+    internal static readonly Palette[] Biomes =
     {
         new Palette
         {
@@ -108,7 +118,31 @@ public static class CityMapGenerator
         }
     };
 
-    public static CityMap Generate(int seed, int districtsX = 3, int districtsY = 3, int districtSize = 32)
+    private static readonly Palette AtlantisPalette = new Palette
+    {
+        Name = "Atlantis", Grass = 0x9CC88C, Road = 0xD2C8AA, RoadLine = 0xE6DCBE, Sidewalk = 0xE6E1D2, Water = 0x1E9BB4,
+        Park = 0x78B46E, Tree = 0x3C7846,
+        Buildings = new uint[] { 0xF0F0EB, 0xDCE6F0, 0xC8B48C, 0xB4D2DC, 0xE6D2AA }
+    };
+
+    private static readonly Palette CamelotPalette = new Palette
+    {
+        Name = "Camelot", Grass = 0x6E9650, Road = 0x8C785A, RoadLine = 0x9C8A6A, Sidewalk = 0xA59678, Water = 0x3C6EA0,
+        Park = 0x9CB45A, Tree = 0x325A2D,
+        Buildings = new uint[] { 0x8C6E50, 0xA08264, 0x787878, 0xB49678, 0x6E5A46 }
+    };
+
+    private static readonly Palette ElDoradoPalette = new Palette
+    {
+        Name = "El Dorado", Grass = 0x468C3C, Road = 0xA08C5A, RoadLine = 0xC8AA64, Sidewalk = 0xB4A06E, Water = 0x288C8C,
+        Park = 0x3C7832, Tree = 0x1E5A23,
+        Buildings = new uint[] { 0xE6B432, 0xF0C850, 0xD29B28, 0xFAD764, 0xC88C1E }
+    };
+
+    private const uint CastleStone = 0x8C8C91;
+
+    public static CityMap Generate(int seed, CityTheme theme = CityTheme.Modern, string cityName = null,
+        int districtsX = 3, int districtsY = 3, int districtSize = 32)
     {
         var rng = new Random(seed);
         var map = new CityMap
@@ -119,30 +153,24 @@ public static class CityMapGenerator
         int w = map.Width, h = map.Height;
         map.Tiles = new CityTile[w * h];
         map.Pixels = new uint[w * h];
-        map.CityName = CityNames[rng.Next(CityNames.Length)];
+        string randomName = CityNames[rng.Next(CityNames.Length)];
         Palette pal = Biomes[rng.Next(Biomes.Length)];
+        switch (theme)
+        {
+            case CityTheme.Atlantis: pal = AtlantisPalette; randomName = "Atlantis"; break;
+            case CityTheme.Camelot: pal = CamelotPalette; randomName = "Camelot"; break;
+            case CityTheme.ElDorado: pal = ElDoradoPalette; randomName = "El Dorado"; break;
+        }
+        map.CityName = string.IsNullOrEmpty(cityName) ? randomName : cityName;
         map.Biome = pal.Name;
+        SetupDistricts(map, rng, districtsX, districtsY, districtSize);
 
-        // Districts: a grid, named at random. The middle one is where the player starts.
-        var names = new List<string>(DistrictNames);
-        Shuffle(names, rng);
-        for (int dy = 0; dy < districtsY; dy++)
-            for (int dx = 0; dx < districtsX; dx++)
-            {
-                map.Districts.Add(new CityDistrictInfo
-                {
-                    Name = names[(dy * districtsX + dx) % names.Count],
-                    Area = new CityRect(dx * districtSize, dy * districtSize, districtSize, districtSize)
-                });
-            }
-        map.StartDistrict = (districtsY / 2) * districtsX + districtsX / 2;
-
-        // River: winds across the map, top to bottom or left to right.
+        // River: winds across the map, top to bottom or left to right (Atlantis has canals instead).
         bool vertical = rng.Next(2) == 0;
         int span = vertical ? w : h, length = vertical ? h : w;
         double riverPos = span * (0.15 + rng.NextDouble() * 0.2) * (rng.Next(2) == 0 ? 1 : -1) + span / 2.0;
         double phase = rng.NextDouble() * 10;
-        for (int t = 0; t < length; t++)
+        for (int t = 0; t < length && theme != CityTheme.Atlantis; t++)
         {
             double centre = riverPos + 6 * Math.Sin(t * 0.07 + phase) + 2.5 * Math.Sin(t * 0.19 + phase * 2);
             for (int k = -2; k <= 1; k++)
@@ -175,6 +203,9 @@ public static class CityMapGenerator
             for (int x = 0; x < w; x++)
                 for (int k = 0; k < 2; k++) PlaceRoad(map, x, ryl + k, lx, ly, rx, ry);
 
+        if (theme == CityTheme.Atlantis) AddAtlantisRings(map);
+        if (theme == CityTheme.Camelot) AddCastle(map);
+
         // Sidewalks next to roads.
         for (int y = 0; y < h; y++)
             for (int x = 0; x < w; x++)
@@ -195,7 +226,7 @@ public static class CityMapGenerator
             foreach (int bx in xs)
             {
                 var block = new CityRect(prevX + 3, prevY + 3, bx - prevX - 4, by - prevY - 4); // inside the sidewalks
-                if (block.W > 0 && block.H > 0) FillBlock(map, colors, block, pal, rng);
+                if (block.W > 0 && block.H > 0) FillBlock(map, colors, block, pal, rng, theme);
                 prevX = bx;
             }
             prevY = by;
@@ -218,7 +249,7 @@ public static class CityMapGenerator
                         break;
                     case CityTile.Sidewalk: c = pal.Sidewalk; break;
                     case CityTile.Water: c = ((x * 7 + y * 13) % 11 == 0) ? Mix(pal.Water, 0xFFFFFF, 0.25) : pal.Water; break;
-                    case CityTile.Building: c = colors[i]; break;
+                    case CityTile.Building: c = colors[i] != 0 ? colors[i] : CastleStone; break;
                     case CityTile.Park: c = pal.Park; break;
                     case CityTile.Tree: c = pal.Tree; break;
                     default: c = ((x * 31 + y * 17) % 7 == 0) ? Mix(pal.Grass, 0x000000, 0.08) : pal.Grass; break;
@@ -250,15 +281,17 @@ public static class CityMapGenerator
         Set(map, x, y, CityTile.Road);
     }
 
-    private static void FillBlock(CityMap map, uint[] colors, CityRect block, Palette pal, Random rng)
+    private static void FillBlock(CityMap map, uint[] colors, CityRect block, Palette pal, Random rng, CityTheme theme)
     {
-        if (rng.NextDouble() < 0.15)
+        double parkChance = theme == CityTheme.Camelot ? 0.45 : theme == CityTheme.ElDorado ? 0.35 : 0.15;
+        double treeChance = theme == CityTheme.ElDorado ? 0.5 : 0.18;
+        if (rng.NextDouble() < parkChance)
         {
             for (int y = block.Y; y < block.Y + block.H; y++)
                 for (int x = block.X; x < block.X + block.W; x++)
                 {
                     if (map.Get(x, y) != CityTile.Grass) continue;
-                    Set(map, x, y, rng.NextDouble() < 0.18 ? CityTile.Tree : CityTile.Park);
+                    Set(map, x, y, rng.NextDouble() < treeChance ? CityTile.Tree : CityTile.Park);
                 }
             return;
         }
@@ -288,7 +321,56 @@ public static class CityMapGenerator
         }
     }
 
-    private static void PlaceKillSpots(CityMap map, Random rng)
+    internal static void SetupDistricts(CityMap map, Random rng, int districtsX, int districtsY, int districtSize)
+    {
+        // Districts: a grid, named at random. The middle one is where the player starts.
+        var names = new List<string>(DistrictNames);
+        Shuffle(names, rng);
+        map.Districts.Clear();
+        for (int dy = 0; dy < districtsY; dy++)
+            for (int dx = 0; dx < districtsX; dx++)
+            {
+                map.Districts.Add(new CityDistrictInfo
+                {
+                    Name = names[(dy * districtsX + dx) % names.Count],
+                    Area = new CityRect(dx * districtSize, dy * districtSize, districtSize, districtSize)
+                });
+            }
+        map.StartDistrict = (districtsY / 2) * districtsX + districtsX / 2;
+    }
+
+    // Atlantis: three rings of canals around the middle, with the sea beyond (roads cross on bridges).
+    private static void AddAtlantisRings(CityMap map)
+    {
+        double cx = map.Width / 2.0, cy = map.Height / 2.0;
+        for (int y = 0; y < map.Height; y++)
+            for (int x = 0; x < map.Width; x++)
+            {
+                double d = Math.Sqrt((x + 0.5 - cx) * (x + 0.5 - cx) + (y + 0.5 - cy) * (y + 0.5 - cy));
+                bool ring = (d >= 8 && d < 11) || (d >= 19 && d < 22) || (d >= 32 && d < 35);
+                if (d >= 50) Set(map, x, y, CityTile.Water);
+                else if (ring && !map.IsRoad(x, y)) Set(map, x, y, CityTile.Water);
+            }
+    }
+
+    // Camelot: square castle walls in the middle with gates where roads pass, and a keep inside.
+    private static void AddCastle(CityMap map)
+    {
+        int cx = map.Width / 2, cy = map.Height / 2;
+        const int outer = 12, inner = 10, keep = 3;
+        for (int y = cy - outer; y < cy + outer; y++)
+            for (int x = cx - outer; x < cx + outer; x++)
+            {
+                int dx = Math.Abs(x - cx + (x < cx ? 0 : 1)), dy = Math.Abs(y - cy + (y < cy ? 0 : 1));
+                int m = Math.Max(dx, dy);
+                bool wall = m > inner && m <= outer;
+                bool keepTile = m <= keep;
+                if ((wall || keepTile) && !map.IsRoad(x, y)) Set(map, x, y, CityTile.Building);
+                else if (!wall && !keepTile && map.Get(x, y) == CityTile.Grass) Set(map, x, y, CityTile.Park);
+            }
+    }
+
+    internal static void PlaceKillSpots(CityMap map, Random rng)
     {
         for (int d = 0; d < map.Districts.Count; d++)
         {
@@ -338,7 +420,7 @@ public static class CityMapGenerator
         if (map.InBounds(x, y)) map.Tiles[y * map.Width + x] = tile;
     }
 
-    private static uint Mix(uint a, uint b, double t)
+    internal static uint Mix(uint a, uint b, double t)
     {
         uint Ch(uint c, int s) => (c >> s) & 0xFF;
         uint M(int s) => (uint)Math.Round(Ch(a, s) + (Ch(b, s) - (double)Ch(a, s)) * t) & 0xFF;

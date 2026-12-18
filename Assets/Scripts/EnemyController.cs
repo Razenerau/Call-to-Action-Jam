@@ -106,7 +106,7 @@ public class EnemyController : MonoBehaviour
     {
         if (!SceneTimer.timerIsRunning) return;
         CityManager city = CityManager.Instance;
-        if (city != null && city.IsOpen) return;
+        if (city != null && (city.IsOpen || !city.IsReady)) return;
 
         if (Random.Range(0, 101) >= SpawnRate)
         {

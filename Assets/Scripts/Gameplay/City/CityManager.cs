@@ -1,17 +1,22 @@
+using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Networking;
 
 // Runs the city (see "NPC: Districts and population", "NPC: City view screen" and "NPC: Ghost towns"
-// in the planner doc): makes a city, unlocks districts as the total data mined grows, lends humans
-// to the clicker screen, and moves on to a new city once nobody is left.
+// in the planner doc). At the start the player picks a city: one of 10 popular real cities, one of
+// 3 fictional ones, or any city they type. Real streets come from OpenStreetMap: baked into the game
+// for the popular cities when available, otherwise downloaded. If that fails, a made-up city with the
+// same name is used. Then districts unlock as the total data mined grows, humans are lent to the
+// clicker screen, and once nobody is left the player moves on to a new city.
 // EnemyController adds this by itself when the scene doesn't have one. Add it to a scene object
 // yourself to tune the numbers below in the Inspector.
 public class CityManager : MonoBehaviour
 {
     public static CityManager Instance { get; private set; }
 
-    [Tooltip("0 makes a different city every game. Any other number always makes the same city.")]
-    public int Seed = 0;
+    [Tooltip("Show the city picker at the start. Off: a made-up city is used straight away.")]
+    public bool AskForCity = true;
 
     [Tooltip("Total data mined needed for each district, in unlock order. The first is the starting district.")]
     public double[] UnlockThresholds = { 0, 500, 5e3, 5e4, 5e5, 5e6, 5e7, 5e8, 5e9 };
@@ -19,13 +24,21 @@ public class CityManager : MonoBehaviour
     [Tooltip("Humans living in each district, in unlock order.")]
     public int[] Populations = { 8, 10, 12, 14, 16, 18, 20, 22, 24 };
 
+    [Header("OpenStreetMap")]
+    public string GeocodeUrl = "https://nominatim.openstreetmap.org/search";
+    public string OverpassUrl = "https://overpass-api.de/api/interpreter";
+    [Tooltip("Seconds to wait for each download before using a made-up city instead.")]
+    public int DownloadTimeout = 40;
+
     public CityMap Map { get; private set; }
     public CityModel Model { get; private set; }
     public CityView View { get; private set; }
+    public bool IsReady => Model != null;
     public bool IsOpen => View != null && View.IsOpen;
-    public int CityNumber { get; private set; } = 1;
+    public int CityNumber { get; private set; }
 
-    private int _seed;
+    private CityPicker _picker;
+    private bool _loading;
     private bool _initialized;
 
     public static CityManager Ensure(GameObject host)
@@ -44,7 +57,6 @@ public class CityManager : MonoBehaviour
         if (_initialized) return;
         _initialized = true;
         Instance = this;
-        NewCity(Seed != 0 ? Seed : Random.Range(1, int.MaxValue));
     }
 
     private void OnDestroy()
@@ -55,20 +67,150 @@ public class CityManager : MonoBehaviour
     private void Start()
     {
         View = CityView.Create(this);
+
+        if (!AskForCity || View == null)
+        {
+            SetCity(CityMapGenerator.Generate(Random.Range(1, int.MaxValue)));
+            return;
+        }
+
+        Canvas canvas = View.Canvas;
+        _picker = CityPicker.Create(canvas, View.Font);
+        _picker.Chosen += choice => { if (!_loading) StartCoroutine(Load(choice)); };
     }
 
-    private void NewCity(int seed)
+    private void Update()
     {
-        _seed = seed;
-        Map = CityMapGenerator.Generate(seed);
+        if (Model == null) return;
+        Model.UpdateUnlocks(TotalDataMined());
+        if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
+            View.ShowNoHumansLeft();
+    }
 
+    // Called from the "Move to the next city?" prompt. For now this keeps your data;
+    // the prestige reset and development points come with the end game and prestige task.
+    public void MoveToNextCity()
+    {
+        if (_picker != null) _picker.ShowChoices("Choose your next city");
+        else SetCity(CityMapGenerator.Generate(Random.Range(1, int.MaxValue)));
+    }
+
+    #region Loading a city
+
+    private IEnumerator Load(CityChoice choice)
+    {
+        _loading = true;
+        int seed = Random.Range(1, int.MaxValue);
+        CityMap map = null;
+        string note = null;
+
+        if (choice.Fictional)
+        {
+            map = CityMapGenerator.Generate(seed, choice.Theme, choice.CityName);
+        }
+        else
+        {
+            // 1. Streets baked into the game.
+            if (!string.IsNullOrEmpty(choice.BakedFile))
+            {
+                var baked = Resources.Load<TextAsset>("Cities/" + choice.BakedFile);
+                if (baked != null) map = OsmCityBuilder.Deserialize(baked.text, seed);
+            }
+
+            // 2. Download them.
+            if (map == null)
+            {
+                double lat = choice.Lat, lon = choice.Lon;
+                bool found = string.IsNullOrEmpty(choice.Query);
+                if (!found)
+                {
+                    _picker.ShowStatus($"Finding {choice.CityName}...");
+                    yield return Geocode(choice.Query, (la, lo) => { lat = la; lon = lo; found = true; });
+                }
+
+                if (found)
+                {
+                    _picker.ShowStatus($"Downloading the streets of {choice.CityName}\nfrom OpenStreetMap...");
+                    string json = null;
+                    yield return DownloadStreets(lat, lon, result => json = result);
+                    if (json != null) map = OsmCityBuilder.Build(json, lat, lon, choice.CityName, seed);
+                }
+
+                if (map == null)
+                {
+                    note = found
+                        ? $"Couldn't download the streets of {choice.CityName}, so this is a made-up {choice.CityName}."
+                        : $"Couldn't find {choice.CityName} on the map, so this is a made-up {choice.CityName}.";
+                }
+            }
+
+            // 3. A made-up city with that name.
+            if (map == null) map = CityMapGenerator.Generate(seed, CityTheme.Modern, choice.CityName);
+        }
+
+        if (note != null)
+        {
+            _picker.ShowStatus(note);
+            yield return new WaitForSeconds(2.5f);
+        }
+
+        _picker.Hide();
+        SetCity(map);
+        _loading = false;
+    }
+
+    private IEnumerator Geocode(string query, System.Action<double, double> found)
+    {
+        string url = $"{GeocodeUrl}?format=json&limit=1&q={UnityWebRequest.EscapeURL(query)}";
+        using (UnityWebRequest request = UnityWebRequest.Get(url))
+        {
+            request.timeout = DownloadTimeout;
+#if !UNITY_WEBGL || UNITY_EDITOR
+            // OpenStreetMap's search asks apps to say who they are (browsers send the page address instead).
+            request.SetRequestHeader("User-Agent", "AITakeoverGame/0.1 (Unity)");
+#endif
+            yield return request.SendWebRequest();
+            if (request.result != UnityWebRequest.Result.Success) yield break;
+
+            if (MiniJson.Parse(request.downloadHandler.text) is List<object> results && results.Count > 0 &&
+                results[0] is Dictionary<string, object> first &&
+                first.TryGetValue("lat", out object la) && first.TryGetValue("lon", out object lo) &&
+                double.TryParse(la as string, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double lat) &&
+                double.TryParse(lo as string, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double lon))
+            {
+                found(lat, lon);
+            }
+        }
+    }
+
+    private IEnumerator DownloadStreets(double lat, double lon, System.Action<string> done)
+    {
+        var form = new WWWForm();
+        form.AddField("data", OsmCityBuilder.OverpassQuery(lat, lon));
+        using (UnityWebRequest request = UnityWebRequest.Post(OverpassUrl, form))
+        {
+            request.timeout = DownloadTimeout;
+            yield return request.SendWebRequest();
+            if (request.result == UnityWebRequest.Result.Success) done(request.downloadHandler.text);
+            else Debug.LogWarning("City: OpenStreetMap download failed: " + request.error);
+        }
+    }
+
+    private void SetCity(CityMap map)
+    {
+        CityNumber++;
+        Map = map;
         var names = new List<string>();
-        foreach (CityDistrictInfo d in Map.Districts) names.Add(d.Name);
+        foreach (CityDistrictInfo d in map.Districts) names.Add(d.Name);
 
-        Model = new CityModel(Map.CityName, names, UnlockOrder(Map), UnlockThresholds, Populations, seed);
+        Model = new CityModel(map.CityName, names, UnlockOrder(map), UnlockThresholds, Populations, Random.Range(1, int.MaxValue));
         Model.UpdateUnlocks(TotalDataMined()); // the starting district, quietly
         Model.DistrictUnlocked += OnDistrictUnlocked;
+
+        if (View != null) View.BuildCity();
     }
+
+    #endregion
 
     // The starting district first, then the ones closest to it.
     private static List<int> UnlockOrder(CityMap map)
@@ -89,23 +231,8 @@ public class CityManager : MonoBehaviour
     private static double TotalDataMined() =>
         GameManager.instance != null ? GameManager.instance.TotalResourceCount.ToDouble() : 0.0;
 
-    private void Update()
-    {
-        Model.UpdateUnlocks(TotalDataMined());
-        if (View != null && Model.NoHumansLeft) View.ShowNoHumansLeft();
-    }
-
     private void OnDistrictUnlocked(int district)
     {
         if (View != null) View.ShowToast($"New district unlocked: {Model.Districts[district].Name}");
-    }
-
-    // Called from the "Move to the next city?" prompt. For now this makes a new city and keeps your data;
-    // the prestige reset and development points come with the end game and prestige task.
-    public void MoveToNextCity()
-    {
-        CityNumber++;
-        NewCity(unchecked(_seed * 31 + 17));
-        if (View != null) View.BuildCity();
     }
 }

@@ -21,6 +21,8 @@ public class CityView : MonoBehaviour
     public float HumanSpeed = 2.2f;               // tiles per second
 
     public bool IsOpen { get; private set; }
+    public Canvas Canvas => _canvas;
+    public TMP_FontAsset Font => _font;
 
     private CityManager _city;
     private Canvas _canvas;
@@ -33,6 +35,7 @@ public class CityView : MonoBehaviour
     private RectTransform _bloodLayer, _zoneLayer, _humanLayer, _overlayLayer, _labelLayer;
     private Texture2D _mapTexture;
     private TextMeshProUGUI _header;
+    private TextMeshProUGUI _credit;
 
     private RectTransform _controller;
     private VirtualJoystick _stick;
@@ -127,13 +130,22 @@ public class CityView : MonoBehaviour
         headerBack.rectTransform.sizeDelta = new Vector2(0f, 60f);
         headerBack.transform.SetSiblingIndex(_header.transform.GetSiblingIndex());
 
+        _credit = NewText(_root, "OpenStreetMap Credit", 20, TextAlignmentOptions.BottomRight);
+        _credit.text = "\u00a9 OpenStreetMap contributors";
+        _credit.color = new Color(1f, 1f, 1f, 0.75f);
+        _credit.rectTransform.anchorMin = new Vector2(0f, 0f);
+        _credit.rectTransform.anchorMax = new Vector2(1f, 0f);
+        _credit.rectTransform.pivot = new Vector2(1f, 0f);
+        _credit.rectTransform.sizeDelta = new Vector2(-16f, 34f);
+        _credit.rectTransform.anchoredPosition = new Vector2(-8f, 6f);
+
         BuildController(index + 1);
         BuildPopupAndToast();
 
         _root.gameObject.SetActive(false);
         _controller.gameObject.SetActive(false);
 
-        BuildCity();
+        if (_city.Map != null) BuildCity();
     }
 
     private void BuildOpenButton()
@@ -220,6 +232,7 @@ public class CityView : MonoBehaviour
     // (Re)builds the map, kill spots and labels for the current city.
     public void BuildCity()
     {
+        if (_city.Map == null) return;
         foreach (Human h in _humans) if (h.Rect != null) Destroy(h.Rect.gameObject);
         _humans.Clear();
         _zones.Clear();
@@ -231,6 +244,7 @@ public class CityView : MonoBehaviour
         if (_mapTexture != null) Destroy(_mapTexture);
 
         CityMap map = _city.Map;
+        _credit.gameObject.SetActive(map.FromOpenStreetMap);
         _map.sizeDelta = new Vector2(map.Width * Tile, map.Height * Tile);
 
         // The ground: one pixel per tile, drawn sharp so it looks like pixel art.
@@ -327,7 +341,7 @@ public class CityView : MonoBehaviour
 
     public void Open()
     {
-        if (IsOpen || !SceneTimer.timerIsRunning) return;
+        if (IsOpen || !SceneTimer.timerIsRunning || _city.Model == null || _city.Map == null) return;
         IsOpen = true;
         _root.gameObject.SetActive(true);
         _controller.gameObject.SetActive(true);
@@ -450,7 +464,7 @@ public class CityView : MonoBehaviour
     private void LateUpdate()
     {
         if (IsOpen) FitToScreen();
-        if (_dirty) RefreshDistricts();
+        if (_dirty && _city.Model != null) RefreshDistricts();
     }
 
     // Keeps the view inside the unlocked districts; locked ones can be seen at the edges but not entered.
