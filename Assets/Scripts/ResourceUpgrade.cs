@@ -1,16 +1,20 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using BreakInfinity;
 
 // Abstract base class representing a generic upgrade.
 // Uses ScriptableObject so individual upgrades can be created as data assets in Unity project files.
 public abstract class ResourceUpgrade : ScriptableObject
 {
-    public float UpgradeAmount;
-    
-    public double OrignalUpgradeCost = 100;
-    public double CurrentUpgradeCost = 100;
-    public double CostIncreaseMultiplierPerPurchase = 0.05f; // Cost increases by 5% each purchase
+    public BigDouble UpgradeAmount;
+    public bool canBuy = false;
+    public bool isLast = false;
+
+    public string Title;
+    public BigDouble OrignalUpgradeCost = 100;
+    public BigDouble CurrentUpgradeCost = 100;
+    public BigDouble CostIncreaseMultiplierPerPurchase = 0.05f; // Cost increases by 5% each purchase
     
     public string UpgradeButtonText;
     [TextArea(3, 10)] // Gives multi-line text input field inside Unity Inspector

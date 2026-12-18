@@ -2,7 +2,9 @@ using System.Collections;
 using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
-using DG.Tweening; // Used for smooth animations (tweens)
+using DG.Tweening;
+using BreakInfinity;
+using System.Linq.Expressions; // Used for smooth animations (tweens)
 
 // The central hub of the game. It controls game state, resources, and main UI screens.
 public class GameManager : MonoBehaviour {
@@ -12,10 +14,12 @@ public class GameManager : MonoBehaviour {
     
     // References to UI screens (Canvases)
     public GameObject MainGameCanvas;
-    [SerializeField] private GameObject _upgradeCanvas;
+    [SerializeField] private GameObject _codeUpgradeCanvas;
+    [SerializeField] private GameObject _AIUpgradeCanvas;
 
     // References to text displays on the screen
     [SerializeField] private TextMeshProUGUI _resourceCountText;
+    [SerializeField] private TextMeshProUGUI _endScreenDataText;
     [SerializeField] private TextMeshProUGUI _resourcePerSecondCountText;
 
     // Visual objects used for click animations
@@ -27,20 +31,26 @@ public class GameManager : MonoBehaviour {
 
     [Space]
     // Array holding all available upgrades created in the Unity Inspector
-    public ResourceUpgrade[] ResourceUpgrades;
+    public ResourceUpgrade[] CodingUpgrades;
+
+    [Space]
+    // Array holding all available upgrades created in the Unity Inspector
+    public ResourceUpgrade[] AIUpgrades;
 
     // Prefab and parent transform for creating upgrade UI buttons dynamically
     [SerializeField] private GameObject _upgradeUIToSpawn;
-    [SerializeField] private Transform _upgradeUIParent;
+    [SerializeField] private Transform _codingUpgradeUIParent;
+    [SerializeField] private Transform _AIUpgradeUIParent;
     public GameObject ResourcePerSecondObjectToSpawn;
-    
+
     // Player stats (using double for handling very large numbers)
-    public double CurrentResourceCount{ get;  set; }
-    public double CurrentResourcePerSecond{ get;  set; }
+    public BigDouble CurrentResourceCount { get; set; }
+    public BigDouble TotalResourceCount { get; set; }
+    public BigDouble CurrentResourcePerSecond { get;  set; }
     
     // Bonus resources added to every manual click
-    public double ResourcePerClickUpgrade { get;  set; }
-    
+    public BigDouble ResourcePerClickUpgrade; //{ get;  set; }
+
     // Awake runs before Start when the scene loads
     private void Awake()
     {
@@ -54,12 +64,14 @@ public class GameManager : MonoBehaviour {
         UpdateResourcePerSecond();
         
         // Ensure player starts on the main game screen, not the upgrade menu
-        _upgradeCanvas.SetActive(false);
+        _codeUpgradeCanvas.SetActive(false);
         MainGameCanvas.SetActive(true);
         
         // Fetch the component and create all upgrade buttons on startup
         _initializeUpgrades = GetComponent<InitializeUpgrades>();
-        _initializeUpgrades.Initialize(ResourceUpgrades, _upgradeUIToSpawn, _upgradeUIParent);
+        _initializeUpgrades.Initialize(CodingUpgrades, _upgradeUIToSpawn, _codingUpgradeUIParent);
+
+        _initializeUpgrades.Initialize(AIUpgrades, _upgradeUIToSpawn, _AIUpgradeUIParent);
     }
 
     #region Click Actions and Animations
@@ -84,8 +96,9 @@ public class GameManager : MonoBehaviour {
     }
 
     // Adds base click value (1) plus any upgrades, then updates the UI
-    private void IncreaseCount() {
-        CurrentResourceCount += 1 + ResourcePerClickUpgrade;
+    public void IncreaseCount() {
+        CurrentResourceCount += ResourcePerClickUpgrade;
+        TotalResourceCount += ResourcePerClickUpgrade;
         UpdateResourceUI();
     }
 
@@ -95,12 +108,16 @@ public class GameManager : MonoBehaviour {
     
     // Updates screen text with current total resources
     private void UpdateResourceUI() {
-        _resourceCountText.text = CurrentResourceCount.ToString();
+        //_resourceCountText.text = CurrentResourceCount.ToString
+        _resourceCountText.text = Adding.FormatBytesTitle(CurrentResourceCount);
+
+        if (!SceneTimer.timerIsRunning) return;
+        _endScreenDataText.text = Adding.FormatBytesTitle(TotalResourceCount);
     }
 
     // Updates screen text with current passive generation rate
     private void UpdateResourcePerSecond() {
-        _resourcePerSecondCountText.text = CurrentResourcePerSecond.ToString() + "P/S";
+        _resourcePerSecondCountText.text = Adding.FormatBytes(CurrentResourcePerSecond) + "/s";
     }
     
     #endregion
@@ -108,15 +125,25 @@ public class GameManager : MonoBehaviour {
     #region Navigation Buttons
 
     // Opens the upgrade menu screen
-    public void OnUpgradeClicked() {
+    public void OnCodeUpgradeClicked() {
+        if (!SceneTimer.timerIsRunning) return;
+
         MainGameCanvas.SetActive(false);
-        _upgradeCanvas.SetActive(true);
+        _codeUpgradeCanvas.SetActive(true);
     }
-    
+    public void OnAIUpgradeClicked()
+    {
+        if (!SceneTimer.timerIsRunning) return;
+
+        MainGameCanvas.SetActive(false);
+        _AIUpgradeCanvas.SetActive(true);
+    }
+
     // Returns to the main gameplay screen
     public void OnResumeClicked() {
         MainGameCanvas.SetActive(true);
-        _upgradeCanvas.SetActive(false);
+        _codeUpgradeCanvas.SetActive(false);
+        _AIUpgradeCanvas.SetActive(false);
     }
 
     #endregion
@@ -124,13 +151,14 @@ public class GameManager : MonoBehaviour {
     #region Direct Resource Adjustments
 
     // Adds a specific amount of resources (used by passive timers or events)
-    public void SimpleResourceIncrease(double amount) {
+    public void SimpleResourceIncrease(BigDouble amount) {
         CurrentResourceCount += amount;
+        TotalResourceCount += amount;
         UpdateResourceUI();
     }
     
     // Adds to the passive income per second value
-    public void SimpleResourcePerSecondIncrease(double amount) {
+    public void SimpleResourcePerSecondIncrease(BigDouble amount) {
         CurrentResourcePerSecond += amount;
         UpdateResourcePerSecond();
     }
@@ -142,8 +170,10 @@ public class GameManager : MonoBehaviour {
     // Called when player attempts to buy an upgrade
     public void OnUpgradeButtonClick(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
     {
+        
+
         // Check if player has enough resources
-        if (CurrentResourceCount >= upgrade.CurrentUpgradeCost)
+        if (CurrentResourceCount >= upgrade.CurrentUpgradeCost - 0.001f)
         {
             // Execute the specific upgrade effect
             upgrade.ApplyUpgrade();
@@ -153,10 +183,23 @@ public class GameManager : MonoBehaviour {
             UpdateResourceUI();
 
             // Increase the cost for the next purchase (exponential scaling)
-            upgrade.CurrentUpgradeCost = Mathf.Round((float)(upgrade.CurrentUpgradeCost * (1 + upgrade.CostIncreaseMultiplierPerPurchase)));
+            upgrade.CurrentUpgradeCost = upgrade.CurrentUpgradeCost * (1 + upgrade.CostIncreaseMultiplierPerPurchase);
 
             // Update cost text on the button
-            buttonRef.UpgradeCostText.text = "Cost: " + upgrade.CurrentUpgradeCost;
+            buttonRef.UpgradeButtonText.text =  Adding.FormatBytes(upgrade.CurrentUpgradeCost);
+        }
+    }
+
+    public void OnBuyMaxButton(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
+    {
+        int index = 0;
+
+        while (CurrentResourceCount >= upgrade.CurrentUpgradeCost - 0.001f)
+        {
+            OnUpgradeButtonClick(upgrade, buttonRef);
+            index++;
+
+            if (index >= 10000) return;
         }
     }
 

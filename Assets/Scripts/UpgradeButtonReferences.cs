@@ -1,3 +1,4 @@
+using BreakInfinity;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -9,7 +10,24 @@ using UnityEngine.UI;
 public class UpgradeButtonReferences : MonoBehaviour
 {
     public Button UpgradeButton;
+    public Button BuyMaxButton;
+    public TextMeshProUGUI UpgradeTitleText;
     public TextMeshProUGUI UpgradeButtonText;
     public TextMeshProUGUI UpgradeDescriptionText;
     public TextMeshProUGUI UpgradeCostText;
+    public ResourceUpgrade ResourceUpgrade;
+
+    private void Update()
+    {
+        if(ResourceUpgrade.CurrentUpgradeCost <= GameManager.instance.CurrentResourceCount)
+        {
+            UpgradeButton.interactable = true;
+            BuyMaxButton.interactable = true;
+        }
+        else
+        {
+            UpgradeButton.interactable = false;
+            BuyMaxButton.interactable = false;
+        }
+    }
 }
