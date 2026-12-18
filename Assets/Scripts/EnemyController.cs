@@ -136,7 +136,15 @@ public class EnemyController : MonoBehaviour
         inactiveEnemies[rand].transform.SetParent(ActiveEnemies);
     }
 
+    // Kept with this exact signature: the NPC buttons in the Main scene call it from the Inspector.
     public void OnEnemyKilled(GameObject killedEnemy)
+    {
+        OnEnemyKilled(killedEnemy, true);
+    }
+
+    // spawnBlood is false for kills that leave no blood (trash can, manhole, water, carried away)
+    // or that already spawned it at the moment of impact (see SpawnBlood).
+    public void OnEnemyKilled(GameObject killedEnemy, bool spawnBlood)
     {
         Vector3 killPosition = killedEnemy.transform.position;
 
@@ -159,7 +167,14 @@ public class EnemyController : MonoBehaviour
 
         SoundManager.PlaySound(SoundType.DEATH);
 
-        StartCoroutine(BloodSplash(killPosition));
+        if (spawnBlood) SpawnBlood(killPosition);
+    }
+
+    // Spawns a blood splash at a world position, e.g. right when a gun fires or a car hits.
+    public void SpawnBlood(Vector3 worldPosition)
+    {
+        if (BloodSplashPrefab == null || Blood == null) return;
+        StartCoroutine(BloodSplash(worldPosition));
     }
 
     // NPCs on screen steal 2% of the player's data per second each (NPCs being held don't steal).

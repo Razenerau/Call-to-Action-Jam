@@ -245,10 +245,16 @@ public class KillZone : MonoBehaviour
 
         if (npc != null && EnemyController.Instance != null)
         {
-            EnemyController.Instance.OnEnemyKilled(npc.gameObject);
+            // Blood, when a kill has any, was already spawned at the moment of impact.
+            EnemyController.Instance.OnEnemyKilled(npc.gameObject, spawnBlood: false);
         }
 
         IsBusy = false;
+    }
+
+    private static void SpawnBlood(Vector3 worldPosition)
+    {
+        if (EnemyController.Instance != null) EnemyController.Instance.SpawnBlood(worldPosition);
     }
 
     private Vector3 NpcLocal(NpcDragKill npc) => transform.InverseTransformPoint(npc.WorldCenter);
@@ -293,6 +299,7 @@ public class KillZone : MonoBehaviour
         flash.rectTransform.localScale = Vector3.one * 0.2f;
         flash.rectTransform.DOScale(1.5f, 0.25f);
         flash.DOFade(0f, 0.3f);
+        SpawnBlood(npc.WorldCenter);
         _visual.DOPunchPosition(new Vector3(-12f * _visual.localScale.x, 0, 0), 0.2f);
         npc.transform.DORotate(new Vector3(0, 0, 90), 0.25f);
         npc.Group.DOFade(0f, 0.45f);
@@ -341,6 +348,7 @@ public class KillZone : MonoBehaviour
         Image boom = PlaceholderShapes.AddImage(transform, "Boom", PlaceholderShapes.Circle, new Color(1f, 0.55f, 0.1f), new Vector2(80, 80), middle);
         boom.rectTransform.DOScale(3f, 0.35f);
         boom.DOFade(0f, 0.4f);
+        SpawnBlood(transform.TransformPoint(middle));
         _visualGroup.alpha = 0f;
         npc.Group.alpha = 0f;
         yield return new WaitForSeconds(0.4f);
@@ -401,6 +409,7 @@ public class KillZone : MonoBehaviour
         yield return new WaitForSeconds(0.28f);
 
         float scale = _canvas != null ? _canvas.scaleFactor : 1f;
+        SpawnBlood(npc.WorldCenter);
         npc.transform.DOMove(npc.transform.position + new Vector3(250f, 180f, 0) * scale, 0.4f);
         npc.transform.DORotate(new Vector3(0, 0, -720), 0.4f, RotateMode.FastBeyond360);
         npc.Group.DOFade(0f, 0.4f);

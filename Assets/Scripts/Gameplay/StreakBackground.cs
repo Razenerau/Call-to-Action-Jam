@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Collections.Generic;
 using System.Text;
 using TMPro;
@@ -12,7 +13,8 @@ using UnityEngine.UI;
 //   tier 4 (50 keys)  - moving rainbow gradient
 //   tier 5 (75 keys)  - rainbow 1s and 0s falling like in the Matrix
 //   tier 6 (100 keys) - rainbow Mandelbrot set, always zooming in
-// Losing the streak goes straight back to the normal wallpaper.
+// Every change of screen (losing the streak too) pixelates the whole screen, flashes white
+// and fades into the next screen. Turn UseTransition off to switch straight away.
 public class StreakBackground : MonoBehaviour
 {
     // Where the desktop sits inside the Background sprite (IMG_3285, 134 x 226 px), as fractions.
@@ -22,7 +24,30 @@ public class StreakBackground : MonoBehaviour
     [Tooltip("Font for the falling 1s and 0s. Leave empty to use TextMeshPro's default font.")]
     public TMP_FontAsset Font;
 
+    [Header("Transition between streak screens")]
+    [Tooltip("Pixelate the whole screen, flash white, then fade into the next streak screen.")]
+    public bool UseTransition = true;
+    [Tooltip("Seconds for the screen to go from sharp to fully pixelated.")]
+    public float PixelateTime = 0.35f;
+    [Tooltip("Size of the biggest pixels, in screen pixels.")]
+    public float MaxPixelSize = 64f;
+    [Tooltip("Seconds the screen stays fully white.")]
+    public float FlashHoldTime = 0.06f;
+    [Tooltip("Seconds for the white to fade out into the next screen.")]
+    public float FadeTime = 0.45f;
+    [Tooltip("Tick this if the frozen screen shows upside down during the transition.")]
+    public bool FlipCapture;
+
+    // The streak screen that is showing now.
     public int Tier { get; private set; } = -1;
+
+    private int _targetTier = -1;
+    private bool _transitioning;
+    private Canvas _overlayCanvas;
+    private RawImage _overlayPixels;
+    private Image _overlayWhite;
+    private RenderTexture _capture;
+    private RenderTexture _pixelated;
 
     private Image _background;
     private RawImage _wallpaper;      // copy of the desktop part of the background sprite
@@ -42,6 +67,7 @@ public class StreakBackground : MonoBehaviour
     private float _fractalTime;
     private float _fractalTimer;
 
+    private const int GradientSize = 256;
     private const int FractalWidth = 120;
     private const int FractalHeight = 80;
     private const double FractalCenterX = -0.743643887037151;
@@ -67,9 +93,22 @@ public class StreakBackground : MonoBehaviour
 
     public void SetTier(int tier)
     {
+        if (tier == _targetTier) return;
+        _targetTier = tier;
+        EnsureBuilt();
+
+        if (!UseTransition || !isActiveAndEnabled)
+        {
+            ApplyTier(tier);
+            return;
+        }
+        if (!_transitioning) StartCoroutine(Transition());
+    }
+
+    private void ApplyTier(int tier)
+    {
         if (tier == Tier) return;
         Tier = tier;
-        EnsureBuilt();
 
         bool wallpaper = tier >= 0 && tier <= 2;
         _wallpaper.gameObject.SetActive(wallpaper && _wallpaper.texture != null);
@@ -80,6 +119,123 @@ public class StreakBackground : MonoBehaviour
         _matrix.gameObject.SetActive(tier == 4);
         _fractal.gameObject.SetActive(tier >= 5);
         if (tier >= 5) _fractalTime = 0f;
+    }
+
+    // Pixelates a still of the whole screen, flashes white, switches the streak screen behind the white,
+    // then fades the white out. If the streak changes again meanwhile, the newest screen is shown.
+    private IEnumerator Transition()
+    {
+        _transitioning = true;
+        EnsureOverlay();
+
+        while (_targetTier != Tier)
+        {
+            // Take a still of the screen as it is now.
+            yield return new WaitForEndOfFrame();
+            bool captured = CaptureScreen();
+
+            _overlayCanvas.gameObject.SetActive(true);
+            _overlayPixels.gameObject.SetActive(captured);
+            _overlayWhite.color = new Color(1f, 1f, 1f, 0f);
+
+            // Sharp to blocky, with the white creeping in towards the end.
+            for (float t = 0f; t < PixelateTime; t += Time.unscaledDeltaTime)
+            {
+                float k = t / PixelateTime;
+                if (captured) Pixelate(Mathf.Lerp(1f, MaxPixelSize, k * k));
+                _overlayWhite.color = new Color(1f, 1f, 1f, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 1f, k)));
+                yield return null;
+            }
+
+            // Full white: switch the screen behind it.
+            _overlayWhite.color = Color.white;
+            _overlayPixels.gameObject.SetActive(false);
+            ApplyTier(_targetTier);
+            yield return new WaitForSecondsRealtime(FlashHoldTime);
+
+            // Fade the white out into the new screen.
+            for (float t = 0f; t < FadeTime; t += Time.unscaledDeltaTime)
+            {
+                _overlayWhite.color = new Color(1f, 1f, 1f, 1f - Mathf.SmoothStep(0f, 1f, t / FadeTime));
+                yield return null;
+            }
+            _overlayWhite.color = new Color(1f, 1f, 1f, 0f);
+            _overlayCanvas.gameObject.SetActive(false);
+        }
+
+        _transitioning = false;
+    }
+
+    // A separate overlay canvas drawn above everything. It doesn't block clicks or taps.
+    private void EnsureOverlay()
+    {
+        if (_overlayCanvas != null) return;
+        var go = new GameObject("Streak Transition (placeholder)", typeof(RectTransform));
+        _overlayCanvas = go.AddComponent<Canvas>();
+        _overlayCanvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        _overlayCanvas.sortingOrder = 1000;
+
+        _overlayPixels = new GameObject("Pixelated Screen", typeof(RectTransform)).AddComponent<RawImage>();
+        _overlayPixels.transform.SetParent(go.transform, false);
+        Stretch(_overlayPixels.rectTransform);
+        _overlayPixels.raycastTarget = false;
+
+        _overlayWhite = new GameObject("White Flash", typeof(RectTransform)).AddComponent<Image>();
+        _overlayWhite.transform.SetParent(go.transform, false);
+        Stretch(_overlayWhite.rectTransform);
+        _overlayWhite.raycastTarget = false;
+
+        go.SetActive(false);
+    }
+
+    private bool CaptureScreen()
+    {
+        int w = Screen.width, h = Screen.height;
+        if (w <= 0 || h <= 0) return false;
+        if (_capture == null || _capture.width != w || _capture.height != h)
+        {
+            if (_capture != null) { _capture.Release(); Destroy(_capture); }
+            _capture = new RenderTexture(w, h, 0, RenderTextureFormat.ARGB32) { filterMode = FilterMode.Bilinear, name = "Streak Transition Capture" };
+        }
+        try
+        {
+            ScreenCapture.CaptureScreenshotIntoRenderTexture(_capture);
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning("Streak transition: couldn't capture the screen, flashing white only. " + e.Message);
+            return false;
+        }
+
+        // On DirectX, Metal and Vulkan the capture comes out upside down.
+        bool flip = SystemInfo.graphicsUVStartsAtTop != FlipCapture;
+        _overlayPixels.uvRect = flip ? new Rect(0f, 1f, 1f, -1f) : new Rect(0f, 0f, 1f, 1f);
+        return true;
+    }
+
+    // Shrinks the still to blocks of the given size and shows it with hard pixel edges.
+    private void Pixelate(float pixelSize)
+    {
+        int w = Mathf.Max(1, Mathf.RoundToInt(_capture.width / pixelSize));
+        int h = Mathf.Max(1, Mathf.RoundToInt(_capture.height / pixelSize));
+        if (_pixelated == null || _pixelated.width != w || _pixelated.height != h)
+        {
+            if (_pixelated != null) RenderTexture.ReleaseTemporary(_pixelated);
+            _pixelated = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32);
+            _pixelated.filterMode = FilterMode.Point;
+        }
+        Graphics.Blit(_capture, _pixelated);
+        _overlayPixels.texture = _pixelated;
+    }
+
+    private void OnDisable()
+    {
+        // A transition cut short: don't leave the screen white.
+        if (!_transitioning) return;
+        StopAllCoroutines();
+        _transitioning = false;
+        if (_overlayCanvas != null) _overlayCanvas.gameObject.SetActive(false);
+        if (_targetTier >= 0 && _wallpaper != null) ApplyTier(_targetTier);
     }
 
     private void EnsureBuilt()
@@ -122,16 +278,19 @@ public class StreakBackground : MonoBehaviour
         }
 
         // Tier 4: moving rainbow gradient.
-        _gradientTexture = new Texture2D(64, 64, TextureFormat.RGBA32, false)
+        // The hue goes round the color wheel exactly once across the texture, both ways,
+        // so the texture tiles into itself with no visible seam where it repeats.
+        const int g = GradientSize;
+        _gradientTexture = new Texture2D(g, g, TextureFormat.RGBA32, false)
         {
             wrapMode = TextureWrapMode.Repeat,
             filterMode = FilterMode.Bilinear,
             name = "Rainbow Gradient"
         };
-        var gradientPixels = new Color[64 * 64];
-        for (int y = 0; y < 64; y++)
-            for (int x = 0; x < 64; x++)
-                gradientPixels[y * 64 + x] = Color.HSVToRGB(((x + y) / 128f) % 1f, 0.85f, 1f);
+        var gradientPixels = new Color[g * g];
+        for (int y = 0; y < g; y++)
+            for (int x = 0; x < g; x++)
+                gradientPixels[y * g + x] = Color.HSVToRGB(((x + y) / (float)g) % 1f, 0.85f, 1f);
         _gradientTexture.SetPixels(gradientPixels);
         _gradientTexture.Apply();
         _gradient = AddRaw("Rainbow Gradient");
@@ -242,7 +401,7 @@ public class StreakBackground : MonoBehaviour
 
         if (_gradient.gameObject.activeSelf)
         {
-            _gradient.uvRect = new Rect(t * 0.25f, t * 0.1f, 1.5f, 1f);
+            _gradient.uvRect = new Rect(t * 0.25f, t * 0.1f, 1f, 1f);
         }
 
         if (_matrix.gameObject.activeSelf)
@@ -328,5 +487,8 @@ public class StreakBackground : MonoBehaviour
     {
         if (_gradientTexture != null) Destroy(_gradientTexture);
         if (_fractalTexture != null) Destroy(_fractalTexture);
+        if (_pixelated != null) RenderTexture.ReleaseTemporary(_pixelated);
+        if (_capture != null) { _capture.Release(); Destroy(_capture); }
+        if (_overlayCanvas != null) Destroy(_overlayCanvas.gameObject);
     }
 }
