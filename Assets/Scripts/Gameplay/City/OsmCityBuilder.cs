@@ -34,8 +34,20 @@ public static class OsmCityBuilder
                $"way[\"waterway\"~\"^(river|canal)$\"]({bbox});" +
                $"way[\"leisure\"~\"^(park|garden|pitch)$\"]({bbox});" +
                $"way[\"landuse\"~\"^(grass|forest|meadow|recreation_ground|village_green)$\"]({bbox});" +
-               ");out tags geom;" + WaterEdgeQueryPart(bbox);
+               ");out tags geom;" + WaterEdgeQueryPart(bbox) + RelationQueryPart(bbox);
     }
+
+    // Big buildings with courtyards (town halls, palaces, museums) and some parks are made of several
+    // outlines in OpenStreetMap. This asks for those, with the outline of each part.
+    public static string RelationQuery(double lat, double lon)
+    {
+        BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
+        string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
+        return "[out:json][timeout:25];" + RelationQueryPart(bbox);
+    }
+
+    private static string RelationQueryPart(string bbox) =>
+        $"(relation[\"building\"]({bbox});relation[\"leisure\"~\"^(park|garden)$\"]({bbox}););out body geom;";
 
     // Wide rivers, bays and the sea are not single shapes in OpenStreetMap: rivers are made of many
     // bank lines, and the sea is only a coastline. This asks for those lines so the water can be filled in.
@@ -53,74 +65,190 @@ public static class OsmCityBuilder
     // Builds the city from an Overpass API answer. Returns null if the answer has nothing usable.
     public static CityMap Build(string overpassJson, double lat, double lon, string cityName, int seed)
     {
+        OsmGeometry geometry = Parse(overpassJson, lat, lon, cityName);
+        return geometry == null ? null : BuildFromGeometry(geometry, seed);
+    }
+
+    // Reads the Overpass API answer into shapes in meters. Returns null if it has no streets or buildings.
+    public static OsmGeometry Parse(string overpassJson, double lat, double lon, string cityName)
+    {
         if (!(MiniJson.Parse(overpassJson) is Dictionary<string, object> root)) return null;
         if (!root.TryGetValue("elements", out object elementsObj) || !(elementsObj is List<object> elements)) return null;
 
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
-        int size = MapTiles;
-        var tiles = new CityTile[size * size];
-
-        var parks = new List<List<(double, double)>>();
-        var waterAreas = new List<List<(double, double)>>();
-        var rivers = new List<(List<(double, double)>, int)>();
-        var buildings = new List<List<(double, double)>>();
-        var roads = new List<(List<(double, double)>, int)>();
-        var waterEdges = new List<List<(double, double)>>();
-        var coastlines = new List<List<(double, double)>>();
+        double size = MapTiles * MetersPerTile;
+        var g = new OsmGeometry { Name = cityName, SizeMeters = size };
+        bool anyStreets = false;
 
         foreach (object o in elements)
         {
             if (!(o is Dictionary<string, object> el)) continue;
-            if (!el.TryGetValue("geometry", out object geomObj) || !(geomObj is List<object> geom)) continue;
             var tags = el.TryGetValue("tags", out object t) ? t as Dictionary<string, object> : null;
 
-            var points = new List<(double, double)>(geom.Count);
-            foreach (object p in geom)
+            // A building or park made of several outlines: keep each outer outline (courtyards get filled in).
+            if (el.TryGetValue("members", out object membersObj) && membersObj is List<object> members)
             {
-                if (!(p is Dictionary<string, object> pt)) continue;
-                if (!(pt.TryGetValue("lat", out object la) && la is double plat)) continue;
-                if (!(pt.TryGetValue("lon", out object lo) && lo is double plon)) continue;
-                points.Add(((plon - w) / (e - w) * size, (plat - s) / (n - s) * size));
+                if (tags == null) continue;
+                OsmShapeKind kind = tags.ContainsKey("building") ? OsmShapeKind.Building : OsmShapeKind.Park;
+                foreach (object mo in members)
+                {
+                    if (!(mo is Dictionary<string, object> member)) continue;
+                    if (!member.TryGetValue("role", out object role) || (role as string) != "outer") continue;
+                    if (!member.TryGetValue("geometry", out object mg) || !(mg is List<object> memberGeom)) continue;
+                    var outline = ToMeters(memberGeom, s, w, n, e, size);
+                    if (outline.Count < 3) continue;
+                    g.Shapes.Add(new OsmShape { Kind = kind, Points = outline });
+                    if (kind == OsmShapeKind.Building) anyStreets = true;
+                }
+                continue;
             }
+
+            if (!el.TryGetValue("geometry", out object geomObj) || !(geomObj is List<object> geom)) continue;
+            var points = ToMeters(geom, s, w, n, e, size);
             if (points.Count < 2) continue;
 
-            // Lines with no tags are the edges of a lake or river shape.
-            if (tags == null || tags.Count == 0) { waterEdges.Add(points); continue; }
-
-            if (tags.TryGetValue("natural", out object nat) && (nat as string) == "coastline")
+            var shape = new OsmShape { Points = points };
+            if (tags == null || tags.Count == 0)
             {
-                coastlines.Add(points);
-                waterEdges.Add(points);
+                // Lines with no tags are the edges of a lake or river shape.
+                shape.Kind = OsmShapeKind.WaterEdge;
+            }
+            else if (tags.TryGetValue("natural", out object nat) && (nat as string) == "coastline")
+            {
+                shape.Kind = OsmShapeKind.Coastline;
             }
             else if (tags.TryGetValue("highway", out object hw))
             {
-                int roadWidth = RoadWidth(hw as string);
-                if (roadWidth > 0) roads.Add((points, roadWidth));
+                string highway = hw as string;
+                float width = RoadMeters(highway);
+                if (width <= 0) continue;
+                shape.Kind = highway == "pedestrian" ? OsmShapeKind.Footway : OsmShapeKind.Road;
+                shape.Width = width;
+                anyStreets = true;
             }
-            else if (tags.ContainsKey("building")) buildings.Add(points);
-            else if (tags.TryGetValue("waterway", out object ww)) rivers.Add((points, (ww as string) == "river" ? 6 : 3));
-            else if (nat as string == "water") waterAreas.Add(points);
-            else parks.Add(points);
+            else if (tags.ContainsKey("building"))
+            {
+                shape.Kind = OsmShapeKind.Building;
+                anyStreets = true;
+            }
+            else if (tags.TryGetValue("waterway", out object ww))
+            {
+                bool river = (ww as string) == "river";
+                shape.Kind = river ? OsmShapeKind.River : OsmShapeKind.Canal;
+                shape.Width = river ? 30 : 12;
+            }
+            else if (nat as string == "water") shape.Kind = OsmShapeKind.Water;
+            else shape.Kind = OsmShapeKind.Park;
+            g.Shapes.Add(shape);
         }
 
-        if (roads.Count == 0 && buildings.Count == 0) return null;
+        if (!anyStreets) return null;
 
-        // Drawn from the bottom layer up: parks, water, buildings, then roads on top (bridges included).
-        foreach (var poly in parks) FillPolygon(tiles, size, poly, CityTile.Park);
-        if (waterEdges.Count > 0) FillOpenWater(tiles, size, waterEdges, coastlines, rivers, buildings);
-        foreach (var poly in waterAreas) FillPolygon(tiles, size, poly, CityTile.Water);
-        foreach (var (line, width) in rivers) DrawLine(tiles, size, line, width, CityTile.Water);
-        foreach (var poly in buildings) FillPolygon(tiles, size, poly, CityTile.Building);
-        foreach (var (line, width) in roads) DrawLine(tiles, size, line, width, CityTile.Road);
+        // Keep only what is on the map (plus a small margin).
+        var clipped = new List<OsmShape>(g.Shapes.Count);
+        foreach (OsmShape shape in g.Shapes)
+        {
+            if (shape.IsLine)
+            {
+                foreach (var part in OsmGeometry.ClipLine(shape.Points, -40, size + 40))
+                    clipped.Add(new OsmShape { Kind = shape.Kind, Width = shape.Width, Points = part });
+            }
+            else
+            {
+                var poly = OsmGeometry.ClipPolygon(shape.Points, -40, size + 40);
+                if (poly.Count >= 3) clipped.Add(new OsmShape { Kind = shape.Kind, Points = poly });
+            }
+        }
+        g.Shapes.Clear();
+        g.Shapes.AddRange(clipped);
+        return g;
+    }
+
+    private static List<(double, double)> ToMeters(List<object> geom, double s, double w, double n, double e, double size)
+    {
+        var points = new List<(double, double)>(geom.Count);
+        foreach (object p in geom)
+        {
+            if (!(p is Dictionary<string, object> pt)) continue;
+            if (!(pt.TryGetValue("lat", out object la) && la is double plat)) continue;
+            if (!(pt.TryGetValue("lon", out object lo) && lo is double plon)) continue;
+            points.Add(((plon - w) / (e - w) * size, (plat - s) / (n - s) * size));
+        }
+        return points;
+    }
+
+    // The overview map (15 m per tile) for real streets.
+    public static CityMap BuildFromGeometry(OsmGeometry geometry, int seed)
+    {
+        int size = MapTiles;
+        var tiles = new CityTile[size * size];
+        Rasterize(geometry, tiles, null, size, MetersPerTile, streetLevel: false);
 
         // Trees dotted around the parks.
         var rng = new Random(seed);
         for (int i = 0; i < tiles.Length; i++)
             if (tiles[i] == CityTile.Park && rng.NextDouble() < 0.15) tiles[i] = CityTile.Tree;
 
-        CityMap map = FromTiles(cityName, size, size, tiles, seed);
+        CityMap map = FromTiles(geometry.Name, size, size, tiles, seed);
         map.FromOpenStreetMap = true;
+        map.Geometry = geometry;
         return map;
+    }
+
+    // Draws the shapes into a tile grid of `size` x `size` tiles of `metersPerTile` each.
+    // On the overview map roads are one or two tiles wide; at street level they get their real width,
+    // pedestrian streets become paving (Sidewalk) and every building gets its own number in buildingIds.
+    public static void Rasterize(OsmGeometry g, CityTile[] tiles, int[] buildingIds, int size, double metersPerTile, bool streetLevel)
+    {
+        var parks = new List<List<(double, double)>>();
+        var waterAreas = new List<List<(double, double)>>();
+        var rivers = new List<(List<(double, double)>, int)>();
+        var buildings = new List<List<(double, double)>>();
+        var roads = new List<(List<(double, double)>, int, CityTile)>();
+        var waterEdges = new List<List<(double, double)>>();
+        var coastlines = new List<List<(double, double)>>();
+
+        foreach (OsmShape shape in g.Shapes)
+        {
+            var pts = new List<(double, double)>(shape.Points.Count);
+            foreach (var (x, y) in shape.Points) pts.Add((x / metersPerTile, y / metersPerTile));
+            int width = Math.Max(1, (int)Math.Round(shape.Width / metersPerTile));
+            switch (shape.Kind)
+            {
+                case OsmShapeKind.Road:
+                    roads.Add((pts, streetLevel ? width : (shape.Width >= 12 ? 2 : 1), CityTile.Road));
+                    break;
+                case OsmShapeKind.Footway:
+                    roads.Add((pts, streetLevel ? width : 1, streetLevel ? CityTile.Sidewalk : CityTile.Road));
+                    break;
+                case OsmShapeKind.River:
+                    rivers.Add((pts, streetLevel ? width : 6));
+                    break;
+                case OsmShapeKind.Canal:
+                    rivers.Add((pts, streetLevel ? width : 3));
+                    break;
+                case OsmShapeKind.WaterEdge: waterEdges.Add(pts); break;
+                case OsmShapeKind.Coastline: coastlines.Add(pts); waterEdges.Add(pts); break;
+                case OsmShapeKind.Building: buildings.Add(pts); break;
+                case OsmShapeKind.Park: parks.Add(pts); break;
+                case OsmShapeKind.Water: waterAreas.Add(pts); break;
+            }
+        }
+
+        // Drawn from the bottom layer up: parks, water, buildings, then roads on top (bridges included).
+        foreach (var poly in parks) FillPolygon(tiles, size, poly, CityTile.Park);
+        if (waterEdges.Count > 0)
+            FillOpenWater(tiles, size, waterEdges, coastlines, rivers, buildings, streetLevel ? 3.0 : 1.5);
+        foreach (var poly in waterAreas) FillPolygon(tiles, size, poly, CityTile.Water);
+        foreach (var (line, width) in rivers) DrawLine(tiles, size, line, width, CityTile.Water);
+        for (int b = 0; b < buildings.Count; b++)
+            FillPolygon(tiles, size, buildings[b], CityTile.Building, buildingIds, b + 1);
+        // Paving first, so a road crossing a square stays a road.
+        foreach (var (line, width, tile) in roads) if (tile != CityTile.Road) DrawLine(tiles, size, line, width, tile);
+        foreach (var (line, width, tile) in roads) if (tile == CityTile.Road) DrawLine(tiles, size, line, width, tile);
+        if (buildingIds != null)
+            for (int i = 0; i < tiles.Length; i++)
+                if (tiles[i] != CityTile.Building) buildingIds[i] = 0;
     }
 
     // Finishes a city from its tiles: sidewalks, colors, districts and kill spots.
@@ -242,7 +370,8 @@ public static class OsmCityBuilder
     #region Drawing
 
     // Fills a closed shape (tile centres inside it), using the even-odd rule.
-    private static void FillPolygon(CityTile[] tiles, int size, List<(double x, double y)> poly, CityTile tile)
+    private static void FillPolygon(CityTile[] tiles, int size, List<(double x, double y)> poly, CityTile tile,
+        int[] ids = null, int id = 0)
     {
         if (poly.Count < 3) return;
         double minY = double.MaxValue, maxY = double.MinValue;
@@ -263,13 +392,21 @@ public static class OsmCityBuilder
             for (int k = 0; k + 1 < xs.Count; k += 2)
             {
                 int xa = Math.Max(0, (int)Math.Ceiling(xs[k] - 0.5)), xb = Math.Min(size - 1, (int)Math.Floor(xs[k + 1] - 0.5));
-                for (int x = xa; x <= xb; x++) tiles[y * size + x] = tile;
+                for (int x = xa; x <= xb; x++)
+                {
+                    tiles[y * size + x] = tile;
+                    if (ids != null) ids[y * size + x] = id;
+                }
             }
             // Small buildings narrower than a tile still show up as one tile.
             if (tile == CityTile.Building && xs.Count >= 2 && Math.Floor(xs[0] - 0.5) == Math.Floor(xs[xs.Count - 1] - 0.5))
             {
                 int x = (int)Math.Floor((xs[0] + xs[xs.Count - 1]) / 2);
-                if (x >= 0 && x < size) tiles[y * size + x] = tile;
+                if (x >= 0 && x < size)
+                {
+                    tiles[y * size + x] = tile;
+                    if (ids != null) ids[y * size + x] = id;
+                }
             }
         }
     }
@@ -280,7 +417,7 @@ public static class OsmCityBuilder
     // flooding the whole city.
     private static void FillOpenWater(CityTile[] tiles, int size, List<List<(double x, double y)>> edges,
         List<List<(double x, double y)>> coastlines, List<(List<(double, double)> line, int width)> rivers,
-        List<List<(double, double)>> buildings)
+        List<List<(double, double)>> buildings, double seedOffset)
     {
         var fence = new CityTile[size * size];
         foreach (var line in edges) DrawLine(fence, size, line, 1, CityTile.Water);
@@ -295,8 +432,8 @@ public static class OsmCityBuilder
                 var a = line[i]; var b = line[i + 1];
                 double len = Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
                 if (len < 1e-6) continue;
-                // Right of the direction of travel, 1.5 tiles out from the middle of the segment.
-                seeds.Add(((a.x + b.x) / 2 + (b.y - a.y) / len * 1.5, (a.y + b.y) / 2 - (b.x - a.x) / len * 1.5));
+                // Right of the direction of travel, a little out from the middle of the segment.
+                seeds.Add(((a.x + b.x) / 2 + (b.y - a.y) / len * seedOffset, (a.y + b.y) / 2 - (b.x - a.x) / len * seedOffset));
             }
 
         var visited = new bool[size * size];
@@ -344,18 +481,21 @@ public static class OsmCityBuilder
         }
     }
 
-    // Big roads are two tiles wide, streets one. Service roads (parking lots, alleys) are left out
+    // How wide each kind of street is, in meters. Service roads (parking lots, alleys) are left out
     // so the map is not covered in tarmac.
-    private static int RoadWidth(string highway)
+    private static float RoadMeters(string highway)
     {
         switch (highway)
         {
-            case "motorway": case "trunk": case "primary": case "secondary":
-                return 2;
-            case "service": case null:
-                return 0;
-            default:
-                return 1;
+            case "motorway": return 18;
+            case "trunk": return 16;
+            case "primary": return 14;
+            case "secondary": return 12;
+            case "tertiary": return 10;
+            case "living_street": return 6;
+            case "pedestrian": return 6;
+            case "service": case null: return 0;
+            default: return 8; // residential, unclassified and the links
         }
     }
 

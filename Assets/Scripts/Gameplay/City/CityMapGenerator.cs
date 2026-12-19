@@ -59,6 +59,8 @@ public class CityMap
     public string CityName;
     public string Biome;
     public bool FromOpenStreetMap;  // real streets: show the OpenStreetMap credit
+    public OsmGeometry Geometry;    // real street shapes, for the street view (null for made-up cities)
+    public CityTheme Theme;
     public readonly List<CityDistrictInfo> Districts = new List<CityDistrictInfo>();
     public readonly List<CityKillSpot> KillSpots = new List<CityKillSpot>();
     public int StartDistrict;
@@ -148,7 +150,8 @@ public static class CityMapGenerator
         var map = new CityMap
         {
             Width = districtsX * districtSize,
-            Height = districtsY * districtSize
+            Height = districtsY * districtSize,
+            Theme = theme
         };
         int w = map.Width, h = map.Height;
         map.Tiles = new CityTile[w * h];

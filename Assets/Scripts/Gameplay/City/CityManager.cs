@@ -38,6 +38,7 @@ public class CityManager : MonoBehaviour
 
     public CityMap Map { get; private set; }
     public CityModel Model { get; private set; }
+    public StreetMap Street { get; private set; }   // the zoomed-in streets you walk around in
     public CityView View { get; private set; }
     public bool IsReady => Model != null;
     public bool IsOpen => View != null && View.IsOpen;
@@ -120,7 +121,12 @@ public class CityManager : MonoBehaviour
             if (!string.IsNullOrEmpty(choice.BakedFile))
             {
                 var baked = Resources.Load<TextAsset>("Cities/" + choice.BakedFile);
-                if (baked != null) map = OsmCityBuilder.Deserialize(baked.text, seed);
+                if (baked != null)
+                {
+                    map = OsmGeometry.LooksLikeGeometry(baked.text)
+                        ? OsmCityBuilder.BuildFromGeometry(OsmGeometry.Deserialize(baked.text), seed)
+                        : OsmCityBuilder.Deserialize(baked.text, seed);
+                }
             }
 
             // 2. Download them.
@@ -160,6 +166,9 @@ public class CityManager : MonoBehaviour
             yield return new WaitForSeconds(2.5f);
         }
 
+        _picker.ShowStatus($"Building the streets of {map.CityName}...");
+        yield return null;
+        yield return null;
         _picker.Hide();
         SetCity(map);
         _loading = false;
@@ -217,6 +226,7 @@ public class CityManager : MonoBehaviour
     {
         CityNumber++;
         Map = map;
+        Street = StreetMapBuilder.Build(map, Random.Range(1, int.MaxValue));
         var names = new List<string>();
         foreach (CityDistrictInfo d in map.Districts) names.Add(d.Name);
 

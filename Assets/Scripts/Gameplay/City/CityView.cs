@@ -5,24 +5,21 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
-// The top-down city view (see "NPC: City view screen", "NPC: City view controller" and "NPC: Ghost towns"
-// in the planner doc). Tapping an empty part of the laptop monitor swaps the clicker for the city map;
-// a controller with a joystick and a back button covers the keyboard while it is open.
-// Humans walk the streets of unlocked districts; carry one onto a kill spot (pigeon, trash can,
-// manhole, water, car) to kill it. Locked districts are greyed out and can't be reached,
-// emptied ones turn into ghost towns. All art is placeholder pixels and shapes made in code.
+// The city view (see "NPC: City view screen", "NPC: City view controller" and "NPC: Ghost towns"
+// in the planner doc). Tapping an empty part of the laptop monitor swaps the clicker for the city;
+// a controller with a joystick, a map button and a back button covers the keyboard while it is open.
+// You walk the streets up close (StreetView). The minimap in the corner opens the big map, where you
+// tap a pigeon in an unlocked district to teleport there. All art is placeholder shapes made in code.
 public class CityView : MonoBehaviour
 {
-    public const float Tile = 12f;                 // canvas units per map tile
-    private const float KillZoneScale = 0.4f;      // kill spots are drawn smaller on the map
-    private const int MaxHumansShownPerDistrict = 30;
-
-    public float CameraSpeed = 500f;              // canvas units per second at full stick
-    public float HumanSpeed = 2.2f;               // tiles per second
+    public const float Tile = 12f;                 // canvas units per map tile on the big map
+    public const float MinimapSize = 230f;
 
     public bool IsOpen { get; private set; }
+    public bool IsMapOpen => _bigMap != null && _bigMap.gameObject.activeSelf;
     public Canvas Canvas => _canvas;
     public TMP_FontAsset Font => _font;
+    public StreetView Street => _street;
 
     private CityManager _city;
     private Canvas _canvas;
@@ -31,11 +28,19 @@ public class CityView : MonoBehaviour
     private TMP_FontAsset _font;
 
     private RectTransform _root;          // the city view, laid over the monitor
-    private RectTransform _map;
-    private RectTransform _bloodLayer, _zoneLayer, _humanLayer, _overlayLayer, _labelLayer;
+    private StreetView _street;
+    private RectTransform _bigMap;        // full map panel
+    private RectTransform _map;           // the map itself, inside the panel
+    private RectTransform _overlayLayer, _labelLayer, _pigeonLayer;
+    private RectTransform _mapPlayer;
     private Texture2D _mapTexture;
     private TextMeshProUGUI _header;
     private TextMeshProUGUI _credit;
+
+    private RectTransform _minimap;
+    private RawImage _minimapImage;
+    private RectTransform _minimapPlayer;
+    private readonly List<Image> _minimapFog = new List<Image>();
 
     private RectTransform _controller;
     private VirtualJoystick _stick;
@@ -47,23 +52,9 @@ public class CityView : MonoBehaviour
     private readonly List<Image> _overlays = new List<Image>();
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
     private readonly List<Image> _labelBacks = new List<Image>();
-    private readonly List<KillZone> _zones = new List<KillZone>();
-    private readonly List<int> _zoneDistricts = new List<int>();
+    private readonly List<(Image icon, int district)> _pigeons = new List<(Image, int)>();
 
-    private class Human
-    {
-        public RectTransform Rect;
-        public NpcDragKill Drag;
-        public int District;
-        public Vector2Int Tile;
-        public Vector2Int Next;
-        public Vector2Int Dir;
-    }
-
-    private readonly List<Human> _humans = new List<Human>();
-    private Vector2 _camera;          // map units at the middle of the view
     private bool _dirty = true;
-    private float _syncTimer;
 
     #region Setup
 
@@ -113,9 +104,8 @@ public class CityView : MonoBehaviour
         back.color = new Color(0.05f, 0.05f, 0.07f, 1f);
         _root.gameObject.AddComponent<RectMask2D>();
 
-        _map = NewRect(_root, "Map");
-        _map.anchorMin = _map.anchorMax = new Vector2(0.5f, 0.5f);
-        _map.pivot = Vector2.zero;
+        _street = StreetView.Create(_city, _root);
+        _street.Toast = ShowToast;
 
         _header = NewText(_root, "Header", 30, TextAlignmentOptions.Top);
         _header.rectTransform.anchorMin = new Vector2(0f, 1f);
@@ -139,6 +129,8 @@ public class CityView : MonoBehaviour
         _credit.rectTransform.sizeDelta = new Vector2(-16f, 34f);
         _credit.rectTransform.anchoredPosition = new Vector2(-8f, 6f);
 
+        BuildMinimap();
+        BuildBigMap();
         BuildController(index + 1);
         BuildPopupAndToast();
 
@@ -187,9 +179,17 @@ public class CityView : MonoBehaviour
         var stickRect = (RectTransform)_stick.transform;
         stickRect.anchorMin = stickRect.anchorMax = new Vector2(0.25f, 0.5f);
 
-        Image backButton = PlaceholderShapes.AddImage(_controller, "Back Button", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(240f, 140f), Vector2.zero);
+        Image mapButton = PlaceholderShapes.AddImage(_controller, "Map Button", PlaceholderShapes.Square, new Color(0.25f, 0.5f, 0.8f), new Vector2(200f, 140f), Vector2.zero);
+        mapButton.raycastTarget = true;
+        mapButton.rectTransform.anchorMin = mapButton.rectTransform.anchorMax = new Vector2(0.62f, 0.5f);
+        mapButton.gameObject.AddComponent<Button>().onClick.AddListener(ToggleMap);
+        TextMeshProUGUI mapText = NewText(mapButton.transform, "Text", 44, TextAlignmentOptions.Center);
+        mapText.text = "MAP";
+        Stretch(mapText.rectTransform);
+
+        Image backButton = PlaceholderShapes.AddImage(_controller, "Back Button", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(200f, 140f), Vector2.zero);
         backButton.raycastTarget = true;
-        backButton.rectTransform.anchorMin = backButton.rectTransform.anchorMax = new Vector2(0.78f, 0.5f);
+        backButton.rectTransform.anchorMin = backButton.rectTransform.anchorMax = new Vector2(0.85f, 0.5f);
         backButton.gameObject.AddComponent<Button>().onClick.AddListener(Close);
         TextMeshProUGUI backText = NewText(backButton.transform, "Text", 44, TextAlignmentOptions.Center);
         backText.text = "BACK";
@@ -229,25 +229,83 @@ public class CityView : MonoBehaviour
         _toast.raycastTarget = false;
     }
 
-    // (Re)builds the map, kill spots and labels for the current city.
+    private void BuildMinimap()
+    {
+        // Top-right corner, under the header. Tapping it opens the big map.
+        Image frame = PlaceholderShapes.AddImage(_root, "Minimap", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.7f),
+            new Vector2(MinimapSize + 8f, MinimapSize + 8f), Vector2.zero);
+        frame.raycastTarget = true;
+        _minimap = frame.rectTransform;
+        _minimap.anchorMin = _minimap.anchorMax = _minimap.pivot = new Vector2(1f, 1f);
+        _minimap.anchoredPosition = new Vector2(-10f, -70f);
+        frame.gameObject.AddComponent<Button>().onClick.AddListener(OpenMap);
+
+        RectTransform inner = NewRect(_minimap, "Map");
+        inner.anchorMin = inner.anchorMax = new Vector2(0.5f, 0.5f);
+        inner.sizeDelta = new Vector2(MinimapSize, MinimapSize);
+        _minimapImage = inner.gameObject.AddComponent<RawImage>();
+        _minimapImage.raycastTarget = false;
+
+        TextMeshProUGUI hint = NewText(_minimap, "Hint", 20, TextAlignmentOptions.Bottom);
+        hint.text = "tap: map";
+        hint.rectTransform.anchorMin = new Vector2(0f, 0f);
+        hint.rectTransform.anchorMax = new Vector2(1f, 0f);
+        hint.rectTransform.pivot = new Vector2(0.5f, 1f);
+        hint.rectTransform.sizeDelta = new Vector2(0f, 28f);
+        hint.rectTransform.anchoredPosition = new Vector2(0f, -2f);
+    }
+
+    private void BuildBigMap()
+    {
+        _bigMap = NewRect(_root, "Big Map");
+        Stretch(_bigMap);
+        var dim = _bigMap.gameObject.AddComponent<Image>();
+        dim.color = new Color(0.03f, 0.03f, 0.05f, 0.96f);
+        dim.raycastTarget = true;
+
+        _map = NewRect(_bigMap, "Map");
+        _map.anchorMin = _map.anchorMax = new Vector2(0.5f, 0.5f);
+        _map.pivot = new Vector2(0.5f, 0.5f);
+
+        TextMeshProUGUI title = NewText(_bigMap, "Title", 30, TextAlignmentOptions.Top);
+        title.text = "Tap a pigeon to teleport there";
+        title.rectTransform.anchorMin = new Vector2(0f, 1f);
+        title.rectTransform.anchorMax = new Vector2(1f, 1f);
+        title.rectTransform.pivot = new Vector2(0.5f, 1f);
+        title.rectTransform.sizeDelta = new Vector2(-140f, 44f);
+        title.rectTransform.anchoredPosition = new Vector2(0f, -10f);
+
+        Image close = PlaceholderShapes.AddImage(_bigMap, "Close", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(70f, 70f), Vector2.zero);
+        close.raycastTarget = true;
+        close.rectTransform.anchorMin = close.rectTransform.anchorMax = close.rectTransform.pivot = new Vector2(1f, 1f);
+        close.rectTransform.anchoredPosition = new Vector2(-8f, -8f);
+        close.gameObject.AddComponent<Button>().onClick.AddListener(CloseMap);
+        TextMeshProUGUI x = NewText(close.transform, "X", 40, TextAlignmentOptions.Center);
+        x.text = "X";
+        Stretch(x.rectTransform);
+
+        _bigMap.gameObject.SetActive(false);
+    }
+
+    // (Re)builds the street view, the minimap and the big map for the current city.
     public void BuildCity()
     {
         if (_city.Map == null) return;
-        foreach (Human h in _humans) if (h.Rect != null) Destroy(h.Rect.gameObject);
-        _humans.Clear();
-        _zones.Clear();
-        _zoneDistricts.Clear();
         _overlays.Clear();
         _labels.Clear();
         _labelBacks.Clear();
+        _pigeons.Clear();
+        foreach (Image f in _minimapFog) if (f != null) Destroy(f.gameObject);
+        _minimapFog.Clear();
         for (int i = _map.childCount - 1; i >= 0; i--) Destroy(_map.GetChild(i).gameObject);
+        if (_minimapPlayer != null) Destroy(_minimapPlayer.gameObject);
         if (_mapTexture != null) Destroy(_mapTexture);
 
         CityMap map = _city.Map;
         _credit.gameObject.SetActive(map.FromOpenStreetMap);
         _map.sizeDelta = new Vector2(map.Width * Tile, map.Height * Tile);
 
-        // The ground: one pixel per tile, drawn sharp so it looks like pixel art.
+        // The overview: one pixel per 15 m tile, drawn sharp so it looks like pixel art.
         _mapTexture = new Texture2D(map.Width, map.Height, TextureFormat.RGBA32, false)
         {
             filterMode = FilterMode.Point,
@@ -265,25 +323,11 @@ public class CityView : MonoBehaviour
         var ground = NewLayer("Ground").gameObject.AddComponent<RawImage>();
         ground.texture = _mapTexture;
         ground.raycastTarget = false;
+        _minimapImage.texture = _mapTexture;
 
-        _bloodLayer = NewLayer("Blood");
-        _zoneLayer = NewLayer("Kill Spots");
-        _humanLayer = NewLayer("Humans");
         _overlayLayer = NewLayer("District Overlays");
         _labelLayer = NewLayer("District Labels");
-
-        foreach (CityKillSpot spot in map.KillSpots)
-        {
-            KillZone zone = KillZone.Create(_zoneLayer, (KillZoneType)spot.Type, Vector2.zero);
-            zone.Group = 1;
-            var rt = (RectTransform)zone.transform;
-            rt.anchorMin = rt.anchorMax = Vector2.zero;
-            rt.anchoredPosition = new Vector2(spot.X * Tile, spot.Y * Tile);
-            rt.localScale = Vector3.one * KillZoneScale;
-            zone.Radius *= KillZoneScale;
-            _zones.Add(zone);
-            _zoneDistricts.Add(spot.District);
-        }
+        _pigeonLayer = NewLayer("Teleport Pigeons");
 
         for (int d = 0; d < map.Districts.Count; d++)
         {
@@ -294,8 +338,6 @@ public class CityView : MonoBehaviour
             overlay.rectTransform.anchoredPosition = new Vector2(a.X * Tile, a.Y * Tile);
             overlay.rectTransform.sizeDelta = new Vector2(a.W * Tile, a.H * Tile);
             _overlays.Add(overlay);
-
-            // District borders.
             AddBorder(overlay.rectTransform);
 
             Image labelBack = PlaceholderShapes.AddImage(_labelLayer, "Label Back", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.55f), new Vector2(a.W * Tile - 40f, 46f), Vector2.zero);
@@ -308,10 +350,46 @@ public class CityView : MonoBehaviour
             label.rectTransform.sizeDelta = new Vector2(a.W * Tile - 40f, a.H * Tile - 40f);
             label.rectTransform.anchoredPosition = new Vector2((a.X + a.W * 0.5f) * Tile, (a.Y + a.H * 0.5f) * Tile);
             _labels.Add(label);
+
+            // Locked districts are dark on the minimap too.
+            Image mini = PlaceholderShapes.AddImage(_minimapImage.transform, "Fog", PlaceholderShapes.Square, Color.clear, Vector2.zero, Vector2.zero);
+            float k = MinimapSize / map.Width;
+            mini.rectTransform.anchorMin = mini.rectTransform.anchorMax = mini.rectTransform.pivot = Vector2.zero;
+            mini.rectTransform.anchoredPosition = new Vector2(a.X, a.Y) * k;
+            mini.rectTransform.sizeDelta = new Vector2(a.W, a.H) * k;
+            _minimapFog.Add(mini);
         }
 
-        CityRect start = map.Districts[map.StartDistrict].Area;
-        _camera = new Vector2((start.X + start.W * 0.5f) * Tile, (start.Y + start.H * 0.5f) * Tile);
+        // Pigeons: the teleport points.
+        StreetMap street = _city.Street;
+        if (street != null)
+        {
+            float k = Tile / StreetMap.MetersPerMapTile;
+            foreach (StreetSpot spot in street.Spots)
+            {
+                if (spot.Type != CityMapGenerator.KillPigeon) continue;
+                Vector2 at = new Vector2(spot.X, spot.Y) * k;
+                Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.9f), new Vector2(46f, 46f), Vector2.zero);
+                button.raycastTarget = true;
+                button.rectTransform.anchorMin = button.rectTransform.anchorMax = Vector2.zero;
+                button.rectTransform.anchoredPosition = at;
+                PlaceholderShapes.BuildPigeon(button.transform, "Icon", 26f, new Vector2(-2f, 0f));
+                StreetSpot target = spot;
+                button.gameObject.AddComponent<Button>().onClick.AddListener(() => OnPigeonTapped(target));
+                _pigeons.Add((button, spot.District));
+            }
+        }
+
+        Image marker = PlaceholderShapes.AddImage(_pigeonLayer, "You", PlaceholderShapes.Circle, new Color(1f, 0.25f, 0.25f), new Vector2(26f, 26f), Vector2.zero);
+        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(30f, 30f), Vector2.zero);
+        marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = Vector2.zero;
+        _mapPlayer = marker.rectTransform;
+        Image miniMarker = PlaceholderShapes.AddImage(_minimapImage.transform, "You", PlaceholderShapes.Circle, new Color(1f, 0.25f, 0.25f), new Vector2(12f, 12f), Vector2.zero);
+        PlaceholderShapes.AddImage(miniMarker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(14f, 14f), Vector2.zero);
+        miniMarker.rectTransform.anchorMin = miniMarker.rectTransform.anchorMax = Vector2.zero;
+        _minimapPlayer = miniMarker.rectTransform;
+
+        _street.SetMap(street);
 
         _city.Model.Changed += () => _dirty = true;
         _dirty = true;
@@ -346,8 +424,9 @@ public class CityView : MonoBehaviour
         _root.gameObject.SetActive(true);
         _controller.gameObject.SetActive(true);
         FitToScreen();
+        _bigMap.gameObject.SetActive(false);
+        _street.ShowNow();
         _dirty = true;
-        SyncHumans();
         RefreshDistricts();
     }
 
@@ -358,6 +437,55 @@ public class CityView : MonoBehaviour
         IsOpen = false;
         _root.gameObject.SetActive(false);
         _controller.gameObject.SetActive(false);
+    }
+
+    public void ToggleMap()
+    {
+        if (IsMapOpen) CloseMap(); else OpenMap();
+    }
+
+    public void OpenMap()
+    {
+        if (!IsOpen || _city.Map == null) return;
+        KillZone.SetAllHighlighted(false, 1);
+        _bigMap.gameObject.SetActive(true);
+        _bigMap.SetAsLastSibling();
+        FitBigMap();
+        UpdateMarkers();
+    }
+
+    public void CloseMap()
+    {
+        _bigMap.gameObject.SetActive(false);
+    }
+
+    private void OnPigeonTapped(StreetSpot spot)
+    {
+        CityDistrict district = _city.Model.Districts[spot.District];
+        if (!district.Unlocked)
+        {
+            ShowToast($"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
+            return;
+        }
+        CloseMap();
+        _street.TeleportTo(new Vector2(spot.X, spot.Y), _root);
+    }
+
+    // Shrinks the whole map to fit the screen.
+    private void FitBigMap()
+    {
+        Vector2 room = _root.rect.size - new Vector2(30f, 130f);
+        float scale = Mathf.Min(room.x / Mathf.Max(1f, _map.sizeDelta.x), room.y / Mathf.Max(1f, _map.sizeDelta.y));
+        _map.localScale = Vector3.one * Mathf.Max(0.1f, scale);
+        _map.anchoredPosition = new Vector2(0f, -30f);
+    }
+
+    private void UpdateMarkers()
+    {
+        if (_city.Map == null) return;
+        Vector2 p = _street.PlayerPosition / StreetMap.MetersPerMapTile;
+        if (_mapPlayer != null) _mapPlayer.anchoredPosition = p * Tile;
+        if (_minimapPlayer != null) _minimapPlayer.anchoredPosition = p * (MinimapSize / _city.Map.Width);
     }
 
     public void ShowNoHumansLeft()
@@ -441,24 +569,21 @@ public class CityView : MonoBehaviour
     {
         if (!IsOpen) return;
 
-        if (Input.GetKeyDown(KeyCode.Escape)) { Close(); return; }
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            if (IsMapOpen) CloseMap(); else Close();
+            return;
+        }
+        if (Input.GetKeyDown(KeyCode.M)) ToggleMap();
+        if (IsMapOpen) return;
 
-        // Move around with the joystick (or the arrow keys / WASD on a computer).
+        // Walk with the joystick (or the arrow keys / WASD on a computer).
         Vector2 move = _stick != null ? _stick.Value : Vector2.zero;
         Vector2 keys = new Vector2(Input.GetAxisRaw("Horizontal"), Input.GetAxisRaw("Vertical"));
         if (keys.sqrMagnitude > 0.01f) move = Vector2.ClampMagnitude(keys, 1f);
-        _camera += move * CameraSpeed * Time.unscaledDeltaTime;
-        ClampCamera();
-        _map.anchoredPosition = -_camera;
-
-        _syncTimer -= Time.deltaTime;
-        if (_syncTimer <= 0f)
-        {
-            _syncTimer = 0.5f;
-            SyncHumans();
-        }
-
-        WalkHumans(Time.deltaTime);
+        _street.Tick(move, Time.deltaTime);
+        UpdateMarkers();
+        UpdateHeader();
     }
 
     private void LateUpdate()
@@ -467,34 +592,13 @@ public class CityView : MonoBehaviour
         if (_dirty && _city.Model != null) RefreshDistricts();
     }
 
-    // Keeps the view inside the unlocked districts; locked ones can be seen at the edges but not entered.
-    private void ClampCamera()
-    {
-        CityMap map = _city.Map;
-        float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
-        for (int i = 0; i < map.Districts.Count; i++)
-        {
-            if (!_city.Model.Districts[i].Unlocked) continue;
-            CityRect a = map.Districts[i].Area;
-            minX = Mathf.Min(minX, a.X * Tile); minY = Mathf.Min(minY, a.Y * Tile);
-            maxX = Mathf.Max(maxX, (a.X + a.W) * Tile); maxY = Mathf.Max(maxY, (a.Y + a.H) * Tile);
-        }
-        if (minX > maxX) return;
-
-        Vector2 half = _root.rect.size * 0.5f;
-        _camera.x = maxX - minX <= half.x * 2f ? (minX + maxX) * 0.5f : Mathf.Clamp(_camera.x, minX + half.x, maxX - half.x);
-        _camera.y = maxY - minY <= half.y * 2f ? (minY + maxY) * 0.5f : Mathf.Clamp(_camera.y, minY + half.y, maxY - half.y);
-    }
-
     private void RefreshDistricts()
     {
         _dirty = false;
         CityModel model = _city.Model;
-        int total = 0;
         for (int d = 0; d < model.Districts.Count && d < _overlays.Count; d++)
         {
             CityDistrict district = model.Districts[d];
-            total += district.Alive;
             Image overlay = _overlays[d];
             TextMeshProUGUI label = _labels[d];
 
@@ -523,151 +627,30 @@ public class CityView : MonoBehaviour
                 _labelBacks[d].enabled = true;
             }
 
-            for (int z = 0; z < _zones.Count; z++)
-            {
-                if (_zoneDistricts[z] != d || _zones[z] == null) continue;
-                _zones[z].gameObject.SetActive(district.Unlocked && !district.IsGhostTown);
-            }
+            if (d < _minimapFog.Count)
+                _minimapFog[d].color = !district.Unlocked ? new Color(0.05f, 0.05f, 0.08f, 0.8f)
+                    : district.IsGhostTown ? new Color(0.02f, 0.02f, 0.1f, 0.45f) : Color.clear;
         }
 
-        if (_header != null) _header.text = $"{model.CityName}: {total} humans left";
+        foreach (var (icon, district) in _pigeons)
+        {
+            bool open = model.Districts[district].Unlocked;
+            icon.color = open ? new Color(1f, 0.85f, 0.2f, 0.95f) : new Color(0.45f, 0.45f, 0.5f, 0.7f);
+        }
+
+        _street.RefreshDistricts();
+        UpdateHeader();
     }
 
-    #endregion
-
-    #region Humans
-
-    // Keeps the walking humans in step with the population (humans out on the clicker aren't shown).
-    private void SyncHumans()
+    private void UpdateHeader()
     {
         CityModel model = _city.Model;
-        for (int d = 0; d < model.Districts.Count; d++)
-        {
-            CityDistrict district = model.Districts[d];
-            int want = district.Unlocked ? Mathf.Min(district.InCity, MaxHumansShownPerDistrict) : 0;
-            int have = 0;
-            foreach (Human h in _humans) if (h.District == d && !h.Drag.IsDying) have++;
-
-            for (int i = have; i < want; i++) SpawnHuman(d);
-            for (int i = _humans.Count - 1; i >= 0 && have > want; i--)
-            {
-                Human h = _humans[i];
-                if (h.District != d || h.Drag.IsHeld || h.Drag.IsDying) continue;
-                Destroy(h.Rect.gameObject);
-                _humans.RemoveAt(i);
-                have--;
-            }
-        }
-    }
-
-    private void SpawnHuman(int district)
-    {
-        CityMap map = _city.Map;
-        CityRect a = map.Districts[district].Area;
-        Vector2Int tile = new Vector2Int(-1, -1);
-        for (int attempt = 0; attempt < 200; attempt++)
-        {
-            int x = a.X + Random.Range(0, a.W), y = a.Y + Random.Range(0, a.H);
-            if (map.IsRoad(x, y)) { tile = new Vector2Int(x, y); break; }
-        }
-        if (tile.x < 0) return;
-
-        Color clothes = Color.HSVToRGB(Random.value, 0.55f, 0.95f);
-        Image body = PlaceholderShapes.AddImage(_humanLayer, "Human", PlaceholderShapes.Circle, clothes, new Vector2(16f, 16f), Vector2.zero);
-        body.raycastTarget = true;
-        PlaceholderShapes.AddImage(body.transform, "Outline", PlaceholderShapes.Ring, new Color(0f, 0f, 0f, 0.6f), new Vector2(16f, 16f), Vector2.zero);
-        PlaceholderShapes.AddImage(body.transform, "Head", PlaceholderShapes.Circle, new Color(0.96f, 0.82f, 0.68f), new Vector2(7f, 7f), new Vector2(0f, 1f));
-        RectTransform rt = body.rectTransform;
-        rt.anchorMin = rt.anchorMax = Vector2.zero;
-        rt.anchoredPosition = TileCenter(tile);
-
-        var drag = body.gameObject.AddComponent<NpcDragKill>();
-        drag.ZoneGroup = 1;
-        drag.District = district;
-        drag.HeldScale = 1.8f;
-        drag.Init();
-        drag.ResetForSpawn();
-        drag.Killed = OnHumanKilled;
-        drag.DeathEffects = OnDeathEffects;
-
-        var human = new Human { Rect = rt, Drag = drag, District = district, Tile = tile, Next = tile, Dir = Vector2Int.zero };
-        _humans.Add(human);
-    }
-
-    private static Vector2 TileCenter(Vector2Int t) => new Vector2((t.x + 0.5f) * Tile, (t.y + 0.5f) * Tile);
-
-    private static readonly Vector2Int[] Directions = { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right };
-
-    // Humans walk along the roads of their own district, turning at random at crossings.
-    private void WalkHumans(float dt)
-    {
-        CityMap map = _city.Map;
-        float step = HumanSpeed * Tile * dt;
-        foreach (Human h in _humans)
-        {
-            if (h.Drag.IsHeld || h.Drag.IsDying) continue;
-
-            Vector2 target = TileCenter(h.Next);
-            Vector2 pos = h.Rect.anchoredPosition;
-            if ((target - pos).sqrMagnitude > step * step)
-            {
-                h.Rect.anchoredPosition = pos + (target - pos).normalized * step;
-                continue;
-            }
-
-            h.Rect.anchoredPosition = target;
-            h.Tile = h.Next;
-            CityRect area = map.Districts[h.District].Area;
-
-            var options = new List<Vector2Int>(4);
-            foreach (Vector2Int dir in Directions)
-            {
-                Vector2Int n = h.Tile + dir;
-                if (dir == -h.Dir) continue;
-                if (map.IsRoad(n.x, n.y) && area.Contains(n.x, n.y)) options.Add(dir);
-            }
-            if (options.Count == 0)
-            {
-                Vector2Int back = h.Tile - h.Dir;
-                if (h.Dir != Vector2Int.zero && map.IsRoad(back.x, back.y) && area.Contains(back.x, back.y)) options.Add(-h.Dir);
-                else continue;
-            }
-
-            Vector2Int chosen = options.Contains(h.Dir) && Random.value < 0.8f ? h.Dir : options[Random.Range(0, options.Count)];
-            h.Dir = chosen;
-            h.Next = h.Tile + chosen;
-        }
-    }
-
-    private void OnHumanKilled(NpcDragKill npc)
-    {
-        for (int i = _humans.Count - 1; i >= 0; i--)
-        {
-            if (_humans[i].Drag != npc) continue;
-            _humans.RemoveAt(i);
-            break;
-        }
-        _city.Model.Kill(npc.District, false);
-        npc.DOKill();
-        npc.transform.DOKill();
-        Destroy(npc.gameObject);
-    }
-
-    private void OnDeathEffects(NpcDragKill npc, Vector3 worldPosition, bool blood)
-    {
-        SoundManager.PlaySound(SoundType.DEATH);
-        if (!blood || EnemyController.Instance == null || EnemyController.Instance.BloodSplashPrefab == null) return;
-        StartCoroutine(Blood(worldPosition));
-    }
-
-    private IEnumerator Blood(Vector3 worldPosition)
-    {
-        GameObject splash = Instantiate(EnemyController.Instance.BloodSplashPrefab, worldPosition, Quaternion.identity);
-        splash.transform.SetParent(_bloodLayer, true);
-        splash.transform.position = worldPosition;
-        splash.transform.localScale *= 0.35f;
-        yield return new WaitForSeconds(2f);
-        if (splash != null) Destroy(splash);
+        if (_header == null || model == null) return;
+        int total = 0;
+        foreach (CityDistrict district in model.Districts) total += district.Alive;
+        int here = _street.PlayerDistrict;
+        string place = here >= 0 && here < model.Districts.Count ? $"   |   {model.Districts[here].Name}: {model.Districts[here].Alive}" : "";
+        _header.text = $"{model.CityName}: {total} humans left{place}";
     }
 
     #endregion
