@@ -12,9 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c1bf3a14dbf406740b366dbaeedac472, type: 3}
   m_Name: Resource Per Click 3
   m_EditorClassIdentifier: 
-  UpgradeAmount: 50000
-  OrignalUpgradeCost: 10000000
-  CurrentUpgradeCost: 10000000
-  CostIncreaseMultiplierPerPurchase: 0.08
+  UpgradeAmount:
+    mantissa: 2.6
+    exponent: 2
+  canBuy: 0
+  isLast: 0
+  Title: Trojan Virus
+  OrignalUpgradeCost:
+    mantissa: 1.2
+    exponent: 4
+  CurrentUpgradeCost:
+    mantissa: 1.2
+    exponent: 4
+  CostIncreaseMultiplierPerPurchase:
+    mantissa: 5.000000074505806
+    exponent: -2
   UpgradeButtonText: '50,000 RPC '
-  UpgradeButtonDescription: Increase your Resoruce Per Click by {0}
+  UpgradeButtonDescription: 'Increase Typing by '

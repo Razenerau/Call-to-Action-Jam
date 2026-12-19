@@ -12,9 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a675437ae07eaa34b92826fa53808e98, type: 3}
   m_Name: Resource Per Second 3
   m_EditorClassIdentifier: 
-  UpgradeAmount: 50000
-  OrignalUpgradeCost: 4500000
-  CurrentUpgradeCost: 4500000
-  CostIncreaseMultiplierPerPurchase: 0.08
+  UpgradeAmount:
+    mantissa: 1.93
+    exponent: 4
+  canBuy: 0
+  isLast: 0
+  Title: Pyramid Scheme
+  OrignalUpgradeCost:
+    mantissa: 3.5
+    exponent: 6
+  CurrentUpgradeCost:
+    mantissa: 3.5
+    exponent: 6
+  CostIncreaseMultiplierPerPurchase:
+    mantissa: 5
+    exponent: -2
   UpgradeButtonText: 50,000 RPS
-  UpgradeButtonDescription: Increase your Resoruce Per Second by {0}
+  UpgradeButtonDescription: 'Increase Data Per Second by '

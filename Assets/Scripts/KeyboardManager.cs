@@ -1,0 +1,316 @@
+using System.Collections;
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+using DG.Tweening;
+using BreakInfinity; // Used for smooth animations (tweens)
+
+public class KeyboardManager : MonoBehaviour
+{
+    public static KeyboardManager Instance;
+    public TextMeshProUGUI ScreenLetter;
+    public string[] Letters;
+    public List<GameObject> KeyList;
+    public string TargetLetter;
+    [SerializeField] private GameObject KeyFrame;
+    private int _keyHintIndex = 0;
+
+    public Image Frame;
+    public Image Window;
+
+    public Color correctColor;
+    public Color wrongColor;
+    public Color defaultColor;
+
+    [Header("Floating text")]
+    public GameObject floatingTextPrefab;
+    public GameObject FloatingTextObject;
+
+    [Header("Typing streak")]
+    [Tooltip("Optional. Leave empty and a placeholder label is created above the letter display.")]
+    public TextMeshProUGUI StreakText;
+    public Color StreakColor = new Color(0.22f, 1f, 0f, 1f);
+    public Color StreakLostColor = new Color(1f, 0.25f, 0.25f, 1f);
+    [Tooltip("Correct-key sound pitch at streak 0 and at the max tier (100).")]
+    public float MinCorrectPitch = 1f;
+    public float MaxCorrectPitch = 2f;
+    [Tooltip("Optional. Leave empty and the placeholder background effects are created on the laptop desktop.")]
+    public StreakBackground StreakBackground;
+    private readonly TypingStreak _streak = new TypingStreak();
+    private StreakTextFx _streakFx;
+
+    [Header("Streak tier sounds")]
+    [Tooltip("Played when reaching tiers 1 to 5 (streak 10 to 75).")]
+    public AudioClip TierUpSound;
+    [Tooltip("Played when reaching the last tier (streak 100). Swap in its own sound here.")]
+    public AudioClip MaxTierUpSound;
+    public float TierUpVolume = 1f;
+    [Tooltip("Pitch at tier 1 and at tier 5. Tiers in between are spaced evenly.")]
+    public float FirstTierPitch = 0.75f;
+    public float FifthTierPitch = 1.15f;
+    [Tooltip("Pitch at the last tier. Set it to 1 once the last tier has its own sound.")]
+    public float MaxTierPitch = 1.25f;
+
+#if UNITY_EDITOR
+    private const string DefaultTierUpSoundPath = "Assets/SFX/Streak - Tier 1-5.mp3";
+
+    // Fills in the tier sound the first time, so it works without setting anything up.
+    private void OnValidate()
+    {
+        if (TierUpSound != null && MaxTierUpSound != null) return;
+        AudioClip clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(DefaultTierUpSoundPath);
+        if (clip == null) return;
+        if (TierUpSound == null) TierUpSound = clip;
+        if (MaxTierUpSound == null) MaxTierUpSound = clip;
+        UnityEditor.EditorApplication.delayCall += () =>
+        {
+            if (this == null || Application.isPlaying) return;
+            UnityEditor.EditorUtility.SetDirty(this);
+            if (gameObject.scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+        };
+    }
+#endif
+
+    private void Awake()
+    {
+        // Enforce the Singleton pattern so there is only ever one GameManager
+        if (Instance == null)
+        {
+            Instance = this;
+        }
+    }
+
+    private void Start()
+    {
+        ChooseLetter(14);
+        EnsureStreakText();
+        EnsureStreakBackground();
+        UpdateStreakUI(false);
+    }
+
+    public void OnKeyClick(string Letter)
+    {
+        if (Letter == TargetLetter)
+        {
+            bool tierUp = _streak.RegisterCorrect();
+            BigDouble gained = OnCorrectClicked();
+            StartCoroutine(CorrectLetter());
+            SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
+            SpawnDataGainedText(gained, KeyFrame.transform);
+            UpdateStreakUI(tierUp);
+            if (tierUp) OnTierUp();
+            if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+        }
+        else
+        {
+            StartCoroutine(WrongLetter());
+            SoundManager.PlaySound(SoundType.WRONG);
+            if (_streak.RegisterWrong() > 0) OnStreakLost();
+            if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+        }
+
+        ChooseLetter();
+    }
+
+    // Current typing streak multiplier (1 when there is no streak).
+    public double StreakMultiplier => _streak.Multiplier;
+
+    private void ChooseLetter()
+    {
+        int rand = Random.Range(0, Letters.Length);
+        TargetLetter = Letters[rand];
+
+        UpdateUI(rand);
+    }
+
+    private void ChooseLetter(int letterNum)
+    {
+        TargetLetter = Letters[letterNum];
+        ScreenLetter.text = TargetLetter;
+    }
+
+    private void UpdateUI(int index)
+    {
+        ScreenLetter.text = TargetLetter;
+
+        if (_keyHintIndex < 10)
+        {
+            _keyHintIndex++;
+        }
+        else KeyFrame.gameObject.SetActive(false);
+
+        KeyFrame.transform.position = KeyList[index].transform.position;
+            
+        
+        
+    }
+
+    private IEnumerator CorrectLetter()
+    {
+        Frame.color = correctColor;
+        yield return new WaitForSeconds(0.25f);
+        Frame.color = defaultColor;
+    }
+    private IEnumerator WrongLetter()
+    {
+        Frame.color = wrongColor;
+        yield return new WaitForSeconds(0.5f);
+        Frame.color = defaultColor;
+    }
+
+    // Adds the data for one correct key (boosted by the typing streak) and returns how much was added.
+    public BigDouble OnCorrectClicked()
+    {
+        BigDouble gained = GameManager.instance.IncreaseCount(_streak.Multiplier);
+        GameObject resourceObject = Frame.gameObject;
+
+        // DOTween animations: Scale up slightly on click, then shrink back to normal size
+        resourceObject.transform.DOBlendableScaleBy(new Vector3(0.05f, 0.05f, 0.05f), 0.05f).OnComplete(ResourceScaleBack);
+        //Window.transform.DOBlendableScaleBy(new Vector3(0.05f, 0.05f, 0.05f), 0.05f).OnComplete(ResourceScaleBack);
+        return gained;
+    }
+
+    #region Typing streak UI
+
+    // The correct-key sound rises in pitch with every key in the streak, topping out at the max tier.
+    private float CorrectPitch()
+    {
+        int maxStreak = TypingStreak.TierStreaks[TypingStreak.TierStreaks.Length - 1];
+        return Mathf.Lerp(MinCorrectPitch, MaxCorrectPitch, Mathf.Clamp01(_streak.Count / (float)maxStreak));
+    }
+
+    private void OnTierUp()
+    {
+        int tier = _streak.TierIndex;
+        bool max = _streak.IsMaxed;
+
+        // Tier sound, higher at every tier.
+        AudioClip clip = max && MaxTierUpSound != null ? MaxTierUpSound : TierUpSound;
+        float pitch = max ? MaxTierPitch : Mathf.Lerp(FirstTierPitch, FifthTierPitch, Mathf.Clamp01(tier / 4f));
+        SoundManager.PlayClip(clip, TierUpVolume, pitch);
+
+        if (_streakFx != null) _streakFx.Burst(tier, max);
+        if (StreakBackground != null) StreakBackground.FrameBurst(tier, max);
+    }
+
+    private void EnsureStreakBackground()
+    {
+        if (StreakBackground != null || ScreenLetter == null) return;
+
+        Canvas canvas = ScreenLetter.canvas != null ? ScreenLetter.canvas.rootCanvas : null;
+        Transform background = canvas != null ? canvas.transform.Find("Background") : null;
+        Image backgroundImage = background != null ? background.GetComponent<Image>() : null;
+        if (backgroundImage == null) return;
+
+        StreakBackground = StreakBackground.Create(backgroundImage);
+        StreakBackground.Font = ScreenLetter.font;
+    }
+
+    // Placeholder label made from a plain TextMeshPro text so no art is needed yet.
+    // It sits on the desktop just above the letter window.
+    private void EnsureStreakText()
+    {
+        CreateStreakTextIfMissing();
+        if (StreakText == null) return;
+        _streakFx = StreakText.GetComponent<StreakTextFx>();
+        if (_streakFx == null) _streakFx = StreakText.gameObject.AddComponent<StreakTextFx>();
+    }
+
+    private void CreateStreakTextIfMissing()
+    {
+        if (StreakText != null || ScreenLetter == null) return;
+
+        RectTransform window = ScreenLetter.transform.parent as RectTransform;
+        if (window == null) return;
+
+        GameObject go = new GameObject("Streak Text (placeholder)", typeof(RectTransform));
+        go.transform.SetParent(window.parent, false);
+        go.transform.SetSiblingIndex(window.GetSiblingIndex() + 1);
+
+        RectTransform rt = (RectTransform)go.transform;
+        rt.anchorMin = window.anchorMin;
+        rt.anchorMax = window.anchorMax;
+        rt.pivot = new Vector2(0.5f, 0f);
+        rt.anchoredPosition = window.anchoredPosition
+            + new Vector2(0f, window.rect.height * window.localScale.y * (1f - window.pivot.y) + 15f);
+        rt.sizeDelta = new Vector2(640f, 70f);
+
+        StreakText = go.AddComponent<TextMeshProUGUI>();
+        StreakText.font = ScreenLetter.font;
+        StreakText.fontSize = 44;
+        StreakText.enableAutoSizing = true;
+        StreakText.fontSizeMin = 18;
+        StreakText.fontSizeMax = 44;
+        StreakText.alignment = TextAlignmentOptions.Center;
+        StreakText.raycastTarget = false;
+    }
+
+    private void UpdateStreakUI(bool tierUp)
+    {
+        if (StreakText == null) return;
+
+        StreakText.DOKill(true);
+        StreakText.transform.DOKill(true);
+        StreakText.alpha = 1f;
+        StreakText.color = StreakColor;
+        if (_streakFx != null) _streakFx.SetStreak(_streak.Count);
+
+        if (_streak.Count == 0)
+        {
+            StreakText.text = "";
+            return;
+        }
+
+        string text = $"Streak {_streak.Count}  x{_streak.Multiplier:0.00}";
+        if (_streak.IsMaxed) text += " MAX";
+        //else text += $"  (next at {_streak.NextTierStreak})";
+        StreakText.text = text;
+
+        if (tierUp)
+        {
+            StreakText.transform.DOPunchScale(Vector3.one * 0.3f, 0.3f);
+        }
+    }
+
+    private void OnStreakLost()
+    {
+        if (StreakText == null) return;
+
+        StreakText.DOKill(true);
+        StreakText.transform.DOKill(true);
+        if (_streakFx != null) _streakFx.SetStreak(0);
+        StreakText.text = "Streak lost!";
+        StreakText.color = StreakLostColor;
+        StreakText.alpha = 1f;
+        StreakText.transform.DOShakePosition(0.3f, 10f);
+        StreakText.DOFade(0f, 0.6f).SetDelay(0.4f);
+    }
+
+    #endregion
+
+    // Helper method to reset resource size after click animation
+    private void ResourceScaleBack()
+    {
+        GameObject resourceObject = Frame.gameObject;
+        resourceObject.transform.DOBlendableScaleBy(new Vector3(-0.05f, -0.05f, -0.05f), 0.05f);
+        //Window.transform.DOBlendableScaleBy(new Vector3(-0.05f, -0.05f, -0.05f), 0.05f);
+    }
+
+    public void SpawnDataGainedText(BigDouble dataGained, Transform location)
+    {
+        if (floatingTextPrefab == null || location == null) return;
+
+        // Instantiate the prefab at the target location's position and rotation
+        GameObject spawnedObj = Instantiate(floatingTextPrefab, location.position, Quaternion.identity);
+
+        spawnedObj.transform.SetParent(FloatingTextObject.transform);
+
+        // Setup the floating text data
+        FloatingText floatingText = spawnedObj.GetComponent<FloatingText>();
+        if (floatingText != null)
+        {
+            floatingText.Setup(dataGained, Color.green, "+");
+        }
+    }
+}

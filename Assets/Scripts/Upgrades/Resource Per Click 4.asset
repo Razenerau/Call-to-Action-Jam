@@ -12,9 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c1bf3a14dbf406740b366dbaeedac472, type: 3}
   m_Name: Resource Per Click 4
   m_EditorClassIdentifier: 
-  UpgradeAmount: 500000
-  OrignalUpgradeCost: 125000000
-  CurrentUpgradeCost: 125000000
-  CostIncreaseMultiplierPerPurchase: 0.08
+  UpgradeAmount:
+    mantissa: 1.4
+    exponent: 3
+  canBuy: 0
+  isLast: 0
+  Title: Spyware
+  OrignalUpgradeCost:
+    mantissa: 1.3
+    exponent: 5
+  CurrentUpgradeCost:
+    mantissa: 1.3
+    exponent: 5
+  CostIncreaseMultiplierPerPurchase:
+    mantissa: 5.000000074505806
+    exponent: -2
   UpgradeButtonText: '500,000 RPC '
-  UpgradeButtonDescription: Increase your Resoruce Per Click by {0}
+  UpgradeButtonDescription: 'Increase Typing by '

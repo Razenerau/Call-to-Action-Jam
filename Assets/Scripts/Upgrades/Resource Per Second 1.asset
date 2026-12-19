@@ -12,9 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a675437ae07eaa34b92826fa53808e98, type: 3}
   m_Name: Resource Per Second 1
   m_EditorClassIdentifier: 
-  UpgradeAmount: 10
-  OrignalUpgradeCost: 1000
-  CurrentUpgradeCost: 1000
-  CostIncreaseMultiplierPerPurchase: 0.08
+  UpgradeAmount:
+    mantissa: 3.95
+    exponent: 2
+  canBuy: 0
+  isLast: 0
+  Title: Data Center Dox
+  OrignalUpgradeCost:
+    mantissa: 7.5
+    exponent: 4
+  CurrentUpgradeCost:
+    mantissa: 7.5
+    exponent: 4
+  CostIncreaseMultiplierPerPurchase:
+    mantissa: 5
+    exponent: -2
   UpgradeButtonText: 10 RPS
-  UpgradeButtonDescription: Increase your Resoruce Per Second by {0}
+  UpgradeButtonDescription: 'Increase Data Per Second by '

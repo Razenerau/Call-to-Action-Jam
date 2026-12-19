@@ -12,9 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a675437ae07eaa34b92826fa53808e98, type: 3}
   m_Name: Resource Per Second 5
   m_EditorClassIdentifier: 
-  UpgradeAmount: 5000000
-  OrignalUpgradeCost: 725000000
-  CurrentUpgradeCost: 725000000
-  CostIncreaseMultiplierPerPurchase: 0.08
+  UpgradeAmount:
+    mantissa: 0.5
+    exponent: 9
+  canBuy: 0
+  isLast: 1
+  Title: AI Takeover
+  OrignalUpgradeCost:
+    mantissa: 2.5
+    exponent: 8
+  CurrentUpgradeCost:
+    mantissa: 2.5
+    exponent: 8
+  CostIncreaseMultiplierPerPurchase:
+    mantissa: 2
+    exponent: -1
   UpgradeButtonText: 5,000,000 RPS
-  UpgradeButtonDescription: Increase your Resoruce Per Second by {0}
+  UpgradeButtonDescription: 'Increase Data Per Second by '

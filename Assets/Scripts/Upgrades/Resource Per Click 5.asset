@@ -12,9 +12,20 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: c1bf3a14dbf406740b366dbaeedac472, type: 3}
   m_Name: Resource Per Click 5
   m_EditorClassIdentifier: 
-  UpgradeAmount: 5000000
-  OrignalUpgradeCost: 1500000000
-  CurrentUpgradeCost: 1500000000
-  CostIncreaseMultiplierPerPurchase: 0.08
+  UpgradeAmount:
+    mantissa: 0.76
+    exponent: 4
+  canBuy: 0
+  isLast: 0
+  Title: Mass Info Leak
+  OrignalUpgradeCost:
+    mantissa: 1.4
+    exponent: 6
+  CurrentUpgradeCost:
+    mantissa: 1.4
+    exponent: 6
+  CostIncreaseMultiplierPerPurchase:
+    mantissa: 5.000000074505806
+    exponent: -2
   UpgradeButtonText: '5,000,000 RPC '
-  UpgradeButtonDescription: Increase your Resoruce Per Click by {0}
+  UpgradeButtonDescription: 'Increase Typing by '

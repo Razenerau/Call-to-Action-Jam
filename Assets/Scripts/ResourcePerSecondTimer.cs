@@ -1,3 +1,4 @@
+using BreakInfinity;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -7,7 +8,7 @@ using UnityEngine;
 public class ResourcePerSecondTimer : MonoBehaviour {
     public float TimerDuration = 1f; // Runs every 1 second by default
    
-    public double ResourcePerSecond { get; set; }
+    public BigDouble ResourcePerSecond { get; set; }
 
     private float _counter;
 
@@ -20,6 +21,11 @@ public class ResourcePerSecondTimer : MonoBehaviour {
         if (_counter >= TimerDuration) {
             GameManager.instance.SimpleResourceIncrease(ResourcePerSecond);
             _counter = 0;
+            EnemyController.Instance.DataLostParticles();
+            EnemyController.Instance.SpawnEnemy();
+
         }
+
+        
     }
 }
