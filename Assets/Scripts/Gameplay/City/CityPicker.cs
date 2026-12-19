@@ -83,8 +83,9 @@ public class CityPicker : MonoBehaviour
         _status.text = "";
     }
 
-    public void ShowStatus(string message)
+    public void ShowStatus(string message, string title = null)
     {
+        if (title != null) _title.text = title;
         transform.SetAsLastSibling();
         gameObject.SetActive(true);
         _choices.gameObject.SetActive(false);

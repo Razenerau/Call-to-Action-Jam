@@ -1,14 +1,18 @@
 using System.Collections;
 using System.Collections.Generic;
+using BreakInfinity;
 using DG.Tweening;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 // The zoomed-in city you walk around in, at roughly the scale of a classic top-down RPG (1 tile = 1 meter).
 // Only the chunks around the camera exist at any time: each is a small pixel-art texture painted by
-// StreetPainter, plus its kill spots and tree crowns. Humans of the unlocked districts wander the
-// sidewalks (only the ones near you are drawn); drag one onto a pigeon, trash can, manhole, water or
-// car lane to kill it. Locked districts are fogged and can't be entered.
+// StreetPainter, plus its kill spots and tree crowns. You are a pigeon. Humans of the unlocked districts
+// wander the sidewalks (only the ones near you are drawn); drag one onto a pigeon, trash can, manhole,
+// water or car lane to kill it. Now and then a human starts a protest: they stop, hold up a sign and steal
+// the player's data until they're killed. A gravestone drops from the sky where each human died, and
+// some leave a power-up behind (see Boosts). Locked districts are fogged and can't be entered.
 // All art is placeholder shapes and pixels made in code, ready to be swapped for real sprites.
 public class StreetView : MonoBehaviour
 {
@@ -20,15 +24,29 @@ public class StreetView : MonoBehaviour
     public int MaxHumansPerDistrict = 24;
     [Tooltip("Kill spots are built for the clicker screen; this shrinks them to street size.")]
     public float KillZoneScale = 0.55f;
+    [Tooltip("Seconds after a kill before the gravestone drops.")]
+    public float GraveDelay = 1.2f;
+    [Tooltip("Chance that a killed human drops a power-up.")]
+    [Range(0f, 1f)] public float DropChance = 0.35f;
+    [Tooltip("Seconds a dropped power-up waits to be picked up.")]
+    public float DropLifetime = 25f;
+
+    public static readonly string[] Slogans = { "NO AI!", "HUMANS FIRST", "STOP THE BOTS", "UNPLUG IT!", "MY DATA!", "AI OUT!" };
 
     public Vector2 PlayerPosition => _pos;        // meters
     public int PlayerDistrict => _map != null ? _map.DistrictAt(_pos.x, _pos.y) : -1;
     public System.Action<string> Toast;           // shows a short message (set by CityView)
+    public TMP_FontAsset Font;                    // for signs and power-ups (set by CityView)
+    // Humans protesting right now, wherever they are in the city.
+    public int ProtesterCount
+    {
+        get { int n = 0; foreach (Walker w in _walkers) if (w.Protest) n++; return n; }
+    }
 
     private CityManager _city;
     private StreetMap _map;
     private RectTransform _viewport;
-    private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _actorLayer, _canopyLayer, _fogLayer;
+    private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _graveLayer, _pickupLayer, _actorLayer, _canopyLayer, _fogLayer, _effectLayer;
     private readonly List<Image> _fog = new List<Image>();
 
     private class Chunk
@@ -45,12 +63,25 @@ public class StreetView : MonoBehaviour
     private uint[] _paintBuffer;
     private Color32[] _colorBuffer;
 
-    // The player.
+    // The player: a pigeon.
     private Vector2 _pos;
     private Vector2 _facing = Vector2.down;
     private float _walkTime;
-    private RectTransform _player, _playerBody, _visor, _legL, _legR;
+    private RectTransform _player, _playerBody, _head, _legL, _legR;
     private float _lockedToastTimer;
+    private float _drainTimer;
+
+    private class Pickup
+    {
+        public BoostType Type;
+        public Vector2 Pos;
+        public float Life;
+        public RectTransform Rect;
+    }
+
+    private readonly List<Pickup> _pickups = new List<Pickup>();
+    private readonly List<(Vector2 pos, GameObject go)> _graves = new List<(Vector2, GameObject)>();
+    private readonly Dictionary<NpcDragKill, Vector2> _deathSpots = new Dictionary<NpcDragKill, Vector2>();
 
     private class Walker
     {
@@ -58,8 +89,11 @@ public class StreetView : MonoBehaviour
         public float Turn, Pause, Phase;
         public int District;
         public Color Clothes, Skin, Hair;
-        public RectTransform Rect, LegL, LegR;
+        public RectTransform Rect, LegL, LegR, Sign;
         public NpcDragKill Drag;
+        public bool Protest;          // stopped, holding a sign and stealing data
+        public BigDouble Stolen;      // data stolen so far, given back (with a bonus) on the kill
+        public string Slogan;
     }
 
     private readonly List<Walker> _walkers = new List<Walker>();
@@ -86,9 +120,12 @@ public class StreetView : MonoBehaviour
         _ground = NewLayer("Ground");
         _zoneLayer = NewLayer("Kill Spots");
         _bloodLayer = NewLayer("Blood");
+        _graveLayer = NewLayer("Gravestones");
+        _pickupLayer = NewLayer("Power-ups");
         _actorLayer = NewLayer("People");
         _canopyLayer = NewLayer("Tree Crowns");
         _fogLayer = NewLayer("Locked Districts");
+        _effectLayer = NewLayer("Effects");
     }
 
     // Shows a new city: clears everything and puts the player in the starting district.
@@ -128,7 +165,15 @@ public class StreetView : MonoBehaviour
         foreach (Image f in _fog) if (f != null) Destroy(f.gameObject);
         _fog.Clear();
         if (_player != null) Destroy(_player.gameObject);
-        for (int i = _bloodLayer.childCount - 1; i >= 0; i--) Destroy(_bloodLayer.GetChild(i).gameObject);
+        foreach (RectTransform layer in new[] { _bloodLayer, _graveLayer, _pickupLayer, _effectLayer })
+            for (int i = layer.childCount - 1; i >= 0; i--)
+            {
+                layer.GetChild(i).DOKill();
+                Destroy(layer.GetChild(i).gameObject);
+            }
+        _graves.Clear();
+        _pickups.Clear();
+        _deathSpots.Clear();
     }
 
     private void OnDestroy()
@@ -149,6 +194,9 @@ public class StreetView : MonoBehaviour
         UpdateCamera(false);
         SyncWalkers();
         MoveWalkers(dt);
+        UpdatePickups(dt);
+        ShowDataDrain(dt);
+        CullGraves();
         SortPeople();
         _lockedToastTimer -= dt;
     }
@@ -159,7 +207,7 @@ public class StreetView : MonoBehaviour
         if (moving)
         {
             _facing = Mathf.Abs(move.x) > Mathf.Abs(move.y) ? new Vector2(Mathf.Sign(move.x), 0f) : new Vector2(0f, Mathf.Sign(move.y));
-            Vector2 step = move * WalkSpeed * dt;
+            Vector2 step = move * WalkSpeed * Boosts.Speed * dt;
             // One axis at a time, so you slide along walls instead of sticking to them.
             Vector2 tryX = new Vector2(_pos.x + step.x, _pos.y);
             if (CanStand(tryX)) _pos = tryX;
@@ -170,13 +218,15 @@ public class StreetView : MonoBehaviour
         else _walkTime = 0f;
 
         _player.anchoredPosition = _pos * UnitsPerMeter;
-        float bob = moving ? Mathf.Abs(Mathf.Sin(_walkTime * 10f)) * 0.06f * UnitsPerMeter : 0f;
+        // Pigeons walk with a head that pumps back and forth and little hops of the feet.
+        float u = UnitsPerMeter, t = _walkTime * 13f;
+        if (Mathf.Abs(move.x) > 0.1f) _playerBody.localScale = new Vector3(move.x < 0f ? -1f : 1f, 1f, 1f);
+        float bob = moving ? Mathf.Abs(Mathf.Sin(t)) * 0.04f * u : 0f;
         _playerBody.anchoredPosition = new Vector2(0f, bob);
-        float swing = moving ? Mathf.Sin(_walkTime * 10f) * 0.08f * UnitsPerMeter : 0f;
-        _legL.anchoredPosition = new Vector2(-0.16f * UnitsPerMeter, swing);
-        _legR.anchoredPosition = new Vector2(0.16f * UnitsPerMeter, -swing);
-        _visor.gameObject.SetActive(_facing.y <= 0f);
-        _visor.anchoredPosition = new Vector2(_facing.x * 0.12f * UnitsPerMeter, 1.05f * UnitsPerMeter);
+        _head.anchoredPosition = new Vector2((0.27f + (moving ? Mathf.Sin(t) * 0.06f : 0f)) * u, 0.62f * u);
+        float step2 = moving ? Mathf.Sin(t) * 0.05f * u : 0f;
+        _legL.anchoredPosition = new Vector2(-0.07f * u + step2, Mathf.Max(0f, step2) * 0.6f);
+        _legR.anchoredPosition = new Vector2(0.07f * u - step2, Mathf.Max(0f, -step2) * 0.6f);
     }
 
     private bool CanStand(Vector2 p)
@@ -391,30 +441,43 @@ public class StreetView : MonoBehaviour
 
     #endregion
 
-    #region People
+    #region The pigeon
 
     private void BuildPlayer()
     {
         float u = UnitsPerMeter;
-        _player = NewRect(_actorLayer, "Player (placeholder robot)");
+        _player = NewRect(_actorLayer, "Player (placeholder pigeon)");
         _player.anchorMin = _player.anchorMax = Vector2.zero;
         _player.pivot = new Vector2(0.5f, 0f);
-        _player.sizeDelta = new Vector2(0.9f * u, 1.7f * u);
+        _player.sizeDelta = new Vector2(0.9f * u, 0.85f * u);
 
-        AddPart(_player, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.3f), new Vector2(0.8f, 0.3f), new Vector2(0f, 0.05f));
-        _legL = AddPart(_player, "Leg L", PlaceholderShapes.Square, new Color(0.3f, 0.32f, 0.38f), new Vector2(0.18f, 0.35f), new Vector2(-0.16f, 0f), bottomPivot: true);
-        _legR = AddPart(_player, "Leg R", PlaceholderShapes.Square, new Color(0.3f, 0.32f, 0.38f), new Vector2(0.18f, 0.35f), new Vector2(0.16f, 0f), bottomPivot: true);
+        var grey = new Color(0.6f, 0.63f, 0.7f);
+        AddPart(_player, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.3f), new Vector2(0.7f, 0.2f), new Vector2(0f, 0.04f));
         _playerBody = NewRect(_player, "Body");
         _playerBody.anchorMin = _playerBody.anchorMax = new Vector2(0.5f, 0f);
         _playerBody.pivot = new Vector2(0.5f, 0f);
         _playerBody.sizeDelta = Vector2.zero;
-        var metal = new Color(0.78f, 0.81f, 0.87f);
-        AddPart(_playerBody, "Antenna", PlaceholderShapes.Square, new Color(0.35f, 0.37f, 0.42f), new Vector2(0.05f, 0.25f), new Vector2(0f, 1.38f), bottomPivot: true);
-        AddPart(_playerBody, "Antenna Light", PlaceholderShapes.Circle, new Color(1f, 0.25f, 0.2f), new Vector2(0.14f, 0.14f), new Vector2(0f, 1.66f));
-        AddPart(_playerBody, "Torso", PlaceholderShapes.Square, PlaceholderShapes.Shade(metal, 0.85f), new Vector2(0.72f, 0.6f), new Vector2(0f, 0.3f), bottomPivot: true);
-        AddPart(_playerBody, "Chest Light", PlaceholderShapes.Circle, new Color(0.3f, 0.95f, 1f), new Vector2(0.14f, 0.14f), new Vector2(0f, 0.6f));
-        AddPart(_playerBody, "Head", PlaceholderShapes.Square, metal, new Vector2(0.62f, 0.5f), new Vector2(0f, 0.88f), bottomPivot: true);
-        _visor = AddPart(_playerBody, "Visor", PlaceholderShapes.Square, new Color(0.2f, 0.9f, 1f), new Vector2(0.4f, 0.14f), new Vector2(0f, 1.05f));
+        var feet = new Color(0.95f, 0.45f, 0.5f);
+        _legL = AddPart(_playerBody, "Foot L", PlaceholderShapes.Square, feet, new Vector2(0.05f, 0.14f), new Vector2(-0.07f, 0f), bottomPivot: true);
+        _legR = AddPart(_playerBody, "Foot R", PlaceholderShapes.Square, feet, new Vector2(0.05f, 0.14f), new Vector2(0.07f, 0f), bottomPivot: true);
+        RectTransform tail = AddPart(_playerBody, "Tail", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.6f), new Vector2(0.32f, 0.12f), new Vector2(-0.34f, 0.33f));
+        tail.localRotation = Quaternion.Euler(0f, 0f, 18f);
+        AddPart(_playerBody, "Body", PlaceholderShapes.Circle, grey, new Vector2(0.7f, 0.44f), new Vector2(-0.02f, 0.36f));
+        AddPart(_playerBody, "Belly", PlaceholderShapes.Circle, PlaceholderShapes.Shade(grey, 1.12f), new Vector2(0.4f, 0.22f), new Vector2(0.08f, 0.26f));
+        AddPart(_playerBody, "Wing", PlaceholderShapes.Circle, PlaceholderShapes.Shade(grey, 0.82f), new Vector2(0.42f, 0.26f), new Vector2(-0.08f, 0.4f));
+        AddPart(_playerBody, "Wing Bar 1", PlaceholderShapes.Square, new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.035f), new Vector2(-0.14f, 0.37f));
+        AddPart(_playerBody, "Wing Bar 2", PlaceholderShapes.Square, new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.035f), new Vector2(-0.12f, 0.43f));
+        AddPart(_playerBody, "Neck", PlaceholderShapes.Circle, new Color(0.38f, 0.58f, 0.52f), new Vector2(0.26f, 0.3f), new Vector2(0.2f, 0.5f));
+        AddPart(_playerBody, "Neck Shine", PlaceholderShapes.Circle, new Color(0.55f, 0.4f, 0.65f), new Vector2(0.14f, 0.14f), new Vector2(0.24f, 0.46f));
+        _head = NewRect(_playerBody, "Head");
+        _head.anchorMin = _head.anchorMax = new Vector2(0.5f, 0f);
+        _head.sizeDelta = Vector2.zero;
+        _head.anchoredPosition = new Vector2(0.27f, 0.62f) * u;
+        AddPart(_head, "Head", PlaceholderShapes.Circle, PlaceholderShapes.Shade(grey, 0.95f), new Vector2(0.24f, 0.22f), new Vector2(0f, 0.05f));
+        AddPart(_head, "Beak", PlaceholderShapes.Square, new Color(0.25f, 0.25f, 0.28f), new Vector2(0.11f, 0.04f), new Vector2(0.15f, 0.02f));
+        AddPart(_head, "Cere", PlaceholderShapes.Circle, new Color(0.92f, 0.92f, 0.9f), new Vector2(0.05f, 0.04f), new Vector2(0.11f, 0.05f));
+        AddPart(_head, "Eye", PlaceholderShapes.Circle, new Color(1f, 0.5f, 0.1f), new Vector2(0.065f, 0.065f), new Vector2(0.04f, 0.08f));
+        AddPart(_head, "Pupil", PlaceholderShapes.Circle, Color.black, new Vector2(0.03f, 0.03f), new Vector2(0.045f, 0.08f));
     }
 
     private RectTransform AddPart(RectTransform parent, string name, Sprite sprite, Color color, Vector2 sizeMeters, Vector2 posMeters, bool bottomPivot = false)
@@ -427,24 +490,33 @@ public class StreetView : MonoBehaviour
         return rt;
     }
 
-    // Keeps the wandering humans in step with the population (humans out on the clicker aren't here).
+    #endregion
+
+    #region Humans and protests
+
+    // Keeps the humans in step with the population: InCity of each district wander around, and
+    // OnClicker of them are protesting.
     private void SyncWalkers()
     {
         CityModel model = _city.Model;
         for (int d = 0; d < model.Districts.Count; d++)
         {
             CityDistrict district = model.Districts[d];
-            int want = district.Unlocked ? Mathf.Min(district.InCity, MaxHumansPerDistrict) : 0;
-            int have = 0;
-            foreach (Walker w in _walkers) if (w.District == d && (w.Drag == null || !w.Drag.IsDying)) have++;
-            for (int i = have; i < want; i++) SpawnWalker(d);
-            for (int i = _walkers.Count - 1; i >= 0 && have > want; i--)
+            int wantWalkers = district.Unlocked ? Mathf.Min(district.InCity, MaxHumansPerDistrict) : 0;
+            int wantProtest = district.OnClicker;
+            int haveWalkers = 0, haveProtest = 0;
+            foreach (Walker w in _walkers)
+                if (w.District == d) { if (w.Protest) haveProtest++; else haveWalkers++; }
+            for (int i = haveWalkers; i < wantWalkers; i++) SpawnWalker(d);
+            for (int i = haveProtest; i < wantProtest; i++) { Walker w = SpawnWalker(d); if (w != null) MakeProtester(w); }
+            for (int i = _walkers.Count - 1; i >= 0 && (haveWalkers > wantWalkers || haveProtest > wantProtest); i--)
             {
                 Walker w = _walkers[i];
                 if (w.District != d || (w.Drag != null && (w.Drag.IsHeld || w.Drag.IsDying))) continue;
+                if (w.Protest) { if (haveProtest <= wantProtest) continue; haveProtest--; }
+                else { if (haveWalkers <= wantWalkers) continue; haveWalkers--; }
                 if (w.Rect != null) Destroy(w.Rect.gameObject);
                 _walkers.RemoveAt(i);
-                have--;
             }
         }
 
@@ -464,7 +536,68 @@ public class StreetView : MonoBehaviour
         }
     }
 
-    private void SpawnWalker(int district)
+    // A human of this district starts protesting (the city model already counts them as protesting).
+    // Works while the city view is closed too, so the minimap knows where they are.
+    public void StartProtest(int district)
+    {
+        if (_map == null) return;
+        var candidates = new List<Walker>();
+        foreach (Walker w in _walkers)
+            if (w.District == district && !w.Protest && (w.Drag == null || (!w.Drag.IsHeld && !w.Drag.IsDying))) candidates.Add(w);
+        Walker chosen = candidates.Count > 0 ? candidates[Random.Range(0, candidates.Count)] : SpawnWalker(district);
+        if (chosen != null) MakeProtester(chosen);
+    }
+
+    private void MakeProtester(Walker w)
+    {
+        w.Protest = true;
+        w.Stolen = 0;
+        w.Pause = 0f;
+        w.Slogan = Slogans[Random.Range(0, Slogans.Length)];
+        if (w.Rect != null)
+        {
+            Destroy(w.Rect.gameObject);
+            w.Rect = null;
+            w.Drag = null;
+        }
+    }
+
+    // Each protester steals this much (not while being carried off). Returns how many are stealing.
+    public int Steal(BigDouble amountEach)
+    {
+        int n = 0;
+        foreach (Walker w in _walkers)
+        {
+            if (!w.Protest || (w.Drag != null && (w.Drag.IsHeld || w.Drag.IsDying))) continue;
+            w.Stolen += amountEach;
+            n++;
+        }
+        return n;
+    }
+
+    // Where the protesters are, in meters (for the maps).
+    public void GetProtesters(List<Vector2> into)
+    {
+        into.Clear();
+        foreach (Walker w in _walkers) if (w.Protest) into.Add(w.Pos);
+    }
+
+    // Red "-data" numbers over the protesters you can see, once a second.
+    private void ShowDataDrain(float dt)
+    {
+        _drainTimer += dt;
+        if (_drainTimer < 1f) return;
+        _drainTimer = 0f;
+        EnemyController enemies = EnemyController.Instance;
+        if (enemies == null || enemies.EachEnemyRate <= 0) return;
+        foreach (Walker w in _walkers)
+        {
+            if (!w.Protest || w.Rect == null || w.Drag.IsHeld || w.Drag.IsDying) continue;
+            enemies.SpawnFloatingText(WorldAt(w.Pos + new Vector2(0f, 2.3f)), enemies.EachEnemyRate, Color.red, "-", _effectLayer);
+        }
+    }
+
+    private Walker SpawnWalker(int district)
     {
         CityRect a = _map.Overview.Districts[district].Area;
         int s = StreetMap.MetersPerMapTile;
@@ -473,7 +606,7 @@ public class StreetView : MonoBehaviour
             int x = a.X * s + Random.Range(0, a.W * s), y = a.Y * s + Random.Range(0, a.H * s);
             StreetTile t = _map.Get(x, y);
             if ((t != StreetTile.Sidewalk && t != StreetTile.Plaza) || !_map.IsWalkable(x, y)) continue;
-            _walkers.Add(new Walker
+            var w = new Walker
             {
                 Pos = new Vector2(x + 0.5f, y + 0.5f),
                 Dir = Directions[Random.Range(0, 4)],
@@ -483,29 +616,69 @@ public class StreetView : MonoBehaviour
                 Clothes = Color.HSVToRGB(Random.value, 0.55f, 0.9f),
                 Skin = Color.Lerp(new Color(0.98f, 0.85f, 0.72f), new Color(0.45f, 0.3f, 0.2f), Random.value),
                 Hair = Color.Lerp(new Color(0.1f, 0.08f, 0.06f), new Color(0.85f, 0.7f, 0.4f), Random.value * Random.value)
-            });
-            return;
+            };
+            _walkers.Add(w);
+            return w;
         }
+        return null;
     }
 
+    // Humans are about twice as tall as the pigeon.
     private void BuildWalker(Walker w)
     {
         float u = UnitsPerMeter;
-        // An invisible box over the whole body catches the drag.
-        Image hit = PlaceholderShapes.AddImage(_actorLayer, "Human", PlaceholderShapes.Square, new Color(1f, 1f, 1f, 0f), new Vector2(0.9f, 1.8f) * u, Vector2.zero);
+        // An invisible box over the whole body catches the drag (or the tap, with the tap to kill power-up).
+        Image hit = PlaceholderShapes.AddImage(_actorLayer, w.Protest ? "Protester" : "Human", PlaceholderShapes.Square, new Color(1f, 1f, 1f, 0f),
+            new Vector2(0.9f, w.Protest ? 2.3f : 1.7f) * u, Vector2.zero);
         hit.raycastTarget = true;
         RectTransform rt = hit.rectTransform;
         rt.anchorMin = rt.anchorMax = Vector2.zero;
         rt.pivot = new Vector2(0.5f, 0f);
         rt.anchoredPosition = w.Pos * u;
 
+        if (w.Protest)
+        {
+            Image ring = AddPart(rt, "Alarm", PlaceholderShapes.Circle, new Color(1f, 0.15f, 0.1f, 0.45f), new Vector2(1.3f, 0.5f), new Vector2(0f, 0.05f)).GetComponent<Image>();
+            ring.DOFade(0.1f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+        }
         AddPart(rt, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.28f), new Vector2(0.65f, 0.25f), new Vector2(0f, 0.05f));
         var trousers = PlaceholderShapes.Shade(w.Clothes, 0.45f);
-        w.LegL = AddPart(rt, "Leg L", PlaceholderShapes.Square, trousers, new Vector2(0.16f, 0.5f), new Vector2(-0.12f, 0.02f), bottomPivot: true);
-        w.LegR = AddPart(rt, "Leg R", PlaceholderShapes.Square, trousers, new Vector2(0.16f, 0.5f), new Vector2(0.12f, 0.02f), bottomPivot: true);
-        AddPart(rt, "Body", PlaceholderShapes.Square, w.Clothes, new Vector2(0.52f, 0.6f), new Vector2(0f, 0.48f), bottomPivot: true);
-        AddPart(rt, "Head", PlaceholderShapes.Circle, w.Skin, new Vector2(0.44f, 0.44f), new Vector2(0f, 1.3f));
-        AddPart(rt, "Hair", PlaceholderShapes.Circle, w.Hair, new Vector2(0.46f, 0.24f), new Vector2(0f, 1.46f));
+        w.LegL = AddPart(rt, "Leg L", PlaceholderShapes.Square, trousers, new Vector2(0.16f, 0.52f), new Vector2(-0.12f, 0.02f), bottomPivot: true);
+        w.LegR = AddPart(rt, "Leg R", PlaceholderShapes.Square, trousers, new Vector2(0.16f, 0.52f), new Vector2(0.12f, 0.02f), bottomPivot: true);
+        AddPart(rt, "Body", PlaceholderShapes.Square, w.Clothes, new Vector2(0.52f, 0.62f), new Vector2(0f, 0.5f), bottomPivot: true);
+        AddPart(rt, "Head", PlaceholderShapes.Circle, w.Skin, new Vector2(0.44f, 0.44f), new Vector2(0f, 1.34f));
+        AddPart(rt, "Hair", PlaceholderShapes.Circle, w.Hair, new Vector2(0.46f, 0.24f), new Vector2(0f, 1.5f));
+
+        w.Sign = null;
+        if (w.Protest)
+        {
+            // Both arms up, holding a sign on a stick.
+            RectTransform sign = NewRect(rt, "Sign");
+            sign.anchorMin = sign.anchorMax = new Vector2(0.5f, 0f);
+            sign.sizeDelta = Vector2.zero;
+            AddPart(sign, "Arm L", PlaceholderShapes.Square, w.Clothes, new Vector2(0.1f, 0.42f), new Vector2(-0.2f, 0.95f), bottomPivot: true);
+            AddPart(sign, "Arm R", PlaceholderShapes.Square, w.Clothes, new Vector2(0.1f, 0.42f), new Vector2(0.2f, 0.95f), bottomPivot: true);
+            AddPart(sign, "Stick", PlaceholderShapes.Square, new Color(0.55f, 0.38f, 0.2f), new Vector2(0.06f, 0.75f), new Vector2(0f, 1.25f), bottomPivot: true);
+            AddPart(sign, "Board Edge", PlaceholderShapes.Square, new Color(0.2f, 0.2f, 0.22f), new Vector2(1.06f, 0.5f), new Vector2(0f, 1.95f));
+            RectTransform board = AddPart(sign, "Board", PlaceholderShapes.Square, new Color(0.98f, 0.97f, 0.92f), new Vector2(1f, 0.44f), new Vector2(0f, 1.95f));
+            if (Font != null)
+            {
+                RectTransform tr = NewRect(board, "Slogan");
+                tr.anchorMin = Vector2.zero;
+                tr.anchorMax = Vector2.one;
+                tr.offsetMin = tr.offsetMax = Vector2.zero;
+                var text = tr.gameObject.AddComponent<TextMeshProUGUI>();
+                text.font = Font;
+                text.text = w.Slogan;
+                text.color = new Color(0.85f, 0.1f, 0.1f);
+                text.alignment = TextAlignmentOptions.Center;
+                text.enableAutoSizing = true;
+                text.fontSizeMin = 4f;
+                text.fontSizeMax = 0.3f * u;
+                text.raycastTarget = false;
+            }
+            w.Sign = sign;
+        }
 
         var drag = hit.gameObject.AddComponent<NpcDragKill>();
         drag.ZoneGroup = 1;
@@ -520,12 +693,24 @@ public class StreetView : MonoBehaviour
     }
 
     // Humans stroll along sidewalks and squares in their own district, turning now and then.
+    // Protesters stay put and wave their signs.
     private void MoveWalkers(float dt)
     {
         int s = StreetMap.MetersPerMapTile;
         foreach (Walker w in _walkers)
         {
             if (w.Drag != null && (w.Drag.IsHeld || w.Drag.IsDying)) continue;
+            w.Phase += dt;
+            if (w.Protest)
+            {
+                if (w.Rect == null) continue;
+                w.Rect.anchoredPosition = w.Pos * UnitsPerMeter;
+                if (w.Sign != null) w.Sign.anchoredPosition = new Vector2(0f, Mathf.Abs(Mathf.Sin(w.Phase * 5f)) * 0.12f * UnitsPerMeter);
+                w.LegL.anchoredPosition = new Vector2(-0.12f * UnitsPerMeter, 0.02f * UnitsPerMeter);
+                w.LegR.anchoredPosition = new Vector2(0.12f * UnitsPerMeter, 0.02f * UnitsPerMeter);
+                continue;
+            }
+
             CityRect a = _map.Overview.Districts[w.District].Area;
             bool walking = w.Pause <= 0f;
             if (!walking) w.Pause -= dt;
@@ -543,7 +728,6 @@ public class StreetView : MonoBehaviour
                     if (options.Count > 0) w.Dir = options[Random.Range(0, options.Count)];
                 }
                 else w.Pos = next;
-                w.Phase += dt;
             }
 
             if (w.Rect == null) continue;
@@ -578,15 +762,38 @@ public class StreetView : MonoBehaviour
         if (held != null) held.SetAsLastSibling();
     }
 
+    #endregion
+
+    #region Kills, gravestones and power-ups
+
     private void OnHumanKilled(NpcDragKill npc)
     {
+        Walker walker = null;
         for (int i = _walkers.Count - 1; i >= 0; i--)
         {
             if (_walkers[i].Drag != npc) continue;
+            walker = _walkers[i];
             _walkers.RemoveAt(i);
             break;
         }
-        _city.Model.Kill(npc.District, false);
+
+        if (!_deathSpots.TryGetValue(npc, out Vector2 at)) at = MetersAt(npc.WorldCenter);
+        _deathSpots.Remove(npc);
+        bool protest = walker != null && walker.Protest;
+        _city.Model.Kill(npc.District, protest);
+
+        // The data it stole comes back with a bonus, plus a little for every kill.
+        if (EnemyController.Instance != null)
+        {
+            BigDouble reward = EnemyController.Instance.RewardKill(walker != null ? walker.Stolen : 0);
+            if (reward > 0)
+                EnemyController.Instance.SpawnFloatingText(WorldAt(at + new Vector2(0f, 2f)), reward, EnemyController.Instance.RefundTextColor, "+", _effectLayer);
+        }
+
+        Vector2 ground = NearestWalkable(at, 6);
+        StartCoroutine(DropGrave(ground));
+        if (Random.value < DropChance) SpawnPickup(ground, (BoostType)Random.Range(0, 4));
+
         npc.DOKill();
         npc.transform.DOKill();
         Destroy(npc.gameObject);
@@ -594,6 +801,7 @@ public class StreetView : MonoBehaviour
 
     private void OnDeathEffects(NpcDragKill npc, Vector3 worldPosition, bool blood)
     {
+        _deathSpots[npc] = MetersAt(worldPosition);
         SoundManager.PlaySound(SoundType.DEATH);
         if (!blood || EnemyController.Instance == null || EnemyController.Instance.BloodSplashPrefab == null) return;
         StartCoroutine(Blood(worldPosition));
@@ -608,6 +816,142 @@ public class StreetView : MonoBehaviour
         yield return new WaitForSeconds(2f);
         if (splash != null) Destroy(splash);
     }
+
+    // A moment after the kill, a gravestone falls from the sky onto the spot. It stays for the rest of the city.
+    private IEnumerator DropGrave(Vector2 at)
+    {
+        yield return new WaitForSeconds(GraveDelay);
+        if (_map == null) yield break;
+        float u = UnitsPerMeter;
+
+        RectTransform grave = NewRect(_graveLayer, "Gravestone (placeholder)");
+        grave.anchorMin = grave.anchorMax = Vector2.zero;
+        grave.pivot = new Vector2(0.5f, 0f);
+        grave.anchoredPosition = at * u;
+        grave.sizeDelta = new Vector2(0.7f, 1f) * u;
+        _graves.Add((at, grave.gameObject));
+
+        Image shadow = AddPart(grave, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0f), new Vector2(0.75f, 0.24f), new Vector2(0f, 0.04f)).GetComponent<Image>();
+        RectTransform stone = NewRect(grave, "Stone");
+        stone.anchorMin = stone.anchorMax = new Vector2(0.5f, 0f);
+        stone.pivot = new Vector2(0.5f, 0f);
+        stone.sizeDelta = Vector2.zero;
+        var grey = new Color(0.58f, 0.6f, 0.64f);
+        AddPart(stone, "Top", PlaceholderShapes.Circle, grey, new Vector2(0.56f, 0.56f), new Vector2(0f, 0.5f));
+        AddPart(stone, "Slab", PlaceholderShapes.Square, grey, new Vector2(0.56f, 0.5f), new Vector2(0f, 0f), bottomPivot: true);
+        AddPart(stone, "Side", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.75f), new Vector2(0.08f, 0.5f), new Vector2(0.24f, 0f), bottomPivot: true);
+        AddPart(stone, "Cross V", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.55f), new Vector2(0.06f, 0.3f), new Vector2(0f, 0.38f));
+        AddPart(stone, "Cross H", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.55f), new Vector2(0.2f, 0.06f), new Vector2(0f, 0.44f));
+        AddPart(grave, "Dirt", PlaceholderShapes.Circle, new Color(0.38f, 0.27f, 0.17f), new Vector2(0.8f, 0.2f), new Vector2(0f, 0.02f)).SetSiblingIndex(1);
+
+        // Falls in, with its shadow growing underneath, then a thud and a puff of dust.
+        const float height = 10f, fall = 0.45f;
+        stone.anchoredPosition = new Vector2(0f, height * u);
+        shadow.transform.localScale = Vector3.one * 0.3f;
+        shadow.DOFade(0.35f, fall).SetTarget(grave);
+        shadow.transform.DOScale(1f, fall).SetTarget(grave);
+        yield return stone.DOAnchorPosY(0f, fall).SetEase(Ease.InQuad).SetTarget(grave).WaitForCompletion();
+        if (grave == null) yield break;
+        stone.localScale = new Vector3(1.15f, 0.8f, 1f);
+        stone.DOScale(1f, 0.2f).SetEase(Ease.OutBack).SetTarget(grave);
+        for (int i = 0; i < 5; i++)
+        {
+            float side = (i - 2) * 0.22f;
+            RectTransform puff = AddPart(grave, "Dust", PlaceholderShapes.Circle, new Color(0.8f, 0.77f, 0.7f, 0.8f), new Vector2(0.22f, 0.18f), new Vector2(side, 0.05f));
+            puff.DOAnchorPos(new Vector2(side * 2.2f, 0.25f + Random.value * 0.2f) * u, 0.5f).SetEase(Ease.OutQuad).SetTarget(grave);
+            puff.DOScale(1.8f, 0.5f).SetTarget(grave);
+            Image img = puff.GetComponent<Image>();
+            img.DOFade(0f, 0.5f).SetTarget(grave).OnComplete(() => { if (img != null) Destroy(img.gameObject); });
+        }
+    }
+
+    private void SpawnPickup(Vector2 at, BoostType type)
+    {
+        float u = UnitsPerMeter;
+        Vector2 landing = NearestWalkable(at + Random.insideUnitCircle.normalized * 1.3f, 4);
+        RectTransform rt = NewRect(_pickupLayer, Boosts.Names[(int)type] + " (power-up)");
+        rt.anchorMin = rt.anchorMax = Vector2.zero;
+        rt.sizeDelta = new Vector2(0.8f, 0.8f) * u;
+        rt.anchoredPosition = at * u;
+        Color c = Boosts.Colors[(int)type];
+
+        AddPart(rt, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.3f), new Vector2(0.6f, 0.2f), new Vector2(0f, 0.08f));
+        RectTransform floaty = NewRect(rt, "Float");
+        floaty.anchorMin = floaty.anchorMax = new Vector2(0.5f, 0f);
+        floaty.sizeDelta = Vector2.zero;
+        RectTransform glow = AddPart(floaty, "Glow", PlaceholderShapes.Circle, new Color(c.r, c.g, c.b, 0.35f), new Vector2(0.95f, 0.95f), new Vector2(0f, 0.6f));
+        glow.DOScale(1.2f, 0.6f).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+        AddPart(floaty, "Coin", PlaceholderShapes.Circle, c, new Vector2(0.62f, 0.62f), new Vector2(0f, 0.6f));
+        AddPart(floaty, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(0.62f, 0.62f), new Vector2(0f, 0.6f));
+        if (Font != null)
+        {
+            RectTransform tr = NewRect(floaty, "Icon");
+            tr.anchorMin = tr.anchorMax = new Vector2(0.5f, 0f);
+            tr.sizeDelta = new Vector2(0.55f, 0.4f) * u;
+            tr.anchoredPosition = new Vector2(0f, 0.6f) * u;
+            var text = tr.gameObject.AddComponent<TextMeshProUGUI>();
+            text.font = Font;
+            text.text = Boosts.Icons[(int)type];
+            text.color = new Color(0.1f, 0.1f, 0.12f);
+            text.fontStyle = FontStyles.Bold;
+            text.alignment = TextAlignmentOptions.Center;
+            text.enableAutoSizing = true;
+            text.fontSizeMin = 4f;
+            text.fontSizeMax = 0.3f * u;
+            text.raycastTarget = false;
+        }
+        floaty.DOAnchorPosY(0.15f * u, 0.7f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+
+        // Pops out of the body and lands next to the gravestone.
+        rt.DOJumpAnchorPos(landing * u, 1.2f * u, 1, 0.5f).SetTarget(rt);
+        _pickups.Add(new Pickup { Type = type, Pos = landing, Life = DropLifetime, Rect = rt });
+    }
+
+    // Walk over a power-up to pick it up. They blink before they vanish.
+    private void UpdatePickups(float dt)
+    {
+        for (int i = _pickups.Count - 1; i >= 0; i--)
+        {
+            Pickup p = _pickups[i];
+            p.Life -= dt;
+            bool taken = p.Life < DropLifetime - 0.5f && (p.Pos - _pos).sqrMagnitude < 0.9f * 0.9f;
+            if (taken || p.Life <= 0f)
+            {
+                _pickups.RemoveAt(i);
+                if (p.Rect == null) continue;
+                RectTransform rt = p.Rect;
+                rt.DOKill();
+                if (taken)
+                {
+                    Boosts.Activate(p.Type);
+                    Toast?.Invoke($"{Boosts.Names[(int)p.Type]}! ({Boosts.Durations[(int)p.Type]:0} seconds)");
+                    rt.DOScale(1.8f, 0.25f).SetTarget(rt);
+                    foreach (Image img in rt.GetComponentsInChildren<Image>()) img.DOFade(0f, 0.25f).SetTarget(rt);
+                    DOVirtual.DelayedCall(0.3f, () => { if (rt != null) Destroy(rt.gameObject); });
+                }
+                else Destroy(rt.gameObject);
+                continue;
+            }
+            if (p.Life < 5f && p.Rect != null) p.Rect.gameObject.SetActive(Mathf.Repeat(p.Life, 0.4f) > 0.15f);
+        }
+    }
+
+    // Only the gravestones near the camera are switched on.
+    private void CullGraves()
+    {
+        Vector2 half = _viewport.rect.size * 0.5f / UnitsPerMeter + new Vector2(4f, 4f);
+        Vector2 cam = -_world.anchoredPosition / UnitsPerMeter;
+        foreach (var (pos, go) in _graves)
+        {
+            if (go == null) continue;
+            bool near = Mathf.Abs(pos.x - cam.x) < half.x && Mathf.Abs(pos.y - cam.y) < half.y + 1f;
+            if (go.activeSelf != near) go.SetActive(near);
+        }
+    }
+
+    // World position of a point in meters, and back.
+    private Vector3 WorldAt(Vector2 meters) => _world.TransformPoint(meters * UnitsPerMeter);
+    private Vector2 MetersAt(Vector3 world) => (Vector2)_world.InverseTransformPoint(world) / UnitsPerMeter;
 
     #endregion
 

@@ -30,15 +30,19 @@ public class EnemyController : MonoBehaviour
     [SerializeField] private bool _clickToKillEnabled = false;
     public Color RefundTextColor = new Color(0.22f, 1f, 0f, 1f);
 
-    [Header("Kill zones (ways to kill)")]
-    [Tooltip("When the scene has no KillZone objects, these placeholder ones are created at startup (positions in canvas units from the screen centre).")]
-    public bool CreateDefaultKillZones = true;
-    public List<KillZoneSpawn> DefaultKillZones = new List<KillZoneSpawn>
-    {
-        new KillZoneSpawn(KillZoneType.Pigeon, new Vector2(-430f, -10f)),
-        new KillZoneSpawn(KillZoneType.Pigeon, new Vector2(250f, 665f)),
-        new KillZoneSpawn(KillZoneType.TrashCan, new Vector2(440f, 150f)),
-    };
+    [Header("Protests (humans stealing data in the city)")]
+    [Tooltip("Seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
+    public float SpawnInterval = 1f;
+    [Tooltip("Each protester steals this share of the player's data per second.")]
+    public float StealPerSecond = 0.02f;
+    [Tooltip("At most this many protests at once.")]
+    public int MaxProtesters = 5;
+    [Tooltip("Every kill also gives this many seconds of passive data (times the kill data boost).")]
+    public float KillRewardSeconds = 3f;
+
+    public static event System.Action ProtestStarted;
+
+    private float _spawnTimer;
 
     private void Awake()
     {
@@ -48,23 +52,19 @@ public class EnemyController : MonoBehaviour
         }
 
         ReductionRate = 0;
+        Boosts.Clear();
         SetupNpcs();
 
-        // The city: NPCs on this screen are humans from its unlocked districts.
+        // The city: humans live there, and that's where protests happen.
         CityManager.Ensure(gameObject);
     }
 
     private void Start()
     {
-        if (CreateDefaultKillZones && FindObjectsOfType<KillZone>().Length == 0)
+        // NPCs and kill spots now only exist in the city view, so the clicker screen is left clear.
+        foreach (KillZone zone in FindObjectsOfType<KillZone>())
         {
-            // Put the zones just above the blood layer so NPCs are drawn on top of them.
-            RectTransform container = PlaceholderShapes.AddEmpty(transform, "Kill Zones", Vector2.zero);
-            if (Blood != null && Blood.parent == transform) container.SetSiblingIndex(Blood.GetSiblingIndex() + 1);
-            foreach (KillZoneSpawn spawn in DefaultKillZones)
-            {
-                KillZone.Create(container, spawn.Type, spawn.Position);
-            }
+            if (zone.Group == 0) zone.gameObject.SetActive(false);
         }
     }
 
@@ -82,6 +82,9 @@ public class EnemyController : MonoBehaviour
             if (drag == null) drag = npc.gameObject.AddComponent<NpcDragKill>();
             drag.Init();
             drag.ResetForSpawn();
+            // The clicker screen has no NPCs any more: they protest in the city instead.
+            npc.SetParent(InactiveEnemies);
+            npc.gameObject.SetActive(false);
         }
 
         SetClickToKill(_clickToKillEnabled);
@@ -102,11 +105,23 @@ public class EnemyController : MonoBehaviour
             }
         }
     }
+    private void Update()
+    {
+        if (!SceneTimer.timerIsRunning) return;
+        _spawnTimer += Time.deltaTime;
+        if (_spawnTimer < SpawnInterval) return;
+        _spawnTimer = 0f;
+        SpawnEnemy();
+    }
+
+    // Rolls for a new protest: a human of an unlocked district starts stealing data somewhere in the city.
     public void SpawnEnemy()
     {
         if (!SceneTimer.timerIsRunning) return;
         CityManager city = CityManager.Instance;
-        if (city != null && (city.IsOpen || !city.IsReady)) return;
+        if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return;
+        StreetView street = city.View.Street;
+        if (street.ProtesterCount >= MaxProtesters) return;
 
         if (Random.Range(0, 101) >= SpawnRate)
         {
@@ -115,42 +130,20 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
-        if (InactiveEnemies.childCount == 0) return;
+        int district = city.Model.TakeHumanForClicker();
+        if (district < 0) return;
+        street.StartProtest(district);
+        ProtestStarted?.Invoke();
+    }
 
-        int rand = Random.Range(0, InactiveEnemies.childCount);
-
-        List<GameObject> inactiveEnemies = new List<GameObject> ();
-
-        foreach (Transform child in InactiveEnemies)
-        {
-            inactiveEnemies.Add(child.gameObject);
-        }
-
-        // Borrow a human from an unlocked district. Nobody left there means nobody shows up.
-        int district = -1;
-        if (city != null)
-        {
-            district = city.Model.TakeHumanForClicker();
-            if (district < 0) return;
-        }
-
-        int randSprite = Random.Range(0, EnemySprites.Count);
-        int randText = Random.Range(0, EnemyTexts.Count);
-
-        inactiveEnemies[rand].GetComponentInChildren<Image>().sprite = EnemySprites[randSprite];
-        inactiveEnemies[rand].GetComponentInChildren<TextMeshProUGUI>().text = EnemyTexts[randText];
-        NpcDragKill drag = inactiveEnemies[rand].GetComponent<NpcDragKill>();
-        if (drag != null)
-        {
-            drag.ResetForSpawn();
-            drag.District = district;
-        }
-
-        Button button = inactiveEnemies[rand].GetComponent<Button>();
-        if (button != null) button.enabled = _clickToKillEnabled;
-
-        inactiveEnemies[rand].gameObject.SetActive(true);
-        inactiveEnemies[rand].transform.SetParent(ActiveEnemies);
+    // What a kill pays: the data the human stole back with a bonus, plus a few seconds of passive data,
+    // all times the kill data boost. Returns the amount given.
+    public BigDouble RewardKill(BigDouble stolen)
+    {
+        if (GameManager.instance == null) return 0;
+        BigDouble reward = (stolen * KillRefundMultiplier + GameManager.instance.CurrentResourcePerSecond * KillRewardSeconds) * Boosts.Kill;
+        if (reward > 0) GameManager.instance.RecoverStolenData(stolen, reward);
+        return reward;
     }
 
     // Kept with this exact signature: the NPC buttons in the Main scene call it from the Inspector.
@@ -169,13 +162,8 @@ public class EnemyController : MonoBehaviour
         NpcDragKill drag = killedEnemy.GetComponent<NpcDragKill>();
         if (drag != null)
         {
-            BigDouble stolen = drag.Stolen;
-            BigDouble refund = stolen * KillRefundMultiplier;
-            if (refund > 0)
-            {
-                GameManager.instance.RecoverStolenData(stolen, refund);
-                SpawnFloatingText(killPosition, refund, RefundTextColor, "+");
-            }
+            BigDouble refund = RewardKill(drag.Stolen);
+            if (refund > 0) SpawnFloatingText(killPosition, refund, RefundTextColor, "+");
             // It was one of the city's humans: one fewer in its district.
             if (drag.District >= 0 && CityManager.Instance != null) CityManager.Instance.Model.Kill(drag.District, true);
             drag.District = -1;
@@ -203,33 +191,23 @@ public class EnemyController : MonoBehaviour
         StartCoroutine(BloodSplash(worldPosition));
     }
 
-    // NPCs on screen steal 2% of the player's data per second each (NPCs being held don't steal).
+    // Every protester steals 2% of the player's data per second, whether the city view is open or not
+    // (protesters being carried to a kill spot don't steal).
     void FixedUpdate()
     {
-        // While the city view is open the clicker is paused.
-        if (CityManager.Instance != null && CityManager.Instance.IsOpen)
+        CityManager city = CityManager.Instance;
+        StreetView street = city != null && city.View != null ? city.View.Street : null;
+        if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning)
         {
             ReductionRate = 0;
             return;
         }
 
-        EachEnemyRate = GameManager.instance.CurrentResourceCount * 0.02f;
+        EachEnemyRate = GameManager.instance.CurrentResourceCount * StealPerSecond;
         BigDouble stolenPerEnemy = EachEnemyRate * Time.fixedDeltaTime;
-
-        int stealing = 0;
-        foreach (Transform enemy in ActiveEnemies)
-        {
-            NpcDragKill drag = enemy.GetComponent<NpcDragKill>();
-            if (drag != null)
-            {
-                if (drag.IsHeld || drag.IsDying) continue;
-                drag.AddStolen(stolenPerEnemy);
-            }
-            stealing++;
-        }
-
+        int stealing = street.Steal(stolenPerEnemy);
         ReductionRate = stolenPerEnemy * stealing;
-        GameManager.instance.CurrentResourceCount -= ReductionRate;
+        if (stealing > 0) GameManager.instance.CurrentResourceCount -= ReductionRate;
     }
 
     private IEnumerator BloodSplash(Vector3 pos)
@@ -241,21 +219,13 @@ public class EnemyController : MonoBehaviour
         Destroy(bs);
     }
 
-    public void DataLostParticles()
+    public void SpawnFloatingText(Vector3 position, BigDouble amount, Color color, string prefix, Transform parent = null)
     {
-        foreach(Transform enemy in ActiveEnemies)
-        {
-            NpcDragKill drag = enemy.GetComponent<NpcDragKill>();
-            if (drag != null && (drag.IsHeld || drag.IsDying)) continue;
-            SpawnFloatingText(enemy.position, EachEnemyRate, Color.red, "-");
-        }
-    }
-
-    private void SpawnFloatingText(Vector3 position, BigDouble amount, Color color, string prefix)
-    {
-        if (FloatingTextPreFab == null || FloatingTextParent == null) return;
+        if (parent == null && FloatingTextParent != null) parent = FloatingTextParent.transform;
+        if (FloatingTextPreFab == null || parent == null) return;
         GameObject ft = Instantiate(FloatingTextPreFab, position, Quaternion.identity);
-        ft.transform.SetParent(FloatingTextParent.transform);
+        ft.transform.SetParent(parent, true);
+        ft.transform.position = position;
         ft.GetComponent<FloatingText>().Setup(amount, color, prefix);
     }
 }

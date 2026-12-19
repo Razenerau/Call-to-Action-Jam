@@ -36,7 +36,21 @@ public class OsmGeometry
 
     public string Name;
     public double SizeMeters;
+    public double Scale = 1;   // 1 = real size; less when shrunk for the game (see Scaled)
     public readonly List<OsmShape> Shapes = new List<OsmShape>();
+
+    // The same city shrunk by factor (streets, buildings and the distances between them).
+    public OsmGeometry Scaled(double factor)
+    {
+        var g = new OsmGeometry { Name = Name, SizeMeters = SizeMeters * factor, Scale = Scale * factor };
+        foreach (OsmShape shape in Shapes)
+        {
+            var copy = new OsmShape { Kind = shape.Kind, Width = (float)(shape.Width * factor), Points = new List<(double x, double y)>(shape.Points.Count) };
+            foreach (var (x, y) in shape.Points) copy.Points.Add((x * factor, y * factor));
+            g.Shapes.Add(copy);
+        }
+        return g;
+    }
 
     // Saved as text: a header, the city name, the size, then one shape per line:
     // a kind letter, the width (lines), then x,y points in decimeters.

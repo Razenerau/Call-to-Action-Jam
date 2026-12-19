@@ -8,12 +8,16 @@ using UnityEngine.UI;
 // The city view (see "NPC: City view screen", "NPC: City view controller" and "NPC: Ghost towns"
 // in the planner doc). Tapping an empty part of the laptop monitor swaps the clicker for the city;
 // a controller with a joystick, a map button and a back button covers the keyboard while it is open.
-// You walk the streets up close (StreetView). The minimap in the corner opens the big map, where you
-// tap a pigeon in an unlocked district to teleport there. All art is placeholder shapes made in code.
+// You walk the streets up close (StreetView) as a pigeon. The round minimap in the corner shows the area
+// around you and any protests; tap it for the big map, which you drag around and where you tap a pigeon in
+// an unlocked district to teleport there. Locked areas only show as fading outlines (MapPainter).
+// On the clicker screen a "PROTEST DETECTED" banner shows while humans are stealing data, and a row of
+// timers shows the active power-ups. All art is placeholder shapes made in code.
 public class CityView : MonoBehaviour
 {
-    public const float Tile = 12f;                 // canvas units per map tile on the big map
-    public const float MinimapSize = 230f;
+    public const float MinimapSize = 250f;         // canvas units across the round minimap
+    public const float MinimapRadius = 80f;        // meters from the pigeon to the edge of the minimap
+    public const float BigMapScale = 1.6f;         // canvas units per meter on the big map
 
     public bool IsOpen { get; private set; }
     public bool IsMapOpen => _bigMap != null && _bigMap.gameObject.activeSelf;
@@ -30,28 +34,40 @@ public class CityView : MonoBehaviour
     private RectTransform _root;          // the city view, laid over the monitor
     private StreetView _street;
     private RectTransform _bigMap;        // full map panel
-    private RectTransform _map;           // the map itself, inside the panel
-    private RectTransform _overlayLayer, _labelLayer, _pigeonLayer;
+    private ScrollRect _bigMapScroll;
+    private RectTransform _map;           // the map itself, inside the panel (dragged around)
+    private RectTransform _labelLayer, _pigeonLayer, _markerLayer;
     private RectTransform _mapPlayer;
     private Texture2D _mapTexture;
+    private MapImage _mapImage;
+    private uint[] _mapPixels;
+    private Color32[] _mapColors;
+    private string _mapState;             // which districts were unlocked/empty when the map was last painted
     private TextMeshProUGUI _header;
     private TextMeshProUGUI _credit;
 
     private RectTransform _minimap;
     private RawImage _minimapImage;
-    private RectTransform _minimapPlayer;
-    private readonly List<Image> _minimapFog = new List<Image>();
+    private RectTransform _minimapMarkers;
+
+    private readonly List<Vector2> _protesters = new List<Vector2>();
+    private readonly List<RectTransform> _miniDots = new List<RectTransform>();
+    private readonly List<RectTransform> _bigDots = new List<RectTransform>();
+
+    private RectTransform _banner;
+    private TextMeshProUGUI _bannerText;
+    private RectTransform _boostBar;
+    private readonly List<(Image back, TextMeshProUGUI text)> _boostPills = new List<(Image, TextMeshProUGUI)>();
 
     private RectTransform _controller;
     private VirtualJoystick _stick;
     private readonly List<RectTransform> _keys = new List<RectTransform>();
 
     private RectTransform _popup;
+    private TextMeshProUGUI _popupText, _popupButtonText;
     private TextMeshProUGUI _toast;
 
-    private readonly List<Image> _overlays = new List<Image>();
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
-    private readonly List<Image> _labelBacks = new List<Image>();
     private readonly List<(Image icon, int district)> _pigeons = new List<(Image, int)>();
 
     private bool _dirty = true;
@@ -106,6 +122,7 @@ public class CityView : MonoBehaviour
 
         _street = StreetView.Create(_city, _root);
         _street.Toast = ShowToast;
+        _street.Font = _font;
 
         _header = NewText(_root, "Header", 30, TextAlignmentOptions.Top);
         _header.rectTransform.anchorMin = new Vector2(0f, 1f);
@@ -132,6 +149,7 @@ public class CityView : MonoBehaviour
         BuildMinimap();
         BuildBigMap();
         BuildController(index + 1);
+        BuildBannerAndBoosts();
         BuildPopupAndToast();
 
         _root.gameObject.SetActive(false);
@@ -207,6 +225,7 @@ public class CityView : MonoBehaviour
         Image box = PlaceholderShapes.AddImage(_popup, "Box", PlaceholderShapes.Square, new Color(0.1f, 0.1f, 0.13f, 1f), new Vector2(820f, 420f), new Vector2(0f, 250f));
         TextMeshProUGUI text = NewText(box.transform, "Text", 40, TextAlignmentOptions.Center);
         text.text = "There are no humans left.\nMove to the next city?";
+        _popupText = text;
         text.rectTransform.anchorMin = new Vector2(0f, 0.4f);
         text.rectTransform.anchorMax = Vector2.one;
         text.rectTransform.offsetMin = new Vector2(30f, 0f);
@@ -220,6 +239,7 @@ public class CityView : MonoBehaviour
         });
         TextMeshProUGUI buttonText = NewText(button.transform, "Text", 38, TextAlignmentOptions.Center);
         buttonText.text = "Next city";
+        _popupButtonText = buttonText;
         Stretch(buttonText.rectTransform);
         _popup.gameObject.SetActive(false);
 
@@ -231,20 +251,30 @@ public class CityView : MonoBehaviour
 
     private void BuildMinimap()
     {
-        // Top-right corner, under the header. Tapping it opens the big map.
-        Image frame = PlaceholderShapes.AddImage(_root, "Minimap", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.7f),
-            new Vector2(MinimapSize + 8f, MinimapSize + 8f), Vector2.zero);
+        // Top-right corner, under the header: a round window on the area around the pigeon. Tapping it opens the big map.
+        Image frame = PlaceholderShapes.AddImage(_root, "Minimap", PlaceholderShapes.Circle, new Color(0.9f, 0.9f, 0.95f, 0.9f),
+            new Vector2(MinimapSize + 10f, MinimapSize + 10f), Vector2.zero);
         frame.raycastTarget = true;
         _minimap = frame.rectTransform;
         _minimap.anchorMin = _minimap.anchorMax = _minimap.pivot = new Vector2(1f, 1f);
-        _minimap.anchoredPosition = new Vector2(-10f, -70f);
+        _minimap.anchoredPosition = new Vector2(-12f, -72f);
         frame.gameObject.AddComponent<Button>().onClick.AddListener(OpenMap);
 
-        RectTransform inner = NewRect(_minimap, "Map");
-        inner.anchorMin = inner.anchorMax = new Vector2(0.5f, 0.5f);
-        inner.sizeDelta = new Vector2(MinimapSize, MinimapSize);
+        Image mask = PlaceholderShapes.AddImage(_minimap, "Mask", PlaceholderShapes.Circle, new Color(0.08f, 0.09f, 0.11f, 1f), new Vector2(MinimapSize, MinimapSize), Vector2.zero);
+        mask.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+
+        RectTransform inner = NewRect(mask.transform, "Map");
+        Stretch(inner);
         _minimapImage = inner.gameObject.AddComponent<RawImage>();
         _minimapImage.raycastTarget = false;
+
+        // Protest markers sit on top of the frame, so ones out of range can be pinned to its edge.
+        _minimapMarkers = NewRect(_minimap, "Markers");
+        _minimapMarkers.anchorMin = _minimapMarkers.anchorMax = new Vector2(0.5f, 0.5f);
+        _minimapMarkers.sizeDelta = Vector2.zero;
+
+        Image you = PlaceholderShapes.AddImage(_minimap, "You", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f), new Vector2(16f, 16f), Vector2.zero);
+        PlaceholderShapes.AddImage(you.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(20f, 20f), Vector2.zero);
 
         TextMeshProUGUI hint = NewText(_minimap, "Hint", 20, TextAlignmentOptions.Bottom);
         hint.text = "tap: map";
@@ -260,157 +290,179 @@ public class CityView : MonoBehaviour
         _bigMap = NewRect(_root, "Big Map");
         Stretch(_bigMap);
         var dim = _bigMap.gameObject.AddComponent<Image>();
-        dim.color = new Color(0.03f, 0.03f, 0.05f, 0.96f);
+        dim.color = new Color(0.03f, 0.03f, 0.05f, 0.97f);
         dim.raycastTarget = true;
 
-        _map = NewRect(_bigMap, "Map");
-        _map.anchorMin = _map.anchorMax = new Vector2(0.5f, 0.5f);
-        _map.pivot = new Vector2(0.5f, 0.5f);
+        // Drag to look around.
+        RectTransform viewport = NewRect(_bigMap, "Viewport");
+        viewport.anchorMin = Vector2.zero;
+        viewport.anchorMax = Vector2.one;
+        viewport.offsetMin = new Vector2(12f, 12f);
+        viewport.offsetMax = new Vector2(-12f, -64f);
+        var viewportImage = viewport.gameObject.AddComponent<Image>();
+        viewportImage.color = new Color(MapPainter.Background >> 16 & 0xFF, MapPainter.Background >> 8 & 0xFF, MapPainter.Background & 0xFF, 255f) / 255f;
+        viewportImage.raycastTarget = true;
+        viewport.gameObject.AddComponent<RectMask2D>();
+
+        _map = NewRect(viewport, "Map");
+        _map.anchorMin = _map.anchorMax = _map.pivot = Vector2.zero;
+
+        _bigMapScroll = viewport.gameObject.AddComponent<ScrollRect>();
+        _bigMapScroll.viewport = viewport;
+        _bigMapScroll.content = _map;
+        _bigMapScroll.movementType = ScrollRect.MovementType.Clamped;
+        _bigMapScroll.inertia = true;
+        _bigMapScroll.decelerationRate = 0.12f;
+        _bigMapScroll.scrollSensitivity = 30f;
 
         TextMeshProUGUI title = NewText(_bigMap, "Title", 30, TextAlignmentOptions.Top);
-        title.text = "Tap a pigeon to teleport there";
+        title.text = "Drag to look around. Tap a pigeon to teleport there.";
         title.rectTransform.anchorMin = new Vector2(0f, 1f);
         title.rectTransform.anchorMax = new Vector2(1f, 1f);
         title.rectTransform.pivot = new Vector2(0.5f, 1f);
         title.rectTransform.sizeDelta = new Vector2(-140f, 44f);
         title.rectTransform.anchoredPosition = new Vector2(0f, -10f);
 
-        Image close = PlaceholderShapes.AddImage(_bigMap, "Close", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(70f, 70f), Vector2.zero);
+        Image close = PlaceholderShapes.AddImage(_bigMap, "Close", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(56f, 56f), Vector2.zero);
         close.raycastTarget = true;
         close.rectTransform.anchorMin = close.rectTransform.anchorMax = close.rectTransform.pivot = new Vector2(1f, 1f);
-        close.rectTransform.anchoredPosition = new Vector2(-8f, -8f);
+        close.rectTransform.anchoredPosition = new Vector2(-6f, -4f);
         close.gameObject.AddComponent<Button>().onClick.AddListener(CloseMap);
-        TextMeshProUGUI x = NewText(close.transform, "X", 40, TextAlignmentOptions.Center);
+        TextMeshProUGUI x = NewText(close.transform, "X", 36, TextAlignmentOptions.Center);
         x.text = "X";
         Stretch(x.rectTransform);
 
         _bigMap.gameObject.SetActive(false);
     }
 
-    // (Re)builds the street view, the minimap and the big map for the current city.
+    // The "PROTEST DETECTED" banner over the laptop screen, and the power-up timers.
+    private void BuildBannerAndBoosts()
+    {
+        Image banner = PlaceholderShapes.AddImage(_canvas.transform, "Protest Banner (placeholder)", PlaceholderShapes.Square, new Color(0.8f, 0.08f, 0.1f, 0.92f), new Vector2(700f, 120f), Vector2.zero);
+        banner.raycastTarget = true;
+        banner.gameObject.AddComponent<Button>().onClick.AddListener(Open);
+        _banner = banner.rectTransform;
+        PlaceholderShapes.AddImage(_banner, "Border", PlaceholderShapes.Ring, new Color(1f, 0.9f, 0.3f, 0f), Vector2.zero, Vector2.zero);
+        _bannerText = NewText(_banner, "Text", 40, TextAlignmentOptions.Center);
+        Stretch(_bannerText.rectTransform);
+        _bannerText.rectTransform.offsetMin = new Vector2(16f, 6f);
+        _bannerText.rectTransform.offsetMax = new Vector2(-16f, -6f);
+        banner.DOFade(0.6f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetTarget(_banner);
+        _banner.gameObject.SetActive(false);
+        EnemyController.ProtestStarted += OnProtestStarted;
+
+        _boostBar = NewRect(_canvas.transform, "Power-ups (placeholder)");
+        _boostBar.sizeDelta = new Vector2(700f, 54f);
+        for (int i = 0; i < Boosts.Names.Length; i++)
+        {
+            Image back = PlaceholderShapes.AddImage(_boostBar, Boosts.Names[i], PlaceholderShapes.Square, Boosts.Colors[i], new Vector2(170f, 48f), Vector2.zero);
+            back.rectTransform.anchorMin = back.rectTransform.anchorMax = back.rectTransform.pivot = new Vector2(0f, 0.5f);
+            TextMeshProUGUI text = NewText(back.transform, "Text", 22, TextAlignmentOptions.Center);
+            text.color = new Color(0.08f, 0.08f, 0.1f);
+            Stretch(text.rectTransform);
+            back.gameObject.SetActive(false);
+            _boostPills.Add((back, text));
+        }
+        Boosts.Started += _ => PunchBoostBar();
+    }
+
+    private void OnDestroy()
+    {
+        EnemyController.ProtestStarted -= OnProtestStarted;
+    }
+
+    private void OnProtestStarted()
+    {
+        if (_banner == null) return;
+        _banner.DOKill(true);
+        _banner.localScale = Vector3.one;
+        _banner.DOPunchScale(Vector3.one * 0.12f, 0.4f, 8).SetTarget(_banner);
+        Image back = _banner.GetComponent<Image>();
+        back.DOKill();
+        back.color = new Color(0.8f, 0.08f, 0.1f, 0.92f);
+        back.DOFade(0.6f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetTarget(_banner);
+        if (IsOpen) ShowToast("Protest detected! Check the map");
+    }
+
+    private void PunchBoostBar()
+    {
+        if (_boostBar != null) _boostBar.DOPunchScale(Vector3.one * 0.1f, 0.3f, 6);
+    }
+
+    // (Re)builds the street view and the maps for the current city.
     public void BuildCity()
     {
-        if (_city.Map == null) return;
-        _overlays.Clear();
+        if (_city.Map == null || _city.Street == null) return;
         _labels.Clear();
-        _labelBacks.Clear();
         _pigeons.Clear();
-        foreach (Image f in _minimapFog) if (f != null) Destroy(f.gameObject);
-        _minimapFog.Clear();
+        _bigDots.Clear();
         for (int i = _map.childCount - 1; i >= 0; i--) Destroy(_map.GetChild(i).gameObject);
-        if (_minimapPlayer != null) Destroy(_minimapPlayer.gameObject);
         if (_mapTexture != null) Destroy(_mapTexture);
 
         CityMap map = _city.Map;
+        StreetMap street = _city.Street;
         _credit.gameObject.SetActive(map.FromOpenStreetMap);
-        _map.sizeDelta = new Vector2(map.Width * Tile, map.Height * Tile);
 
-        // The overview: one pixel per 15 m tile, drawn sharp so it looks like pixel art.
-        _mapTexture = new Texture2D(map.Width, map.Height, TextureFormat.RGBA32, false)
+        // One map picture for both maps, 2 m per pixel, repainted when districts unlock or empty.
+        _mapImage = MapPainter.Paint(street);
+        int n = _mapImage.Size;
+        _mapPixels = new uint[n * n];
+        _mapColors = new Color32[n * n];
+        _mapTexture = new Texture2D(n, n, TextureFormat.RGBA32, false)
         {
-            filterMode = FilterMode.Point,
+            filterMode = FilterMode.Bilinear,
             wrapMode = TextureWrapMode.Clamp,
             name = "City Map"
         };
-        var pixels = new Color32[map.Width * map.Height];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            uint c = map.Pixels[i];
-            pixels[i] = new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255);
-        }
-        _mapTexture.SetPixels32(pixels);
-        _mapTexture.Apply(false);
+        _mapState = null;
+        _minimapImage.texture = _mapTexture;
+
+        float k = BigMapScale;
+        _map.sizeDelta = new Vector2(street.Size, street.Size) * k;
         var ground = NewLayer("Ground").gameObject.AddComponent<RawImage>();
         ground.texture = _mapTexture;
         ground.raycastTarget = false;
-        _minimapImage.texture = _mapTexture;
-
-        _overlayLayer = NewLayer("District Overlays");
-        _labelLayer = NewLayer("District Labels");
+        _labelLayer = NewLayer("District Names");
         _pigeonLayer = NewLayer("Teleport Pigeons");
+        _markerLayer = NewLayer("Protests");
 
         for (int d = 0; d < map.Districts.Count; d++)
         {
             CityRect a = map.Districts[d].Area;
-            Image overlay = PlaceholderShapes.AddImage(_overlayLayer, "District " + map.Districts[d].Name, PlaceholderShapes.Square, Color.clear, Vector2.zero, Vector2.zero);
-            overlay.rectTransform.anchorMin = overlay.rectTransform.anchorMax = Vector2.zero;
-            overlay.rectTransform.pivot = Vector2.zero;
-            overlay.rectTransform.anchoredPosition = new Vector2(a.X * Tile, a.Y * Tile);
-            overlay.rectTransform.sizeDelta = new Vector2(a.W * Tile, a.H * Tile);
-            _overlays.Add(overlay);
-            AddBorder(overlay.rectTransform);
-
-            Image labelBack = PlaceholderShapes.AddImage(_labelLayer, "Label Back", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.55f), new Vector2(a.W * Tile - 40f, 46f), Vector2.zero);
-            labelBack.rectTransform.anchorMin = labelBack.rectTransform.anchorMax = Vector2.zero;
-            labelBack.rectTransform.anchoredPosition = new Vector2((a.X + a.W * 0.5f) * Tile, (a.Y + a.H) * Tile - 36f);
-            _labelBacks.Add(labelBack);
-
+            float s = StreetMap.MetersPerMapTile * k;
             TextMeshProUGUI label = NewText(_labelLayer, "Label " + map.Districts[d].Name, 26, TextAlignmentOptions.Center);
             label.rectTransform.anchorMin = label.rectTransform.anchorMax = Vector2.zero;
-            label.rectTransform.sizeDelta = new Vector2(a.W * Tile - 40f, a.H * Tile - 40f);
-            label.rectTransform.anchoredPosition = new Vector2((a.X + a.W * 0.5f) * Tile, (a.Y + a.H * 0.5f) * Tile);
+            label.rectTransform.sizeDelta = new Vector2(a.W * s - 30f, 90f);
+            label.rectTransform.anchoredPosition = new Vector2((a.X + a.W * 0.5f) * s, (a.Y + a.H * 0.5f) * s);
+            label.outlineWidth = 0.25f;
+            label.outlineColor = new Color32(0, 0, 0, 220);
             _labels.Add(label);
-
-            // Locked districts are dark on the minimap too.
-            Image mini = PlaceholderShapes.AddImage(_minimapImage.transform, "Fog", PlaceholderShapes.Square, Color.clear, Vector2.zero, Vector2.zero);
-            float k = MinimapSize / map.Width;
-            mini.rectTransform.anchorMin = mini.rectTransform.anchorMax = mini.rectTransform.pivot = Vector2.zero;
-            mini.rectTransform.anchoredPosition = new Vector2(a.X, a.Y) * k;
-            mini.rectTransform.sizeDelta = new Vector2(a.W, a.H) * k;
-            _minimapFog.Add(mini);
         }
 
-        // Pigeons: the teleport points.
-        StreetMap street = _city.Street;
-        if (street != null)
+        // Pigeons: the teleport points (only shown in unlocked districts).
+        foreach (StreetSpot spot in street.Spots)
         {
-            float k = Tile / StreetMap.MetersPerMapTile;
-            foreach (StreetSpot spot in street.Spots)
-            {
-                if (spot.Type != CityMapGenerator.KillPigeon) continue;
-                Vector2 at = new Vector2(spot.X, spot.Y) * k;
-                Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.9f), new Vector2(46f, 46f), Vector2.zero);
-                button.raycastTarget = true;
-                button.rectTransform.anchorMin = button.rectTransform.anchorMax = Vector2.zero;
-                button.rectTransform.anchoredPosition = at;
-                PlaceholderShapes.BuildPigeon(button.transform, "Icon", 26f, new Vector2(-2f, 0f));
-                StreetSpot target = spot;
-                button.gameObject.AddComponent<Button>().onClick.AddListener(() => OnPigeonTapped(target));
-                _pigeons.Add((button, spot.District));
-            }
+            if (spot.Type != CityMapGenerator.KillPigeon) continue;
+            Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.95f), new Vector2(52f, 52f), Vector2.zero);
+            button.raycastTarget = true;
+            button.rectTransform.anchorMin = button.rectTransform.anchorMax = Vector2.zero;
+            button.rectTransform.anchoredPosition = new Vector2(spot.X, spot.Y) * k;
+            PlaceholderShapes.BuildPigeon(button.transform, "Icon", 30f, new Vector2(-2f, 0f));
+            StreetSpot target = spot;
+            button.gameObject.AddComponent<Button>().onClick.AddListener(() => OnPigeonTapped(target));
+            _pigeons.Add((button, spot.District));
         }
 
-        Image marker = PlaceholderShapes.AddImage(_pigeonLayer, "You", PlaceholderShapes.Circle, new Color(1f, 0.25f, 0.25f), new Vector2(26f, 26f), Vector2.zero);
-        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(30f, 30f), Vector2.zero);
+        Image marker = PlaceholderShapes.AddImage(_markerLayer, "You", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f), new Vector2(26f, 26f), Vector2.zero);
+        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(32f, 32f), Vector2.zero);
         marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = Vector2.zero;
         _mapPlayer = marker.rectTransform;
-        Image miniMarker = PlaceholderShapes.AddImage(_minimapImage.transform, "You", PlaceholderShapes.Circle, new Color(1f, 0.25f, 0.25f), new Vector2(12f, 12f), Vector2.zero);
-        PlaceholderShapes.AddImage(miniMarker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(14f, 14f), Vector2.zero);
-        miniMarker.rectTransform.anchorMin = miniMarker.rectTransform.anchorMax = Vector2.zero;
-        _minimapPlayer = miniMarker.rectTransform;
 
         _street.SetMap(street);
 
         _city.Model.Changed += () => _dirty = true;
         _dirty = true;
         RefreshDistricts();
-    }
-
-    private void AddBorder(RectTransform area)
-    {
-        var color = new Color(1f, 1f, 1f, 0.25f);
-        foreach (var (min, max, size) in new[]
-        {
-            (new Vector2(0, 0), new Vector2(1, 0), new Vector2(0, 2)),
-            (new Vector2(0, 1), new Vector2(1, 1), new Vector2(0, 2)),
-            (new Vector2(0, 0), new Vector2(0, 1), new Vector2(2, 0)),
-            (new Vector2(1, 0), new Vector2(1, 1), new Vector2(2, 0)),
-        })
-        {
-            Image line = PlaceholderShapes.AddImage(area, "Border", PlaceholderShapes.Square, color, size, Vector2.zero);
-            line.rectTransform.anchorMin = min;
-            line.rectTransform.anchorMax = max;
-        }
     }
 
     #endregion
@@ -450,7 +502,8 @@ public class CityView : MonoBehaviour
         KillZone.SetAllHighlighted(false, 1);
         _bigMap.gameObject.SetActive(true);
         _bigMap.SetAsLastSibling();
-        FitBigMap();
+        Canvas.ForceUpdateCanvases();
+        CenterBigMap(_street.PlayerPosition);
         UpdateMarkers();
     }
 
@@ -471,26 +524,72 @@ public class CityView : MonoBehaviour
         _street.TeleportTo(new Vector2(spot.X, spot.Y), _root);
     }
 
-    // Shrinks the whole map to fit the screen.
-    private void FitBigMap()
+    // Puts this spot (meters) in the middle of the big map, as far as its edges allow.
+    private void CenterBigMap(Vector2 meters)
     {
-        Vector2 room = _root.rect.size - new Vector2(30f, 130f);
-        float scale = Mathf.Min(room.x / Mathf.Max(1f, _map.sizeDelta.x), room.y / Mathf.Max(1f, _map.sizeDelta.y));
-        _map.localScale = Vector3.one * Mathf.Max(0.1f, scale);
-        _map.anchoredPosition = new Vector2(0f, -30f);
+        _bigMapScroll.StopMovement();
+        Vector2 view = _bigMapScroll.viewport.rect.size;
+        Vector2 content = _map.sizeDelta;
+        Vector2 pos = view * 0.5f - meters * BigMapScale;
+        pos.x = content.x <= view.x ? (view.x - content.x) * 0.5f : Mathf.Clamp(pos.x, view.x - content.x, 0f);
+        pos.y = content.y <= view.y ? (view.y - content.y) * 0.5f : Mathf.Clamp(pos.y, view.y - content.y, 0f);
+        _map.anchoredPosition = pos;
     }
 
+    // The pigeon and the protests on both maps. Protests out of the minimap's range are pinned to its edge.
     private void UpdateMarkers()
     {
-        if (_city.Map == null) return;
-        Vector2 p = _street.PlayerPosition / StreetMap.MetersPerMapTile;
-        if (_mapPlayer != null) _mapPlayer.anchoredPosition = p * Tile;
-        if (_minimapPlayer != null) _minimapPlayer.anchoredPosition = p * (MinimapSize / _city.Map.Width);
+        if (_city.Map == null || _mapTexture == null) return;
+        Vector2 p = _street.PlayerPosition;
+        float size = _city.Street.Size;
+        float r = MinimapRadius;
+        _minimapImage.uvRect = new Rect((p.x - r) / size, (p.y - r) / size, 2f * r / size, 2f * r / size);
+
+        _street.GetProtesters(_protesters);
+        float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 8f);
+        float half = MinimapSize * 0.5f;
+        for (int i = 0; i < _protesters.Count; i++)
+        {
+            if (i >= _miniDots.Count) _miniDots.Add(MakeProtestDot(_minimapMarkers, 18f));
+            Vector2 offset = (_protesters[i] - p) / r * half;
+            bool outside = offset.magnitude > half - 10f;
+            if (outside) offset = offset.normalized * (half - 10f);
+            _miniDots[i].gameObject.SetActive(true);
+            _miniDots[i].anchoredPosition = offset;
+            _miniDots[i].localScale = Vector3.one * (outside ? 0.8f : pulse * 1.1f);
+        }
+        for (int i = _protesters.Count; i < _miniDots.Count; i++) _miniDots[i].gameObject.SetActive(false);
+
+        if (!IsMapOpen) return;
+        if (_mapPlayer != null) _mapPlayer.anchoredPosition = p * BigMapScale;
+        for (int i = 0; i < _protesters.Count; i++)
+        {
+            if (i >= _bigDots.Count) _bigDots.Add(MakeProtestDot(_markerLayer, 30f));
+            _bigDots[i].gameObject.SetActive(true);
+            _bigDots[i].anchoredPosition = _protesters[i] * BigMapScale;
+            _bigDots[i].localScale = Vector3.one * pulse;
+        }
+        for (int i = _protesters.Count; i < _bigDots.Count; i++) _bigDots[i].gameObject.SetActive(false);
+        if (_mapPlayer != null) _mapPlayer.SetAsLastSibling();
+    }
+
+    private RectTransform MakeProtestDot(RectTransform parent, float size)
+    {
+        Image dot = PlaceholderShapes.AddImage(parent, "Protest", PlaceholderShapes.Circle, new Color(1f, 0.15f, 0.12f), new Vector2(size, size), Vector2.zero);
+        PlaceholderShapes.AddImage(dot.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(size + 4f, size + 4f), Vector2.zero);
+        TextMeshProUGUI mark = NewText(dot.transform, "!", size * 0.8f, TextAlignmentOptions.Center);
+        mark.text = "!";
+        mark.fontStyle = FontStyles.Bold;
+        Stretch(mark.rectTransform);
+        if (parent == _markerLayer) dot.rectTransform.anchorMin = dot.rectTransform.anchorMax = Vector2.zero;
+        return dot.rectTransform;
     }
 
     public void ShowNoHumansLeft()
     {
         if (_popup.gameObject.activeSelf) return;
+        _popupText.text = _city.ClearedMessage(out string button);
+        _popupButtonText.text = button;
         _popup.SetAsLastSibling();
         _popup.gameObject.SetActive(true);
     }
@@ -567,6 +666,7 @@ public class CityView : MonoBehaviour
 
     private void Update()
     {
+        UpdateBannerAndBoosts();
         if (!IsOpen) return;
 
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -575,7 +675,11 @@ public class CityView : MonoBehaviour
             return;
         }
         if (Input.GetKeyDown(KeyCode.M)) ToggleMap();
-        if (IsMapOpen) return;
+        if (IsMapOpen)
+        {
+            UpdateMarkers();
+            return;
+        }
 
         // Walk with the joystick (or the arrow keys / WASD on a computer).
         Vector2 move = _stick != null ? _stick.Value : Vector2.zero;
@@ -592,54 +696,130 @@ public class CityView : MonoBehaviour
         if (_dirty && _city.Model != null) RefreshDistricts();
     }
 
+    // The protest banner shows on the clicker screen while anyone is protesting; tap it to go and stop them.
+    private void UpdateBannerAndBoosts()
+    {
+        int protests = _city.Model != null && _street != null ? _street.ProtesterCount : 0;
+        bool show = protests > 0 && !IsOpen && SceneTimer.timerIsRunning;
+        if (show != _banner.gameObject.activeSelf) _banner.gameObject.SetActive(show);
+        if (show)
+        {
+            PlaceOnMonitor(_banner, new Vector2(0.5f, 1f), new Vector2(0f, -80f));
+            _banner.sizeDelta = new Vector2(Mathf.Min(760f, _monitorArea.rect.width - 40f), 130f);
+            _banner.SetAsLastSibling();
+            string who = protests == 1 ? "1 human is" : $"{protests} humans are";
+            _bannerText.text = $"<size=120%><b>PROTEST DETECTED</b></size>\n{who} stealing your data. Tap to stop them";
+        }
+
+        bool any = false;
+        float x = 0f;
+        for (int i = 0; i < _boostPills.Count; i++)
+        {
+            var type = (BoostType)i;
+            bool on = Boosts.IsActive(type);
+            var (back, text) = _boostPills[i];
+            if (back.gameObject.activeSelf != on) back.gameObject.SetActive(on);
+            if (!on) continue;
+            any = true;
+            text.text = $"{Boosts.Names[i]} {Mathf.CeilToInt(Boosts.Remaining(type))}s";
+            back.rectTransform.anchoredPosition = new Vector2(x, 0f);
+            x += back.rectTransform.sizeDelta.x + 10f;
+        }
+        if (any)
+        {
+            _boostBar.anchorMin = _boostBar.anchorMax = new Vector2(0.5f, 0.5f);
+            PlaceOnMonitor(_boostBar, new Vector2(0f, 0f), new Vector2(16f, IsOpen ? 70f : 50f));
+            _boostBar.SetAsLastSibling();
+        }
+        if (_boostBar.gameObject.activeSelf != any) _boostBar.gameObject.SetActive(any);
+    }
+
+    // Puts rt (pivot at its left/top/...) at a spot on the laptop screen: where is 0..1 across the screen.
+    private void PlaceOnMonitor(RectTransform rt, Vector2 where, Vector2 offset)
+    {
+        var corners = new Vector3[4];
+        _monitorArea.GetWorldCorners(corners);
+        var parent = (RectTransform)rt.parent;
+        Vector2 a = parent.InverseTransformPoint(corners[0]);
+        Vector2 b = parent.InverseTransformPoint(corners[2]);
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(where.x, where.y);
+        rt.anchoredPosition = Vector2.Lerp(a, b, 0f) + new Vector2((b.x - a.x) * where.x, (b.y - a.y) * where.y) + offset - parent.rect.center;
+    }
+
     private void RefreshDistricts()
     {
         _dirty = false;
         CityModel model = _city.Model;
-        for (int d = 0; d < model.Districts.Count && d < _overlays.Count; d++)
+        if (model == null || _city.Map == null) return;
+        int count = model.Districts.Count;
+        var unlocked = new bool[count];
+        var ghost = new bool[count];
+        var state = new System.Text.StringBuilder(count);
+        for (int d = 0; d < count; d++)
+        {
+            unlocked[d] = model.Districts[d].Unlocked;
+            ghost[d] = model.Districts[d].IsGhostTown;
+            state.Append(unlocked[d] ? (ghost[d] ? 'g' : 'u') : 'l');
+        }
+
+        // Repaint the map when the known area changes.
+        if (_mapImage != null && state.ToString() != _mapState)
+        {
+            _mapState = state.ToString();
+            MapPainter.Compose(_mapImage, _city.Street, unlocked, ghost, _mapPixels);
+            for (int i = 0; i < _mapPixels.Length; i++)
+            {
+                uint c = _mapPixels[i];
+                _mapColors[i] = new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, (byte)(c >> 24));
+            }
+            _mapTexture.SetPixels32(_mapColors);
+            _mapTexture.Apply(false);
+        }
+
+        // Names on the big map. Locked districts right next to yours say what they cost; the rest stay hidden.
+        for (int d = 0; d < count && d < _labels.Count; d++)
         {
             CityDistrict district = model.Districts[d];
-            Image overlay = _overlays[d];
             TextMeshProUGUI label = _labels[d];
-
-            if (!district.Unlocked)
+            if (district.IsGhostTown)
             {
-                overlay.color = new Color(0.3f, 0.3f, 0.33f, 0.85f);
-                label.text = $"LOCKED\n{district.Name}\nMine {Adding.FormatBytesTitle(district.UnlockAt)} in total";
-                label.alignment = TextAlignmentOptions.Center;
-                label.color = new Color(1f, 1f, 1f, 0.8f);
-                _labelBacks[d].enabled = false;
+                label.text = $"{district.Name}\n<size=75%>empty</size>";
+                label.color = new Color(0.75f, 0.75f, 0.85f, 0.8f);
             }
-            else if (district.IsGhostTown)
+            else if (district.Unlocked)
             {
-                overlay.color = new Color(0.02f, 0.02f, 0.05f, 0.6f);
-                label.text = $"{district.Name}\nGHOST TOWN\nno humans left";
-                label.alignment = TextAlignmentOptions.Center;
-                label.color = new Color(0.75f, 0.75f, 0.85f, 0.9f);
-                _labelBacks[d].enabled = false;
-            }
-            else
-            {
-                overlay.color = Color.clear;
-                label.text = $"{district.Name}: {district.Alive} humans";
-                label.alignment = TextAlignmentOptions.Top;
+                label.text = $"{district.Name}\n<size=75%>{district.Alive} humans</size>";
                 label.color = Color.white;
-                _labelBacks[d].enabled = true;
             }
-
-            if (d < _minimapFog.Count)
-                _minimapFog[d].color = !district.Unlocked ? new Color(0.05f, 0.05f, 0.08f, 0.8f)
-                    : district.IsGhostTown ? new Color(0.02f, 0.02f, 0.1f, 0.45f) : Color.clear;
+            else if (NextToUnlocked(d, unlocked))
+            {
+                label.text = $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(System.Math.Max(0, district.UnlockAt - MinedSoFar()))} more</size>";
+                label.color = new Color(1f, 1f, 1f, 0.45f);
+            }
+            else label.text = "";
         }
 
         foreach (var (icon, district) in _pigeons)
-        {
-            bool open = model.Districts[district].Unlocked;
-            icon.color = open ? new Color(1f, 0.85f, 0.2f, 0.95f) : new Color(0.45f, 0.45f, 0.5f, 0.7f);
-        }
+            icon.gameObject.SetActive(model.Districts[district].Unlocked);
 
         _street.RefreshDistricts();
         UpdateHeader();
+    }
+
+    private static double MinedSoFar() =>
+        GameManager.instance != null ? GameManager.instance.TotalResourceCount.ToDouble() : 0.0;
+
+    private bool NextToUnlocked(int d, bool[] unlocked)
+    {
+        CityRect a = _city.Map.Districts[d].Area;
+        for (int o = 0; o < unlocked.Length; o++)
+        {
+            if (!unlocked[o]) continue;
+            CityRect b = _city.Map.Districts[o].Area;
+            if (a.X <= b.X + b.W && b.X <= a.X + a.W && a.Y <= b.Y + b.H && b.Y <= a.Y + a.H) return true;
+        }
+        return false;
     }
 
     private void UpdateHeader()
@@ -650,7 +830,9 @@ public class CityView : MonoBehaviour
         foreach (CityDistrict district in model.Districts) total += district.Alive;
         int here = _street.PlayerDistrict;
         string place = here >= 0 && here < model.Districts.Count ? $"   |   {model.Districts[here].Name}: {model.Districts[here].Alive}" : "";
-        _header.text = $"{model.CityName}: {total} humans left{place}";
+        int protests = _street.ProtesterCount;
+        string alarm = protests > 0 ? $"   <color=#FF5544>PROTEST: {protests}</color>" : "";
+        _header.text = $"{model.CityName}: {total} humans left{place}{alarm}";
     }
 
     #endregion
