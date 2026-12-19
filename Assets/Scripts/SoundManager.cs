@@ -40,18 +40,32 @@ public class SoundManager : MonoBehaviour
             return;
         }
 
-        if (Instance._pitchedSource == null)
-        {
-            AudioSource main = Instance.AudioSource;
-            AudioSource pitched = Instance.gameObject.AddComponent<AudioSource>();
-            pitched.playOnAwake = false;
-            pitched.outputAudioMixerGroup = main.outputAudioMixerGroup;
-            pitched.volume = main.volume;
-            pitched.spatialBlend = main.spatialBlend;
-            Instance._pitchedSource = pitched;
-        }
+        if (Instance._pitchedSource == null) Instance._pitchedSource = Instance.AddExtraSource();
 
         Instance._pitchedSource.pitch = pitch;
         Instance._pitchedSource.PlayOneShot(Instance._soundList[(int)sound], volume);
+    }
+
+    // Plays any clip at a pitch, on its own AudioSource so it doesn't change other sounds' pitch.
+    // Used for the streak tier-up sounds, which are set on the KeyboardManager.
+    private AudioSource _clipSource;
+
+    public static void PlayClip(AudioClip clip, float volume = 1f, float pitch = 1f)
+    {
+        if (clip == null || Instance == null) return;
+        if (Instance._clipSource == null) Instance._clipSource = Instance.AddExtraSource();
+        Instance._clipSource.pitch = pitch;
+        Instance._clipSource.PlayOneShot(clip, volume);
+    }
+
+    private AudioSource AddExtraSource()
+    {
+        AudioSource main = AudioSource;
+        AudioSource extra = gameObject.AddComponent<AudioSource>();
+        extra.playOnAwake = false;
+        extra.outputAudioMixerGroup = main.outputAudioMixerGroup;
+        extra.volume = main.volume;
+        extra.spatialBlend = main.spatialBlend;
+        return extra;
     }
 }

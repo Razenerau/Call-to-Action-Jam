@@ -1190,11 +1190,17 @@ MonoBehaviour:
   floatingTextPrefab: {fileID: 5376762366803414805, guid: 36e9dd598f65d3d4b970b87b887b1e5d, type: 3}
   FloatingTextObject: {fileID: 974391699}
   StreakText: {fileID: 1913444202}
-  StreakColor: {r: 0.22, g: 1, b: 0, a: 1}
+  StreakColor: {r: 1, g: 1, b: 1, a: 1}
   StreakLostColor: {r: 1, g: 0.25, b: 0.25, a: 1}
   MinCorrectPitch: 1
   MaxCorrectPitch: 2
   StreakBackground: {fileID: 0}
+  TierUpSound: {fileID: 8300000, guid: 8bd662d190ade034eba63f65d0f49737, type: 3}
+  MaxTierUpSound: {fileID: 8300000, guid: 8bd662d190ade034eba63f65d0f49737, type: 3}
+  TierUpVolume: 1
+  FirstTierPitch: 0.75
+  FifthTierPitch: 1.15
+  MaxTierPitch: 1.25
 --- !u!114 &103685968
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1771,8 +1777,8 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 7f15b919bea98734ba8d3120844c9b22, type: 3}
-  m_Type: 0
+  m_Sprite: {fileID: 21300000, guid: daa6fee48d7b8ab44b235a29e3529fe4, type: 3}
+  m_Type: 1
   m_PreserveAspect: 0
   m_FillCenter: 1
   m_FillMethod: 4

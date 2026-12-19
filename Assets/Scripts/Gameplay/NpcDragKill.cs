@@ -18,6 +18,15 @@ public class NpcDragKill : MonoBehaviour,
     [Tooltip("Scale while the NPC is held, so it reads as 'picked up'.")]
     public float HeldScale = 1.2f;
 
+    // Which kill zones this NPC can be dropped on: 0 for the clicker screen, 1 for the city view.
+    public int ZoneGroup;
+    // The city district this human comes from, or -1.
+    public int District = -1;
+    // Set by the city view: what happens once a kill animation is done. When empty, EnemyController handles it.
+    public System.Action<NpcDragKill> Killed;
+    // Set by the city view: the death sound and blood (position, with blood). When empty, EnemyController plays them.
+    public System.Action<NpcDragKill, Vector3, bool> DeathEffects;
+
     // Data this NPC has stolen since it appeared. Refunded (with a bonus) when it is killed.
     public BigDouble Stolen { get; private set; }
     public bool IsHeld { get; private set; }
@@ -136,7 +145,7 @@ public class NpcDragKill : MonoBehaviour,
         transform.SetAsLastSibling();
         transform.DOKill();
         transform.DOScale(_pickupScale * HeldScale, 0.08f);
-        KillZone.SetAllHighlighted(true);
+        KillZone.SetAllHighlighted(true, ZoneGroup);
 
         if (TryGetLocalPoint(eventData, out Vector3 local))
         {
@@ -155,16 +164,16 @@ public class NpcDragKill : MonoBehaviour,
         {
             transform.localPosition = local + _grabOffset;
         }
-        KillZone.UpdateHover(WorldCenter);
+        KillZone.UpdateHover(WorldCenter, ZoneGroup);
     }
 
     public void OnPointerUp(PointerEventData eventData)
     {
         if (!IsHeld) return;
-        KillZone.SetAllHighlighted(false);
+        KillZone.SetAllHighlighted(false, ZoneGroup);
 
         // Dropped on a kill spot: the zone animates the kill, then EnemyController refunds the stolen data.
-        KillZone zone = KillZone.FindDropTarget(WorldCenter);
+        KillZone zone = KillZone.FindDropTarget(WorldCenter, ZoneGroup);
         if (zone != null)
         {
             IsHeld = false;
@@ -177,10 +186,21 @@ public class NpcDragKill : MonoBehaviour,
         // Fallback for scenes without kill zones: carrying it far enough kills it.
         float scale = _canvas != null ? _canvas.scaleFactor : 1f;
         float distance = Vector2.Distance(_pressScreenPosition, eventData.position) / Mathf.Max(scale, 0.0001f);
-        if (KillZone.All.Count == 0 && distance >= KillDragDistance && EnemyController.Instance != null)
+        if (KillZone.CountInGroup(ZoneGroup) == 0 && distance >= KillDragDistance)
         {
-            EnemyController.Instance.OnEnemyKilled(gameObject);
-            return;
+            if (Killed != null)
+            {
+                IsHeld = false;
+                IsDying = true;
+                DeathEffects?.Invoke(this, WorldCenter, true);
+                Killed(this);
+                return;
+            }
+            if (EnemyController.Instance != null)
+            {
+                EnemyController.Instance.OnEnemyKilled(gameObject);
+                return;
+            }
         }
 
         // Dropped on regular ground: put the NPC back where it was, unharmed.

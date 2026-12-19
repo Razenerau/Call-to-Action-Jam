@@ -49,6 +49,9 @@ public class EnemyController : MonoBehaviour
 
         ReductionRate = 0;
         SetupNpcs();
+
+        // The city: NPCs on this screen are humans from its unlocked districts.
+        CityManager.Ensure(gameObject);
     }
 
     private void Start()
@@ -102,6 +105,8 @@ public class EnemyController : MonoBehaviour
     public void SpawnEnemy()
     {
         if (!SceneTimer.timerIsRunning) return;
+        CityManager city = CityManager.Instance;
+        if (city != null && (city.IsOpen || !city.IsReady)) return;
 
         if (Random.Range(0, 101) >= SpawnRate)
         {
@@ -121,13 +126,25 @@ public class EnemyController : MonoBehaviour
             inactiveEnemies.Add(child.gameObject);
         }
 
+        // Borrow a human from an unlocked district. Nobody left there means nobody shows up.
+        int district = -1;
+        if (city != null)
+        {
+            district = city.Model.TakeHumanForClicker();
+            if (district < 0) return;
+        }
+
         int randSprite = Random.Range(0, EnemySprites.Count);
         int randText = Random.Range(0, EnemyTexts.Count);
 
         inactiveEnemies[rand].GetComponentInChildren<Image>().sprite = EnemySprites[randSprite];
         inactiveEnemies[rand].GetComponentInChildren<TextMeshProUGUI>().text = EnemyTexts[randText];
         NpcDragKill drag = inactiveEnemies[rand].GetComponent<NpcDragKill>();
-        if (drag != null) drag.ResetForSpawn();
+        if (drag != null)
+        {
+            drag.ResetForSpawn();
+            drag.District = district;
+        }
 
         Button button = inactiveEnemies[rand].GetComponent<Button>();
         if (button != null) button.enabled = _clickToKillEnabled;
@@ -139,12 +156,12 @@ public class EnemyController : MonoBehaviour
     // Kept with this exact signature: the NPC buttons in the Main scene call it from the Inspector.
     public void OnEnemyKilled(GameObject killedEnemy)
     {
-        OnEnemyKilled(killedEnemy, true);
+        OnEnemyKilled(killedEnemy, false);
     }
 
-    // spawnBlood is false for kills that leave no blood (trash can, manhole, water, carried away)
-    // or that already spawned it at the moment of impact (see SpawnBlood).
-    public void OnEnemyKilled(GameObject killedEnemy, bool spawnBlood)
+    // effectsPlayed is true when the kill animation already played the death sound (and blood, if any)
+    // at the moment of death, see PlayDeathEffects.
+    public void OnEnemyKilled(GameObject killedEnemy, bool effectsPlayed)
     {
         Vector3 killPosition = killedEnemy.transform.position;
 
@@ -159,15 +176,24 @@ public class EnemyController : MonoBehaviour
                 GameManager.instance.RecoverStolenData(stolen, refund);
                 SpawnFloatingText(killPosition, refund, RefundTextColor, "+");
             }
+            // It was one of the city's humans: one fewer in its district.
+            if (drag.District >= 0 && CityManager.Instance != null) CityManager.Instance.Model.Kill(drag.District, true);
+            drag.District = -1;
             drag.ResetForPool();
         }
 
         killedEnemy.transform.SetParent(InactiveEnemies);
         killedEnemy.SetActive(false);
 
-        SoundManager.PlaySound(SoundType.DEATH);
+        if (!effectsPlayed) PlayDeathEffects(killPosition, true);
+    }
 
-        if (spawnBlood) SpawnBlood(killPosition);
+    // The death sound, plus a blood splash for kills that leave blood. Kill animations call this
+    // right at the moment of death (the shot, the explosion, the car hit, the lid closing...).
+    public void PlayDeathEffects(Vector3 worldPosition, bool blood)
+    {
+        SoundManager.PlaySound(SoundType.DEATH);
+        if (blood) SpawnBlood(worldPosition);
     }
 
     // Spawns a blood splash at a world position, e.g. right when a gun fires or a car hits.
@@ -180,6 +206,13 @@ public class EnemyController : MonoBehaviour
     // NPCs on screen steal 2% of the player's data per second each (NPCs being held don't steal).
     void FixedUpdate()
     {
+        // While the city view is open the clicker is paused.
+        if (CityManager.Instance != null && CityManager.Instance.IsOpen)
+        {
+            ReductionRate = 0;
+            return;
+        }
+
         EachEnemyRate = GameManager.instance.CurrentResourceCount * 0.02f;
         BigDouble stolenPerEnemy = EachEnemyRate * Time.fixedDeltaTime;
 

@@ -37,6 +37,8 @@ public class SceneTimer : MonoBehaviour
     private IEnumerator PrepareForStart()
     {
         yield return new WaitForEndOfFrame();
+        // Wait for the player to pick a city (see CityManager).
+        while (CityManager.Instance != null && !CityManager.Instance.IsReady) yield return null;
         string temp = CountdownText.text;
         CountdownText.text = "3";
         yield return new WaitForSeconds(1);
