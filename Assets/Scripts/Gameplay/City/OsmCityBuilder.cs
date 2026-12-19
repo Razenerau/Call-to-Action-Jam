@@ -28,14 +28,27 @@ public static class OsmCityBuilder
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
         return "[out:json][timeout:25];(" +
-               $"way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|service|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"]({bbox});" +
+               $"way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"]({bbox});" +
                $"way[\"building\"]({bbox});" +
                $"way[\"natural\"=\"water\"]({bbox});" +
                $"way[\"waterway\"~\"^(river|canal)$\"]({bbox});" +
                $"way[\"leisure\"~\"^(park|garden|pitch)$\"]({bbox});" +
                $"way[\"landuse\"~\"^(grass|forest|meadow|recreation_ground|village_green)$\"]({bbox});" +
-               ");out tags geom;";
+               ");out tags geom;" + WaterEdgeQueryPart(bbox);
     }
+
+    // Wide rivers, bays and the sea are not single shapes in OpenStreetMap: rivers are made of many
+    // bank lines, and the sea is only a coastline. This asks for those lines so the water can be filled in.
+    public static string WaterEdgeQuery(double lat, double lon)
+    {
+        BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
+        string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
+        return "[out:json][timeout:25];" + WaterEdgeQueryPart(bbox);
+    }
+
+    private static string WaterEdgeQueryPart(string bbox) =>
+        $"(relation[\"natural\"=\"water\"]({bbox});relation[\"waterway\"=\"riverbank\"]({bbox});)->.lakes;" +
+        $"(way(r.lakes)({bbox});way[\"natural\"=\"coastline\"]({bbox}););out tags geom;";
 
     // Builds the city from an Overpass API answer. Returns null if the answer has nothing usable.
     public static CityMap Build(string overpassJson, double lat, double lon, string cityName, int seed)
@@ -51,14 +64,15 @@ public static class OsmCityBuilder
         var waterAreas = new List<List<(double, double)>>();
         var rivers = new List<(List<(double, double)>, int)>();
         var buildings = new List<List<(double, double)>>();
-        var roads = new List<List<(double, double)>>();
+        var roads = new List<(List<(double, double)>, int)>();
+        var waterEdges = new List<List<(double, double)>>();
+        var coastlines = new List<List<(double, double)>>();
 
         foreach (object o in elements)
         {
             if (!(o is Dictionary<string, object> el)) continue;
             if (!el.TryGetValue("geometry", out object geomObj) || !(geomObj is List<object> geom)) continue;
             var tags = el.TryGetValue("tags", out object t) ? t as Dictionary<string, object> : null;
-            if (tags == null) continue;
 
             var points = new List<(double, double)>(geom.Count);
             foreach (object p in geom)
@@ -70,10 +84,22 @@ public static class OsmCityBuilder
             }
             if (points.Count < 2) continue;
 
-            if (tags.ContainsKey("highway")) roads.Add(points);
+            // Lines with no tags are the edges of a lake or river shape.
+            if (tags == null || tags.Count == 0) { waterEdges.Add(points); continue; }
+
+            if (tags.TryGetValue("natural", out object nat) && (nat as string) == "coastline")
+            {
+                coastlines.Add(points);
+                waterEdges.Add(points);
+            }
+            else if (tags.TryGetValue("highway", out object hw))
+            {
+                int roadWidth = RoadWidth(hw as string);
+                if (roadWidth > 0) roads.Add((points, roadWidth));
+            }
             else if (tags.ContainsKey("building")) buildings.Add(points);
             else if (tags.TryGetValue("waterway", out object ww)) rivers.Add((points, (ww as string) == "river" ? 6 : 3));
-            else if (tags.ContainsKey("natural")) waterAreas.Add(points);
+            else if (nat as string == "water") waterAreas.Add(points);
             else parks.Add(points);
         }
 
@@ -81,10 +107,11 @@ public static class OsmCityBuilder
 
         // Drawn from the bottom layer up: parks, water, buildings, then roads on top (bridges included).
         foreach (var poly in parks) FillPolygon(tiles, size, poly, CityTile.Park);
+        if (waterEdges.Count > 0) FillOpenWater(tiles, size, waterEdges, coastlines, rivers, buildings);
         foreach (var poly in waterAreas) FillPolygon(tiles, size, poly, CityTile.Water);
         foreach (var (line, width) in rivers) DrawLine(tiles, size, line, width, CityTile.Water);
         foreach (var poly in buildings) FillPolygon(tiles, size, poly, CityTile.Building);
-        foreach (var line in roads) DrawLine(tiles, size, line, 2, CityTile.Road);
+        foreach (var (line, width) in roads) DrawLine(tiles, size, line, width, CityTile.Road);
 
         // Trees dotted around the parks.
         var rng = new Random(seed);
@@ -247,7 +274,93 @@ public static class OsmCityBuilder
         }
     }
 
-    // Draws a thick line through the points. A square brush keeps roads connected for walking.
+    // Fills wide water that has only edge lines: the areas fenced in by those edges that a river runs
+    // through, or that lie on the sea side of a coastline (OpenStreetMap keeps the sea on the right).
+    // An area full of buildings is land, so it is skipped: that keeps a gap in the edges from
+    // flooding the whole city.
+    private static void FillOpenWater(CityTile[] tiles, int size, List<List<(double x, double y)>> edges,
+        List<List<(double x, double y)>> coastlines, List<(List<(double, double)> line, int width)> rivers,
+        List<List<(double, double)>> buildings)
+    {
+        var fence = new CityTile[size * size];
+        foreach (var line in edges) DrawLine(fence, size, line, 1, CityTile.Water);
+        var built = new CityTile[size * size];
+        foreach (var poly in buildings) FillPolygon(built, size, poly, CityTile.Building);
+
+        var seeds = new List<(double x, double y)>();
+        foreach (var (line, _) in rivers) seeds.AddRange(line);
+        foreach (var line in coastlines)
+            for (int i = 0; i + 1 < line.Count; i++)
+            {
+                var a = line[i]; var b = line[i + 1];
+                double len = Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+                if (len < 1e-6) continue;
+                // Right of the direction of travel, 1.5 tiles out from the middle of the segment.
+                seeds.Add(((a.x + b.x) / 2 + (b.y - a.y) / len * 1.5, (a.y + b.y) / 2 - (b.x - a.x) / len * 1.5));
+            }
+
+        var visited = new bool[size * size];
+        var region = new List<int>();
+        var queue = new Queue<int>();
+        foreach (var (sx, sy) in seeds)
+        {
+            int x0 = (int)Math.Floor(sx), y0 = (int)Math.Floor(sy);
+            if (x0 < 0 || y0 < 0 || x0 >= size || y0 >= size) continue;
+            int start = y0 * size + x0;
+            if (visited[start] || fence[start] == CityTile.Water) continue;
+
+            region.Clear();
+            visited[start] = true;
+            queue.Enqueue(start);
+            int builtCount = 0;
+            while (queue.Count > 0)
+            {
+                int i = queue.Dequeue();
+                region.Add(i);
+                if (built[i] == CityTile.Building) builtCount++;
+                int x = i % size, y = i / size;
+                if (x > 0) Visit(i - 1); if (x < size - 1) Visit(i + 1);
+                if (y > 0) Visit(i - size); if (y < size - 1) Visit(i + size);
+            }
+            if (region.Count < 4 || builtCount > region.Count * 0.03) continue;
+
+            foreach (int i in region)
+            {
+                tiles[i] = CityTile.Water;
+                int x = i % size, y = i / size;
+                // The edge line itself is water too.
+                if (x > 0 && fence[i - 1] == CityTile.Water) tiles[i - 1] = CityTile.Water;
+                if (x < size - 1 && fence[i + 1] == CityTile.Water) tiles[i + 1] = CityTile.Water;
+                if (y > 0 && fence[i - size] == CityTile.Water) tiles[i - size] = CityTile.Water;
+                if (y < size - 1 && fence[i + size] == CityTile.Water) tiles[i + size] = CityTile.Water;
+            }
+        }
+
+        void Visit(int n)
+        {
+            if (visited[n] || fence[n] == CityTile.Water) return;
+            visited[n] = true;
+            queue.Enqueue(n);
+        }
+    }
+
+    // Big roads are two tiles wide, streets one. Service roads (parking lots, alleys) are left out
+    // so the map is not covered in tarmac.
+    private static int RoadWidth(string highway)
+    {
+        switch (highway)
+        {
+            case "motorway": case "trunk": case "primary": case "secondary":
+                return 2;
+            case "service": case null:
+                return 0;
+            default:
+                return 1;
+        }
+    }
+
+    // Draws a thick line through the points. A square brush keeps roads connected for walking,
+    // and a one tile line never steps diagonally, so walkers can always follow it.
     private static void DrawLine(CityTile[] tiles, int size, List<(double x, double y)> line, int width, CityTile tile)
     {
         for (int i = 0; i + 1 < line.Count; i++)
@@ -255,10 +368,14 @@ public static class OsmCityBuilder
             var a = line[i]; var b = line[i + 1];
             double len = Math.Sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
             int steps = Math.Max(1, (int)Math.Ceiling(len * 3));
+            int lastX = int.MinValue, lastY = int.MinValue;
             for (int k = 0; k <= steps; k++)
             {
                 double x = a.x + (b.x - a.x) * k / steps, y = a.y + (b.y - a.y) * k / steps;
                 int bx = (int)Math.Floor(x - width / 2.0 + 0.5), by = (int)Math.Floor(y - width / 2.0 + 0.5);
+                if (lastX != int.MinValue && bx != lastX && by != lastY)
+                    SetTile(tiles, size, bx, lastY, tile);
+                lastX = bx; lastY = by;
                 for (int dy = 0; dy < width; dy++)
                     for (int dx = 0; dx < width; dx++)
                     {
@@ -267,6 +384,11 @@ public static class OsmCityBuilder
                     }
             }
         }
+    }
+
+    private static void SetTile(CityTile[] tiles, int size, int x, int y, CityTile tile)
+    {
+        if (x >= 0 && y >= 0 && x < size && y < size) tiles[y * size + x] = tile;
     }
 
     #endregion
