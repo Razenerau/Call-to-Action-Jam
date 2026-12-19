@@ -26,12 +26,19 @@ public class CityManager : MonoBehaviour
 
     [Header("OpenStreetMap")]
     public string GeocodeUrl = "https://nominatim.openstreetmap.org/search";
-    public string OverpassUrl = "https://overpass-api.de/api/interpreter";
-    [Tooltip("Seconds to wait for each download before using a made-up city instead.")]
-    public int DownloadTimeout = 40;
+    [Tooltip("Public OpenStreetMap servers, tried in order until one answers. The main one is often busy.")]
+    public string[] OverpassUrls =
+    {
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://overpass.private.coffee/api/interpreter",
+    };
+    [Tooltip("Seconds to wait for each server before trying the next one (and in the end a made-up city).")]
+    public int DownloadTimeout = 30;
 
     public CityMap Map { get; private set; }
     public CityModel Model { get; private set; }
+    public StreetMap Street { get; private set; }   // the zoomed-in streets you walk around in
     public CityView View { get; private set; }
     public bool IsReady => Model != null;
     public bool IsOpen => View != null && View.IsOpen;
@@ -114,7 +121,12 @@ public class CityManager : MonoBehaviour
             if (!string.IsNullOrEmpty(choice.BakedFile))
             {
                 var baked = Resources.Load<TextAsset>("Cities/" + choice.BakedFile);
-                if (baked != null) map = OsmCityBuilder.Deserialize(baked.text, seed);
+                if (baked != null)
+                {
+                    map = OsmGeometry.LooksLikeGeometry(baked.text)
+                        ? OsmCityBuilder.BuildFromGeometry(OsmGeometry.Deserialize(baked.text), seed)
+                        : OsmCityBuilder.Deserialize(baked.text, seed);
+                }
             }
 
             // 2. Download them.
@@ -154,6 +166,9 @@ public class CityManager : MonoBehaviour
             yield return new WaitForSeconds(2.5f);
         }
 
+        _picker.ShowStatus($"Building the streets of {map.CityName}...");
+        yield return null;
+        yield return null;
         _picker.Hide();
         SetCity(map);
         _loading = false;
@@ -185,14 +200,25 @@ public class CityManager : MonoBehaviour
 
     private IEnumerator DownloadStreets(double lat, double lon, System.Action<string> done)
     {
-        var form = new WWWForm();
-        form.AddField("data", OsmCityBuilder.OverpassQuery(lat, lon));
-        using (UnityWebRequest request = UnityWebRequest.Post(OverpassUrl, form))
+        string query = OsmCityBuilder.OverpassQuery(lat, lon);
+        foreach (string url in OverpassUrls)
         {
-            request.timeout = DownloadTimeout;
-            yield return request.SendWebRequest();
-            if (request.result == UnityWebRequest.Result.Success) done(request.downloadHandler.text);
-            else Debug.LogWarning("City: OpenStreetMap download failed: " + request.error);
+            if (string.IsNullOrEmpty(url)) continue;
+            var form = new WWWForm();
+            form.AddField("data", query);
+            using (UnityWebRequest request = UnityWebRequest.Post(url, form))
+            {
+                request.timeout = DownloadTimeout;
+                yield return request.SendWebRequest();
+                // A busy server can answer "OK" with an error page instead of map data, so check for JSON.
+                string text = request.result == UnityWebRequest.Result.Success ? request.downloadHandler.text : null;
+                if (text != null && text.TrimStart().StartsWith("{"))
+                {
+                    done(text);
+                    yield break;
+                }
+                Debug.LogWarning($"City: OpenStreetMap download from {url} failed: {(text != null ? "server sent an error page" : request.error)}");
+            }
         }
     }
 
@@ -200,6 +226,7 @@ public class CityManager : MonoBehaviour
     {
         CityNumber++;
         Map = map;
+        Street = StreetMapBuilder.Build(map, Random.Range(1, int.MaxValue));
         var names = new List<string>();
         foreach (CityDistrictInfo d in map.Districts) names.Add(d.Name);
 
