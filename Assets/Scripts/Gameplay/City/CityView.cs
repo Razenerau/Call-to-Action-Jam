@@ -68,6 +68,7 @@ public class CityView : MonoBehaviour
     private TextMeshProUGUI _toast;
 
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
+    private readonly List<Image> _labelBacks = new List<Image>();
     private readonly List<(Image icon, int district)> _pigeons = new List<(Image, int)>();
 
     private bool _dirty = true;
@@ -138,7 +139,7 @@ public class CityView : MonoBehaviour
         headerBack.transform.SetSiblingIndex(_header.transform.GetSiblingIndex());
 
         _credit = NewText(_root, "OpenStreetMap Credit", 20, TextAlignmentOptions.BottomRight);
-        _credit.text = "\u00a9 OpenStreetMap contributors";
+        _credit.text = "\u00a9 OpenStreetMap contributors, Overture Maps Foundation";
         _credit.color = new Color(1f, 1f, 1f, 0.75f);
         _credit.rectTransform.anchorMin = new Vector2(0f, 0f);
         _credit.rectTransform.anchorMax = new Vector2(1f, 0f);
@@ -394,6 +395,7 @@ public class CityView : MonoBehaviour
     {
         if (_city.Map == null || _city.Street == null) return;
         _labels.Clear();
+        _labelBacks.Clear();
         _pigeons.Clear();
         _bigDots.Clear();
         for (int i = _map.childCount - 1; i >= 0; i--) Destroy(_map.GetChild(i).gameObject);
@@ -434,8 +436,13 @@ public class CityView : MonoBehaviour
             label.rectTransform.anchorMin = label.rectTransform.anchorMax = Vector2.zero;
             label.rectTransform.sizeDelta = new Vector2(a.W * s - 30f, 90f);
             label.rectTransform.anchoredPosition = new Vector2((a.X + a.W * 0.5f) * s, (a.Y + a.H * 0.5f) * s);
-            label.outlineWidth = 0.25f;
-            label.outlineColor = new Color32(0, 0, 0, 220);
+            // A dark band behind the name so it reads on any part of the map. (No TextMeshPro outline:
+            // the big map is hidden while it's built, and changing the outline of hidden text throws.)
+            Image back = PlaceholderShapes.AddImage(_labelLayer, "Label Back", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.5f), new Vector2(a.W * s - 60f, 64f), Vector2.zero);
+            back.rectTransform.anchorMin = back.rectTransform.anchorMax = Vector2.zero;
+            back.rectTransform.anchoredPosition = label.rectTransform.anchoredPosition;
+            back.transform.SetSiblingIndex(label.transform.GetSiblingIndex());
+            _labelBacks.Add(back);
             _labels.Add(label);
         }
 
@@ -798,6 +805,7 @@ public class CityView : MonoBehaviour
                 label.color = new Color(1f, 1f, 1f, 0.45f);
             }
             else label.text = "";
+            if (d < _labelBacks.Count) _labelBacks[d].enabled = label.text.Length > 0;
         }
 
         foreach (var (icon, district) in _pigeons)

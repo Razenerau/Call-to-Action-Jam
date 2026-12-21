@@ -44,9 +44,12 @@ public class CityManager : MonoBehaviour
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     };
     [Tooltip("Seconds to wait for each server before trying the next one (and in the end a made-up city).")]
-    public int DownloadTimeout = 30;
+    public int DownloadTimeout = 90;
+    [Tooltip("How many times to go through the whole list of servers before giving up.")]
+    public int DownloadRounds = 2;
 
     public CityMap Map { get; private set; }
     public CityModel Model { get; private set; }
@@ -183,15 +186,13 @@ public class CityManager : MonoBehaviour
             if (!string.IsNullOrEmpty(choice.BakedFile))
             {
                 var baked = Resources.Load<TextAsset>("Cities/" + choice.BakedFile);
-                if (baked != null)
-                {
-                    map = OsmGeometry.LooksLikeGeometry(baked.text)
-                        ? OsmCityBuilder.BuildFromGeometry(OsmGeometry.Deserialize(baked.text), seed)
-                        : OsmCityBuilder.Deserialize(baked.text, seed);
-                }
+                if (baked != null) map = FromSavedText(baked.text, seed);
             }
 
-            // 2. Download them.
+            // 2. Streets downloaded on an earlier visit and saved on this device.
+            if (map == null) map = FromSavedText(ReadCache(choice), seed);
+
+            // 3. Download them.
             if (map == null)
             {
                 double lat = choice.Lat, lon = choice.Lon;
@@ -206,8 +207,13 @@ public class CityManager : MonoBehaviour
                 {
                     _picker.ShowStatus($"Downloading the streets of {choice.CityName}\nfrom OpenStreetMap...", Title(choice));
                     string json = null;
-                    yield return DownloadStreets(lat, lon, result => json = result);
-                    if (json != null) map = OsmCityBuilder.Build(json, lat, lon, choice.CityName, seed);
+                    yield return DownloadStreets(lat, lon, choice, result => json = result);
+                    OsmGeometry geometry = json != null ? OsmCityBuilder.Parse(json, lat, lon, choice.CityName) : null;
+                    if (geometry != null)
+                    {
+                        WriteCache(choice, geometry);
+                        map = OsmCityBuilder.BuildFromGeometry(geometry, seed);
+                    }
                 }
 
                 if (map == null)
@@ -218,7 +224,7 @@ public class CityManager : MonoBehaviour
                 }
             }
 
-            // 3. A made-up city with that name.
+            // 4. A made-up city with that name.
             if (map == null) map = CityMapGenerator.Generate(seed, CityTheme.Modern, choice.CityName);
         }
 
@@ -263,27 +269,97 @@ public class CityManager : MonoBehaviour
         }
     }
 
-    private IEnumerator DownloadStreets(double lat, double lon, System.Action<string> done)
+    // Tries each server in turn, twice over: the public servers are often busy for a minute.
+    private IEnumerator DownloadStreets(double lat, double lon, CityChoice choice, System.Action<string> done)
     {
         string query = OsmCityBuilder.OverpassQuery(lat, lon);
-        foreach (string url in OverpassUrls)
+        for (int round = 0; round < DownloadRounds; round++)
         {
-            if (string.IsNullOrEmpty(url)) continue;
-            var form = new WWWForm();
-            form.AddField("data", query);
-            using (UnityWebRequest request = UnityWebRequest.Post(url, form))
+            if (round > 0)
             {
-                request.timeout = DownloadTimeout;
-                yield return request.SendWebRequest();
-                // A busy server can answer "OK" with an error page instead of map data, so check for JSON.
-                string text = request.result == UnityWebRequest.Result.Success ? request.downloadHandler.text : null;
-                if (text != null && text.TrimStart().StartsWith("{"))
-                {
-                    done(text);
-                    yield break;
-                }
-                Debug.LogWarning($"City: OpenStreetMap download from {url} failed: {(text != null ? "server sent an error page" : request.error)}");
+                _picker.ShowStatus($"The map servers are busy.\nTrying again for {choice.CityName}...", Title(choice));
+                yield return new WaitForSeconds(5f);
             }
+            foreach (string url in OverpassUrls)
+            {
+                if (string.IsNullOrEmpty(url)) continue;
+                var form = new WWWForm();
+                form.AddField("data", query);
+                using (UnityWebRequest request = UnityWebRequest.Post(url, form))
+                {
+                    request.timeout = DownloadTimeout;
+                    yield return request.SendWebRequest();
+                    string text = request.result == UnityWebRequest.Result.Success ? request.downloadHandler.text : null;
+                    string problem = text == null ? request.error : StreetsProblem(text);
+                    if (problem == null)
+                    {
+                        done(text);
+                        yield break;
+                    }
+                    Debug.LogWarning($"City: OpenStreetMap download from {url} failed: {problem}");
+                }
+            }
+        }
+    }
+
+    // A busy server can answer "OK" with an error page, or with map data cut short by its own time limit.
+    private static string StreetsProblem(string text)
+    {
+        string start = text.Length > 400 ? text.Substring(0, 400) : text;
+        if (!start.TrimStart().StartsWith("{")) return "server sent an error page";
+        int remark = text.LastIndexOf("\"remark\"", System.StringComparison.Ordinal);
+        if (remark >= 0 && text.IndexOf("error", remark, System.StringComparison.OrdinalIgnoreCase) >= 0) return "server ran out of time";
+        return null;
+    }
+
+    private CityMap FromSavedText(string text, int seed)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        try
+        {
+            if (!OsmGeometry.LooksLikeGeometry(text)) return OsmCityBuilder.Deserialize(text, seed);
+            OsmGeometry geometry = OsmGeometry.Deserialize(text);
+            return geometry != null ? OsmCityBuilder.BuildFromGeometry(geometry, seed) : null;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"City: a saved map couldn't be read ({e.Message}), downloading it again.");
+            return null;
+        }
+    }
+
+    // Downloaded streets are kept on the device, so each place is only downloaded once.
+    private static string CachePath(CityChoice choice)
+    {
+        string key = !string.IsNullOrEmpty(choice.BakedFile) ? choice.BakedFile
+            : $"{choice.CityName}-{choice.Lat:0.0000}-{choice.Lon:0.0000}";
+        foreach (char c in System.IO.Path.GetInvalidFileNameChars()) key = key.Replace(c, '_');
+        return System.IO.Path.Combine(Application.persistentDataPath, "Cities", key + ".txt");
+    }
+
+    private static string ReadCache(CityChoice choice)
+    {
+        if (!string.IsNullOrEmpty(choice.Query)) return null; // typed places are found again each time
+        try
+        {
+            string path = CachePath(choice);
+            return System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null;
+        }
+        catch (System.Exception) { return null; }
+    }
+
+    private static void WriteCache(CityChoice choice, OsmGeometry geometry)
+    {
+        if (!string.IsNullOrEmpty(choice.Query)) return;
+        try
+        {
+            string path = CachePath(choice);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            System.IO.File.WriteAllText(path, geometry.Serialize());
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"City: couldn't save the downloaded streets ({e.Message}).");
         }
     }
 

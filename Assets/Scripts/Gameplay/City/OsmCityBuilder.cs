@@ -5,7 +5,8 @@ using System.Text;
 
 // Turns real streets from OpenStreetMap into the game's pixel city: roads, buildings, water and parks
 // around a point, squashed into the same tile grid and districts as the made-up cities.
-// Map data © OpenStreetMap contributors, available under the Open Database License (ODbL):
+// Map data © OpenStreetMap contributors, available under the Open Database License (ODbL)
+// (the New York neighborhoods were baked from Overture Maps, which is built from OpenStreetMap):
 // the game must show that credit wherever these maps appear.
 // Plain C# with no Unity types, so it can be tested outside the editor.
 public static class OsmCityBuilder
@@ -27,7 +28,7 @@ public static class OsmCityBuilder
     {
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
-        return "[out:json][timeout:25];(" +
+        return "[out:json][timeout:90];(" +
                $"way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"]({bbox});" +
                $"way[\"building\"]({bbox});" +
                $"way[\"natural\"=\"water\"]({bbox});" +
@@ -43,7 +44,7 @@ public static class OsmCityBuilder
     {
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
-        return "[out:json][timeout:25];" + RelationQueryPart(bbox);
+        return "[out:json][timeout:90];" + RelationQueryPart(bbox);
     }
 
     private static string RelationQueryPart(string bbox) =>
@@ -55,7 +56,7 @@ public static class OsmCityBuilder
     {
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
-        return "[out:json][timeout:25];" + WaterEdgeQueryPart(bbox);
+        return "[out:json][timeout:90];" + WaterEdgeQueryPart(bbox);
     }
 
     private static string WaterEdgeQueryPart(string bbox) =>
