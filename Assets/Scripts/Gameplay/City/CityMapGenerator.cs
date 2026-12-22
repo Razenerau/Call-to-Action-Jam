@@ -88,8 +88,15 @@ public static class CityMapGenerator
     private static readonly string[] DistrictNames =
     {
         "Downtown", "Harbor", "Old Town", "Midtown", "Uptown", "Riverside", "Market Square", "The Hills", "Airport",
-        "Chinatown", "Little Italy", "Financial District", "Westside", "Eastside", "Docklands", "University"
+        "Chinatown", "Little Italy", "Financial District", "Westside", "Eastside", "Docklands", "University",
+        "Boardwalk", "Main Street", "Park Row", "Elm Corner", "Maple Heights", "Station Square", "Ferry Point",
+        "Mill Yard", "Old Market", "Bridge End", "Canal Side", "Garden Row", "Church Hill", "Factory Lane",
+        "Oak Park", "Pier Row", "Lighthouse Point", "Union Square", "Library Block", "Theater Row", "College Hill",
+        "Hospital Row", "Bakery Lane", "Tower Block", "Cedar Court"
     };
+
+    // Districts are squares of this many map tiles (15 m each): 16 tiles = 240 m, so 6 x 6 districts per city.
+    public const int DistrictTiles = 16;
 
     internal class Palette
     {
@@ -144,7 +151,7 @@ public static class CityMapGenerator
     private const uint CastleStone = 0x8C8C91;
 
     public static CityMap Generate(int seed, CityTheme theme = CityTheme.Modern, string cityName = null,
-        int districtsX = 3, int districtsY = 3, int districtSize = 32)
+        int districtsX = 6, int districtsY = 6, int districtSize = DistrictTiles)
     {
         var rng = new Random(seed);
         var map = new CityMap

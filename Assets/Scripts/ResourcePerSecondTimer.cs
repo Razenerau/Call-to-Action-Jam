@@ -21,8 +21,7 @@ public class ResourcePerSecondTimer : MonoBehaviour {
         if (_counter >= TimerDuration) {
             GameManager.instance.SimpleResourceIncrease(ResourcePerSecond);
             _counter = 0;
-            EnemyController.Instance.DataLostParticles();
-            EnemyController.Instance.SpawnEnemy();
+            // NPCs now appear in the city on their own clock (EnemyController), not once per passive upgrade.
 
         }
 

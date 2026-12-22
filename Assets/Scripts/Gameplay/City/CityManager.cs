@@ -4,25 +4,37 @@ using UnityEngine;
 using UnityEngine.Networking;
 
 // Runs the city (see "NPC: Districts and population", "NPC: City view screen" and "NPC: Ghost towns"
-// in the planner doc). At the start the player picks a city: one of 10 popular real cities, one of
-// 3 fictional ones, or any city they type. Real streets come from OpenStreetMap: baked into the game
-// for the popular cities when available, otherwise downloaded. If that fails, a made-up city with the
-// same name is used. Then districts unlock as the total data mined grows, humans are lent to the
-// clicker screen, and once nobody is left the player moves on to a new city.
+// in the planner doc). The game is the New York campaign (NycCampaign): it starts in Coney Island,
+// Brooklyn, and each neighborhood that's emptied of humans opens the next one; clearing a whole borough
+// opens the next borough, and clearing all five wins. With Campaign off, the player picks a city instead:
+// one of 10 popular real cities, one of 3 fictional ones, or any city they type.
+// Real streets come from OpenStreetMap: baked into the game when available, otherwise downloaded. If that
+// fails, a made-up city with the same name is used. Districts unlock as data is mined, humans of the
+// unlocked districts start protests (EnemyController), and once nobody is left the player moves on.
 // EnemyController adds this by itself when the scene doesn't have one. Add it to a scene object
 // yourself to tune the numbers below in the Inspector.
 public class CityManager : MonoBehaviour
 {
     public static CityManager Instance { get; private set; }
 
-    [Tooltip("Show the city picker at the start. Off: a made-up city is used straight away.")]
+    [Tooltip("Play the New York campaign, neighborhood by neighborhood. Off: the player picks any city.")]
+    public bool Campaign = true;
+
+    [Tooltip("Without the campaign: show the city picker at the start. Off: a made-up city is used straight away.")]
     public bool AskForCity = true;
 
-    [Tooltip("Total data mined needed for each district, in unlock order. The first is the starting district.")]
-    public double[] UnlockThresholds = { 0, 500, 5e3, 5e4, 5e5, 5e6, 5e7, 5e8, 5e9 };
-
-    [Tooltip("Humans living in each district, in unlock order.")]
-    public int[] Populations = { 8, 10, 12, 14, 16, 18, 20, 22, 24 };
+    [Header("Districts")]
+    [Tooltip("Data to mine in a neighborhood (after arriving) to unlock the second district. The first is open from the start.")]
+    public double FirstUnlockAt = 300;
+    [Tooltip("Each district after that needs this many times more than the one before.")]
+    public double UnlockGrowth = 1.8;
+    [Tooltip("Each campaign neighborhood's unlock costs are this many times the previous neighborhood's.")]
+    public double NeighborhoodGrowth = 2.5;
+    [Tooltip("Humans living in the first district; later districts have more, up to MaxPopulation.")]
+    public int MinPopulation = 3;
+    public int MaxPopulation = 6;
+    [Tooltip("Districts with less sidewalk than this (in square meters), like open sea, have nobody living there.")]
+    public int MinFootpath = 300;
 
     [Header("OpenStreetMap")]
     public string GeocodeUrl = "https://nominatim.openstreetmap.org/search";
@@ -32,9 +44,12 @@ public class CityManager : MonoBehaviour
         "https://overpass-api.de/api/interpreter",
         "https://overpass.kumi.systems/api/interpreter",
         "https://overpass.private.coffee/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
     };
     [Tooltip("Seconds to wait for each server before trying the next one (and in the end a made-up city).")]
-    public int DownloadTimeout = 30;
+    public int DownloadTimeout = 90;
+    [Tooltip("How many times to go through the whole list of servers before giving up.")]
+    public int DownloadRounds = 2;
 
     public CityMap Map { get; private set; }
     public CityModel Model { get; private set; }
@@ -43,6 +58,13 @@ public class CityManager : MonoBehaviour
     public bool IsReady => Model != null;
     public bool IsOpen => View != null && View.IsOpen;
     public int CityNumber { get; private set; }
+
+    // The campaign: which neighborhood (counted from Coney Island) and of which borough.
+    public int Stage { get; private set; }
+    public CampaignBorough Borough { get; private set; }
+    public CityChoice Neighborhood { get; private set; }
+    public bool CampaignWon { get; private set; }
+    public bool InCampaign => Campaign && !CampaignWon && Neighborhood != null;
 
     private CityPicker _picker;
     private bool _loading;
@@ -75,7 +97,7 @@ public class CityManager : MonoBehaviour
     {
         View = CityView.Create(this);
 
-        if (!AskForCity || View == null)
+        if (View == null || (!Campaign && !AskForCity))
         {
             SetCity(CityMapGenerator.Generate(Random.Range(1, int.MaxValue)));
             return;
@@ -84,6 +106,17 @@ public class CityManager : MonoBehaviour
         Canvas canvas = View.Canvas;
         _picker = CityPicker.Create(canvas, View.Font);
         _picker.Chosen += choice => { if (!_loading) StartCoroutine(Load(choice)); };
+        if (Campaign) StartStage(0);
+    }
+
+    private void StartStage(int stage)
+    {
+        CityChoice hood = NycCampaign.Stage(stage, out CampaignBorough borough, out _);
+        if (hood == null) return;
+        Stage = stage;
+        Borough = borough;
+        Neighborhood = hood;
+        StartCoroutine(Load(hood));
     }
 
     private void Update()
@@ -94,10 +127,42 @@ public class CityManager : MonoBehaviour
             View.ShowNoHumansLeft();
     }
 
-    // Called from the "Move to the next city?" prompt. For now this keeps your data;
+    // What the "no humans left" prompt says, and its button.
+    public string ClearedMessage(out string button)
+    {
+        if (InCampaign)
+        {
+            CityChoice next = NycCampaign.Stage(Stage + 1, out CampaignBorough nextBorough, out _);
+            if (next == null)
+            {
+                button = "Keep playing: pick a city";
+                return "New York City is yours.\nAll five boroughs taken over. You win!";
+            }
+            if (nextBorough != Borough)
+            {
+                button = $"Go to {nextBorough.Name}";
+                return $"{Borough.Name} is clean!\n{nextBorough.Name} is open: first stop, {next.CityName}.";
+            }
+            button = $"Go to {next.CityName}";
+            return $"{Neighborhood.CityName} is clean!\nNext: {next.CityName}, {Borough.Name}.";
+        }
+        button = "Next city";
+        return "There are no humans left.\nMove to the next city?";
+    }
+
+    // Called from the "no humans left" prompt. For now this keeps your data;
     // the prestige reset and development points come with the end game and prestige task.
     public void MoveToNextCity()
     {
+        if (InCampaign)
+        {
+            if (NycCampaign.Stage(Stage + 1, out _, out _) != null)
+            {
+                StartStage(Stage + 1);
+                return;
+            }
+            CampaignWon = true;
+        }
         if (_picker != null) _picker.ShowChoices("Choose your next city");
         else SetCity(CityMapGenerator.Generate(Random.Range(1, int.MaxValue)));
     }
@@ -121,15 +186,13 @@ public class CityManager : MonoBehaviour
             if (!string.IsNullOrEmpty(choice.BakedFile))
             {
                 var baked = Resources.Load<TextAsset>("Cities/" + choice.BakedFile);
-                if (baked != null)
-                {
-                    map = OsmGeometry.LooksLikeGeometry(baked.text)
-                        ? OsmCityBuilder.BuildFromGeometry(OsmGeometry.Deserialize(baked.text), seed)
-                        : OsmCityBuilder.Deserialize(baked.text, seed);
-                }
+                if (baked != null) map = FromSavedText(baked.text, seed);
             }
 
-            // 2. Download them.
+            // 2. Streets downloaded on an earlier visit and saved on this device.
+            if (map == null) map = FromSavedText(ReadCache(choice), seed);
+
+            // 3. Download them.
             if (map == null)
             {
                 double lat = choice.Lat, lon = choice.Lon;
@@ -142,10 +205,15 @@ public class CityManager : MonoBehaviour
 
                 if (found)
                 {
-                    _picker.ShowStatus($"Downloading the streets of {choice.CityName}\nfrom OpenStreetMap...");
+                    _picker.ShowStatus($"Downloading the streets of {choice.CityName}\nfrom OpenStreetMap...", Title(choice));
                     string json = null;
-                    yield return DownloadStreets(lat, lon, result => json = result);
-                    if (json != null) map = OsmCityBuilder.Build(json, lat, lon, choice.CityName, seed);
+                    yield return DownloadStreets(lat, lon, choice, result => json = result);
+                    OsmGeometry geometry = json != null ? OsmCityBuilder.Parse(json, lat, lon, choice.CityName) : null;
+                    if (geometry != null)
+                    {
+                        WriteCache(choice, geometry);
+                        map = OsmCityBuilder.BuildFromGeometry(geometry, seed);
+                    }
                 }
 
                 if (map == null)
@@ -156,7 +224,7 @@ public class CityManager : MonoBehaviour
                 }
             }
 
-            // 3. A made-up city with that name.
+            // 4. A made-up city with that name.
             if (map == null) map = CityMapGenerator.Generate(seed, CityTheme.Modern, choice.CityName);
         }
 
@@ -166,13 +234,16 @@ public class CityManager : MonoBehaviour
             yield return new WaitForSeconds(2.5f);
         }
 
-        _picker.ShowStatus($"Building the streets of {map.CityName}...");
+        _picker.ShowStatus($"Building the streets of {map.CityName}...", Title(choice));
         yield return null;
         yield return null;
         _picker.Hide();
         SetCity(map);
         _loading = false;
     }
+
+    private string Title(CityChoice choice) =>
+        InCampaign && choice == Neighborhood ? $"New York, {Borough.Name}\nNeighborhood {Stage + 1} of {NycCampaign.StageCount}" : "";
 
     private IEnumerator Geocode(string query, System.Action<double, double> found)
     {
@@ -198,27 +269,97 @@ public class CityManager : MonoBehaviour
         }
     }
 
-    private IEnumerator DownloadStreets(double lat, double lon, System.Action<string> done)
+    // Tries each server in turn, twice over: the public servers are often busy for a minute.
+    private IEnumerator DownloadStreets(double lat, double lon, CityChoice choice, System.Action<string> done)
     {
         string query = OsmCityBuilder.OverpassQuery(lat, lon);
-        foreach (string url in OverpassUrls)
+        for (int round = 0; round < DownloadRounds; round++)
         {
-            if (string.IsNullOrEmpty(url)) continue;
-            var form = new WWWForm();
-            form.AddField("data", query);
-            using (UnityWebRequest request = UnityWebRequest.Post(url, form))
+            if (round > 0)
             {
-                request.timeout = DownloadTimeout;
-                yield return request.SendWebRequest();
-                // A busy server can answer "OK" with an error page instead of map data, so check for JSON.
-                string text = request.result == UnityWebRequest.Result.Success ? request.downloadHandler.text : null;
-                if (text != null && text.TrimStart().StartsWith("{"))
-                {
-                    done(text);
-                    yield break;
-                }
-                Debug.LogWarning($"City: OpenStreetMap download from {url} failed: {(text != null ? "server sent an error page" : request.error)}");
+                _picker.ShowStatus($"The map servers are busy.\nTrying again for {choice.CityName}...", Title(choice));
+                yield return new WaitForSeconds(5f);
             }
+            foreach (string url in OverpassUrls)
+            {
+                if (string.IsNullOrEmpty(url)) continue;
+                var form = new WWWForm();
+                form.AddField("data", query);
+                using (UnityWebRequest request = UnityWebRequest.Post(url, form))
+                {
+                    request.timeout = DownloadTimeout;
+                    yield return request.SendWebRequest();
+                    string text = request.result == UnityWebRequest.Result.Success ? request.downloadHandler.text : null;
+                    string problem = text == null ? request.error : StreetsProblem(text);
+                    if (problem == null)
+                    {
+                        done(text);
+                        yield break;
+                    }
+                    Debug.LogWarning($"City: OpenStreetMap download from {url} failed: {problem}");
+                }
+            }
+        }
+    }
+
+    // A busy server can answer "OK" with an error page, or with map data cut short by its own time limit.
+    private static string StreetsProblem(string text)
+    {
+        string start = text.Length > 400 ? text.Substring(0, 400) : text;
+        if (!start.TrimStart().StartsWith("{")) return "server sent an error page";
+        int remark = text.LastIndexOf("\"remark\"", System.StringComparison.Ordinal);
+        if (remark >= 0 && text.IndexOf("error", remark, System.StringComparison.OrdinalIgnoreCase) >= 0) return "server ran out of time";
+        return null;
+    }
+
+    private CityMap FromSavedText(string text, int seed)
+    {
+        if (string.IsNullOrEmpty(text)) return null;
+        try
+        {
+            if (!OsmGeometry.LooksLikeGeometry(text)) return OsmCityBuilder.Deserialize(text, seed);
+            OsmGeometry geometry = OsmGeometry.Deserialize(text);
+            return geometry != null ? OsmCityBuilder.BuildFromGeometry(geometry, seed) : null;
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"City: a saved map couldn't be read ({e.Message}), downloading it again.");
+            return null;
+        }
+    }
+
+    // Downloaded streets are kept on the device, so each place is only downloaded once.
+    private static string CachePath(CityChoice choice)
+    {
+        string key = !string.IsNullOrEmpty(choice.BakedFile) ? choice.BakedFile
+            : $"{choice.CityName}-{choice.Lat:0.0000}-{choice.Lon:0.0000}";
+        foreach (char c in System.IO.Path.GetInvalidFileNameChars()) key = key.Replace(c, '_');
+        return System.IO.Path.Combine(Application.persistentDataPath, "Cities", key + ".txt");
+    }
+
+    private static string ReadCache(CityChoice choice)
+    {
+        if (!string.IsNullOrEmpty(choice.Query)) return null; // typed places are found again each time
+        try
+        {
+            string path = CachePath(choice);
+            return System.IO.File.Exists(path) ? System.IO.File.ReadAllText(path) : null;
+        }
+        catch (System.Exception) { return null; }
+    }
+
+    private static void WriteCache(CityChoice choice, OsmGeometry geometry)
+    {
+        if (!string.IsNullOrEmpty(choice.Query)) return;
+        try
+        {
+            string path = CachePath(choice);
+            System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+            System.IO.File.WriteAllText(path, geometry.Serialize());
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"City: couldn't save the downloaded streets ({e.Message}).");
         }
     }
 
@@ -230,7 +371,24 @@ public class CityManager : MonoBehaviour
         var names = new List<string>();
         foreach (CityDistrictInfo d in map.Districts) names.Add(d.Name);
 
-        Model = new CityModel(map.CityName, names, UnlockOrder(map), UnlockThresholds, Populations, Random.Range(1, int.MaxValue));
+        // Districts with nowhere to walk (open sea, rail yards...) have nobody living there.
+        int[] room = FootpathPerDistrict(Street);
+        if (room[map.StartDistrict] < MinFootpath) map.StartDistrict = BestStart(map, room);
+
+        // Unlock costs count data mined since arriving here, and grow from one neighborhood to the next.
+        List<int> order = UnlockOrder(map);
+        double now = TotalDataMined();
+        double scale = InCampaign ? System.Math.Pow(NeighborhoodGrowth, Stage) : 1.0;
+        var thresholds = new List<double>();
+        var populations = new List<int>();
+        for (int i = 0; i < order.Count; i++)
+        {
+            thresholds.Add(i == 0 ? 0 : now + FirstUnlockAt * scale * System.Math.Pow(UnlockGrowth, i - 1));
+            int people = MinPopulation + Mathf.RoundToInt((MaxPopulation - MinPopulation) * i / (float)Mathf.Max(1, order.Count - 1));
+            populations.Add(room[order[i]] < MinFootpath ? 0 : people);
+        }
+
+        Model = new CityModel(InCampaign ? $"{map.CityName}, {Borough.Name}" : map.CityName, names, order, thresholds, populations, Random.Range(1, int.MaxValue));
         Model.UpdateUnlocks(TotalDataMined()); // the starting district, quietly
         Model.DistrictUnlocked += OnDistrictUnlocked;
 
@@ -238,6 +396,37 @@ public class CityManager : MonoBehaviour
     }
 
     #endregion
+
+    // Square meters of sidewalk and squares in each district, where humans can be.
+    private static int[] FootpathPerDistrict(StreetMap street)
+    {
+        var room = new int[street.Overview.Districts.Count];
+        for (int y = 0; y < street.Size; y++)
+            for (int x = 0; x < street.Size; x++)
+            {
+                StreetTile t = street.Get(x, y);
+                if ((t != StreetTile.Sidewalk && t != StreetTile.Plaza) || !street.IsWalkable(x, y)) continue;
+                int d = street.DistrictAt(x, y);
+                if (d >= 0) room[d]++;
+            }
+        return room;
+    }
+
+    // The district with room to walk that's closest to the middle of the map.
+    private int BestStart(CityMap map, int[] room)
+    {
+        int best = map.StartDistrict;
+        float bestDistance = float.MaxValue;
+        for (int d = 0; d < map.Districts.Count; d++)
+        {
+            if (room[d] < MinFootpath) continue;
+            CityRect a = map.Districts[d].Area;
+            float dx = a.X + a.W * 0.5f - map.Width * 0.5f, dy = a.Y + a.H * 0.5f - map.Height * 0.5f;
+            float distance = dx * dx + dy * dy;
+            if (distance < bestDistance) { bestDistance = distance; best = d; }
+        }
+        return best;
+    }
 
     // The starting district first, then the ones closest to it.
     private static List<int> UnlockOrder(CityMap map)

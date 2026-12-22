@@ -184,18 +184,18 @@ public static class StreetMapBuilder
         {
             var t = (StreetTile)m.Ground[i];
             return t == StreetTile.Grass || t == StreetTile.Park;
-        }, 10);
+        }, 8);
         for (int i = 0; i < m.Ground.Length; i++)
         {
             var t = (StreetTile)m.Ground[i];
-            if ((t == StreetTile.Grass && fromRoad[i] <= 10) || (t == StreetTile.Park && fromRoad[i] <= 2))
+            if ((t == StreetTile.Grass && fromRoad[i] <= 8) || (t == StreetTile.Park && fromRoad[i] <= 2))
                 m.Ground[i] = (byte)StreetTile.Sidewalk;
         }
 
         // Dashed lane lines down the middle of the bigger roads.
         foreach (OsmShape shape in g.Shapes)
         {
-            if (shape.Kind != OsmShapeKind.Road || shape.Width < 10) continue;
+            if (shape.Kind != OsmShapeKind.Road || shape.Width < 8) continue;
             double walked = 0;
             for (int k = 0; k + 1 < shape.Points.Count; k++)
             {

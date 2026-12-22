@@ -8249,6 +8249,8 @@ GameObject:
   - component: {fileID: 2025101119}
   - component: {fileID: 2025101121}
   - component: {fileID: 2025101122}
+  - component: {fileID: 2025101124}
+  - component: {fileID: 2025101123}
   m_Layer: 5
   m_Name: Enemies
   m_TagString: Untagged
@@ -8335,14 +8337,50 @@ MonoBehaviour:
   KillRefundMultiplier: 1.1
   _clickToKillEnabled: 0
   RefundTextColor: {r: 0.22, g: 1, b: 0, a: 1}
-  CreateDefaultKillZones: 1
-  DefaultKillZones:
-  - Type: 1
-    Position: {x: 414.6, y: 20.34}
-  - Type: 4
-    Position: {x: -344, y: 20}
-  - Type: 0
-    Position: {x: -324, y: 730}
+  SpawnInterval: 3
+  StealPerSecond: 0.02
+  MaxProtesters: 10
+  KillRewardSeconds: 3
+--- !u!114 &2025101123
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2025101118}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5751059546414c889d3d2dfaff646a8f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &2025101124
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2025101118}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e92f755354684bd18b9692809cbfb3fe, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  Campaign: 1
+  AskForCity: 1
+  FirstUnlockAt: 300
+  UnlockGrowth: 1.8
+  NeighborhoodGrowth: 2.5
+  MinPopulation: 6
+  MaxPopulation: 26
+  MinFootpath: 300
+  GeocodeUrl: https://nominatim.openstreetmap.org/search
+  OverpassUrls:
+  - https://overpass-api.de/api/interpreter
+  - https://overpass.kumi.systems/api/interpreter
+  - https://overpass.private.coffee/api/interpreter
+  - https://maps.mail.ru/osm/tools/overpass/api/interpreter
+  DownloadTimeout: 90
+  DownloadRounds: 2
 --- !u!1 &2082098149
 GameObject:
   m_ObjectHideFlags: 0

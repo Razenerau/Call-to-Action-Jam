@@ -102,7 +102,7 @@ public class GameManager : MonoBehaviour {
 
     // Same as IncreaseCount, with a multiplier (e.g. the typing streak). Returns the data added.
     public BigDouble IncreaseCount(double multiplier) {
-        BigDouble gained = ResourcePerClickUpgrade * multiplier;
+        BigDouble gained = ResourcePerClickUpgrade * multiplier * Boosts.Data;
         CurrentResourceCount += gained;
         TotalResourceCount += gained;
         UpdateResourceUI();
@@ -159,6 +159,7 @@ public class GameManager : MonoBehaviour {
 
     // Adds a specific amount of resources (used by passive timers or events)
     public void SimpleResourceIncrease(BigDouble amount) {
+        amount *= Boosts.Data;
         CurrentResourceCount += amount;
         TotalResourceCount += amount;
         UpdateResourceUI();

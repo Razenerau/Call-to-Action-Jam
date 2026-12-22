@@ -131,6 +131,17 @@ public class NpcDragKill : MonoBehaviour,
         if (!SceneTimer.timerIsRunning || IsHeld || IsDying) return;
         Init();
 
+        // Tap to kill power-up (city only): one tap and they're gone.
+        if (Killed != null && Boosts.IsActive(BoostType.TapToKill))
+        {
+            IsDying = true;
+            DeathEffects?.Invoke(this, WorldCenter, true);
+            transform.DOKill();
+            transform.DOPunchRotation(new Vector3(0f, 0f, 25f), 0.2f);
+            transform.DOScale(0f, 0.22f).SetEase(Ease.InBack).OnComplete(() => Killed?.Invoke(this));
+            return;
+        }
+
         IsHeld = true;
         _hasPickup = true;
         _pressScreenPosition = eventData.position;
@@ -163,6 +174,7 @@ public class NpcDragKill : MonoBehaviour,
         if (TryGetLocalPoint(eventData, out Vector3 local))
         {
             transform.localPosition = local + _grabOffset;
+            _pickupLocalPosition = transform.localPosition;
         }
         KillZone.UpdateHover(WorldCenter, ZoneGroup);
     }

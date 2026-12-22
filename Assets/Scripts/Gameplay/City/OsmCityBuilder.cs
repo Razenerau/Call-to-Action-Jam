@@ -5,12 +5,13 @@ using System.Text;
 
 // Turns real streets from OpenStreetMap into the game's pixel city: roads, buildings, water and parks
 // around a point, squashed into the same tile grid and districts as the made-up cities.
-// Map data © OpenStreetMap contributors, available under the Open Database License (ODbL):
+// Map data © OpenStreetMap contributors, available under the Open Database License (ODbL)
+// (the New York neighborhoods were baked from Overture Maps, which is built from OpenStreetMap):
 // the game must show that credit wherever these maps appear.
 // Plain C# with no Unity types, so it can be tested outside the editor.
 public static class OsmCityBuilder
 {
-    public const int MapTiles = 96;          // 3 x 3 districts of 32 tiles
+    public const int MapTiles = 96;          // the area downloaded: 1440 m (shrunk in the game, see WorldScale)
     public const double MetersPerTile = 15;  // so the map covers about 1.4 km x 1.4 km
 
     // The area to ask OpenStreetMap for: south, west, north, east.
@@ -27,7 +28,7 @@ public static class OsmCityBuilder
     {
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
-        return "[out:json][timeout:25];(" +
+        return "[out:json][timeout:90];(" +
                $"way[\"highway\"~\"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|pedestrian|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$\"]({bbox});" +
                $"way[\"building\"]({bbox});" +
                $"way[\"natural\"=\"water\"]({bbox});" +
@@ -43,7 +44,7 @@ public static class OsmCityBuilder
     {
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
-        return "[out:json][timeout:25];" + RelationQueryPart(bbox);
+        return "[out:json][timeout:90];" + RelationQueryPart(bbox);
     }
 
     private static string RelationQueryPart(string bbox) =>
@@ -55,7 +56,7 @@ public static class OsmCityBuilder
     {
         BoundingBox(lat, lon, out double s, out double w, out double n, out double e);
         string bbox = string.Format(CultureInfo.InvariantCulture, "{0:F6},{1:F6},{2:F6},{3:F6}", s, w, n, e);
-        return "[out:json][timeout:25];" + WaterEdgeQueryPart(bbox);
+        return "[out:json][timeout:90];" + WaterEdgeQueryPart(bbox);
     }
 
     private static string WaterEdgeQueryPart(string bbox) =>
@@ -180,7 +181,9 @@ public static class OsmCityBuilder
     // The overview map (15 m per tile) for real streets.
     public static CityMap BuildFromGeometry(OsmGeometry geometry, int seed)
     {
-        int size = MapTiles;
+        // The game world is a shrunken copy of the real one: narrower streets and blocks closer together.
+        if (WorldScale != 1.0 && geometry.Scale == 1.0) geometry = geometry.Scaled(WorldScale);
+        int size = Math.Max(CityMapGenerator.DistrictTiles, (int)Math.Round(geometry.SizeMeters / MetersPerTile));
         var tiles = new CityTile[size * size];
         Rasterize(geometry, tiles, null, size, MetersPerTile, streetLevel: false);
 
@@ -216,7 +219,7 @@ public static class OsmCityBuilder
             switch (shape.Kind)
             {
                 case OsmShapeKind.Road:
-                    roads.Add((pts, streetLevel ? width : (shape.Width >= 12 ? 2 : 1), CityTile.Road));
+                    roads.Add((pts, streetLevel ? (int)Math.Round(Math.Max(MinStreetMeters, width * StreetNarrowing)) : (shape.Width >= 12 ? 2 : 1), CityTile.Road));
                     break;
                 case OsmShapeKind.Footway:
                     roads.Add((pts, streetLevel ? width : 1, streetLevel ? CityTile.Sidewalk : CityTile.Road));
@@ -320,7 +323,7 @@ public static class OsmCityBuilder
                 map.Pixels[i] = c;
             }
 
-        CityMapGenerator.SetupDistricts(map, rng, width / 32, height / 32, 32);
+        CityMapGenerator.SetupDistricts(map, rng, width / CityMapGenerator.DistrictTiles, height / CityMapGenerator.DistrictTiles, CityMapGenerator.DistrictTiles);
         CityMapGenerator.PlaceKillSpots(map, rng);
         return map;
     }
@@ -483,6 +486,12 @@ public static class OsmCityBuilder
 
     // How wide each kind of street is, in meters. Service roads (parking lots, alleys) are left out
     // so the map is not covered in tarmac.
+    // Real cities are shrunk to this size for the game (1440 m of city become 960 m, 4 x 4 districts),
+    // so streets are narrower and everything is closer together. Roads keep at least MinStreetMeters.
+    public static double WorldScale = 2.0 / 3.0;
+    public static float StreetNarrowing = 1f;
+    public static float MinStreetMeters = 4f;
+
     private static float RoadMeters(string highway)
     {
         switch (highway)
