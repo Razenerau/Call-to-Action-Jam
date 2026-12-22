@@ -3,6 +3,8 @@
 //
 // Every correct key adds 1 to the streak; a wrong key resets it to 0.
 // The data mined per correct key is multiplied by the tier the streak has reached.
+// The streak also has a timer: every correct key adds time to it (up to a limit), and each time it runs out
+// the streak drops back to the start of the previous tier (or to 0 before the first tier).
 public class TypingStreak
 {
     // Streak needed -> multiplier. Must stay sorted by streak.
@@ -10,6 +12,12 @@ public class TypingStreak
     public static readonly double[] TierMultipliers = { 1.05, 1.1, 1.15, 1.4, 1.75, 2.0 };
 
     public int Count { get; private set; }
+
+    // Seconds each correct key adds to the timer, and the most it can hold.
+    public float SecondsPerKey = 1f;
+    public float MaxSeconds = 4f;
+    public float TimeLeft { get; private set; }
+    public float TimeFraction => MaxSeconds > 0f ? TimeLeft / MaxSeconds : 0f;
 
     // Index into the tier arrays, or -1 before the first tier.
     public int TierIndex => TierIndexFor(Count);
@@ -24,6 +32,7 @@ public class TypingStreak
     {
         int before = TierIndex;
         Count++;
+        TimeLeft = System.Math.Min(MaxSeconds, TimeLeft + SecondsPerKey);
         return TierIndex != before;
     }
 
@@ -32,7 +41,21 @@ public class TypingStreak
     {
         int lost = Count;
         Count = 0;
+        TimeLeft = 0f;
         return lost;
+    }
+
+    // Runs the timer. Returns true when it ran out and the streak dropped a tier.
+    // After a drop the timer is full again, so the player has time to pick the streak back up.
+    public bool Tick(float dt)
+    {
+        if (Count == 0) return false;
+        TimeLeft -= dt;
+        if (TimeLeft > 0f) return false;
+        int tier = TierIndex;
+        Count = tier >= 1 ? TierStreaks[tier - 1] : 0;
+        TimeLeft = Count > 0 ? MaxSeconds : 0f;
+        return true;
     }
 
     public static int TierIndexFor(int streak)

@@ -27,6 +27,10 @@ public class CityManager : MonoBehaviour
     public bool AskForCity = true;
 
     [Header("Opening the city")]
+    [Tooltip("Optional: a button in the scene that opens the city. Empty: a copy of the Hack button named City is put in the footer.")]
+    public UnityEngine.UI.Button CityButton;
+    [Tooltip("With the City button made by the game: lay out Hack, City and Automate evenly across the footer.")]
+    public bool ArrangeFooterButtons = true;
     [Tooltip("Keep the city view (and protests) off until the player buys the upgrade below. Off: the city is open from the start.")]
     public bool LockCityUntilUpgrade = true;
     [Tooltip("The title of the upgrade that opens the city.")]
@@ -75,6 +79,7 @@ public class CityManager : MonoBehaviour
     public StreetMap Street { get; private set; }   // the zoomed-in streets you walk around in
     public CityView View { get; private set; }
     public bool IsReady => Model != null;
+    public bool IsLoading => _loading;
     public bool IsOpen => View != null && View.IsOpen;
     public int CityNumber { get; private set; }
 
@@ -206,6 +211,15 @@ public class CityManager : MonoBehaviour
     private void Start()
     {
         if (_duplicate) return;
+
+        // Carry on from the saved game (see SaveGame): Key Loggers, and which neighborhood and how it looked.
+        SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
+        if (saved != null)
+        {
+            _cityUnlocked = saved.CityUnlocked;
+            if (saved.HasCity && Campaign) _restore = saved;
+        }
+
         View = CityView.Create(this);
 
         if (View == null || (!Campaign && !AskForCity))
@@ -217,7 +231,30 @@ public class CityManager : MonoBehaviour
         Canvas canvas = View.Canvas;
         _picker = CityPicker.Create(canvas, View.Font);
         _picker.Chosen += choice => { if (!_loading) Run(Load(choice)); };
-        if (Campaign) StartStage(0);
+        if (Campaign) StartStage(_restore != null && NycCampaign.Stage(_restore.Stage, out _, out _) != null ? _restore.Stage : 0);
+    }
+
+    // The saved neighborhood, put back the way it was once its streets are loaded.
+    private SaveData _restore;
+    public bool RestorePending => _restore != null;
+
+    private void RestoreDistricts()
+    {
+        SaveData saved = _restore;
+        _restore = null;
+        if (saved == null || !InCampaign || saved.Stage != Stage || saved.Districts.Count != Model.Districts.Count) return;
+        for (int i = 0; i < saved.Districts.Count; i++)
+            if (saved.Districts[i].Name != Model.Districts[i].Name) return;
+        for (int i = 0; i < saved.Districts.Count; i++)
+        {
+            DistrictSave s = saved.Districts[i];
+            CityDistrict d = Model.Districts[i];
+            d.UnlockAt = s.UnlockAt;
+            d.Population = s.Population;
+            d.Alive = Mathf.Clamp(s.Alive, 0, s.Population);
+            d.Unlocked = s.Unlocked;
+            d.OnClicker = 0;
+        }
     }
 
     private void StartStage(int stage)
@@ -506,6 +543,7 @@ public class CityManager : MonoBehaviour
         }
 
         Model = new CityModel(InCampaign ? $"{map.CityName}, {Borough.Name}" : map.CityName, names, order, thresholds, populations, Random.Range(1, int.MaxValue));
+        RestoreDistricts();
         Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;

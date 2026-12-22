@@ -12,6 +12,17 @@ public static class PlaceholderShapes
     private static Sprite _circle;
     private static Sprite _ring;
     private static Sprite _triangle;
+    private static Sprite _rounded;
+
+    // A square with round corners that stretches without bending them (Image.Type.Sliced).
+    // Image.pixelsPerUnitMultiplier sets the corner size: corners are RoundedCorner / multiplier units.
+    public const float RoundedCorner = 24f;
+    public static Sprite RoundedSquare => _rounded ??= Make((x, y) =>
+    {
+        float r = RoundedCorner / Size;
+        float dx = Mathf.Max(r - x, 0f, x - (1f - r)), dy = Mathf.Max(r - y, 0f, y - (1f - r));
+        return Edge(r - Mathf.Sqrt(dx * dx + dy * dy));
+    }, RoundedCorner);
 
     public static Sprite Square => _square ??= Make((x, y) => 1f);
 
@@ -31,7 +42,7 @@ public static class PlaceholderShapes
     // Soft edge, roughly one texel wide.
     private static float Edge(float signedDistance) => Mathf.Clamp01(signedDistance * Size + 0.5f);
 
-    private static Sprite Make(Func<float, float, float> alpha)
+    private static Sprite Make(Func<float, float, float> alpha, float border = 0f)
     {
         var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
         {
@@ -50,7 +61,7 @@ public static class PlaceholderShapes
         }
         tex.SetPixels32(pixels);
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f);
+        return Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * border);
     }
 
     // Adds a UI Image child with the given shape. Placeholder images never block clicks.
