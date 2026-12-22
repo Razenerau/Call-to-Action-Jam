@@ -11,6 +11,9 @@ using UnityEngine.Networking;
 // Real streets come from OpenStreetMap: baked into the game when available, otherwise downloaded. If that
 // fails, a made-up city with the same name is used. Districts unlock as data is mined, humans of the
 // unlocked districts start protests (EnemyController), and once nobody is left the player moves on.
+// The city view stays closed until the player buys the "Key Loggers" upgrade; a few seconds later a group
+// of humans starts the first protest in the starting district. Untick LockCityUntilUpgrade to have
+// the city open from the start instead.
 // EnemyController adds this by itself when the scene doesn't have one. Add it to a scene object
 // yourself to tune the numbers below in the Inspector.
 public class CityManager : MonoBehaviour
@@ -23,6 +26,24 @@ public class CityManager : MonoBehaviour
     [Tooltip("Without the campaign: show the city picker at the start. Off: a made-up city is used straight away.")]
     public bool AskForCity = true;
 
+    [Header("Opening the city")]
+    [Tooltip("Optional: a button in the scene that opens the city. Empty: a copy of the Hack button named City is put in the footer.")]
+    public UnityEngine.UI.Button CityButton;
+    [Tooltip("With the City button made by the game: lay out Hack, City and Automate evenly across the footer.")]
+    public bool ArrangeFooterButtons = true;
+    [Tooltip("Keep the city view (and protests) off until the player buys the upgrade below. Off: the city is open from the start.")]
+    public bool LockCityUntilUpgrade = true;
+    [Tooltip("The title of the upgrade that opens the city.")]
+    public string UnlockUpgradeTitle = "Key Loggers";
+    [Tooltip("Seconds after buying it before the first protest starts.")]
+    public float FirstProtestDelay = 4f;
+
+    [Header("Protests")]
+    [Tooltip("How many humans protest together while only the first area is open (the first protest after Key Loggers too).")]
+    public int ProtestSizeFirstArea = 3;
+    [Tooltip("How many protest together once every area of the map is open. Areas in between go up step by step.")]
+    public int ProtestSizeLastArea = 15;
+
     [Header("Districts")]
     [Tooltip("Data to mine in a neighborhood (after arriving) to unlock the second district. The first is open from the start.")]
     public double FirstUnlockAt = 300;
@@ -33,8 +54,16 @@ public class CityManager : MonoBehaviour
     [Tooltip("Humans living in the first district; later districts have more, up to MaxPopulation.")]
     public int MinPopulation = 3;
     public int MaxPopulation = 6;
+    [Tooltip("Seconds between two areas unlocking, even when the player has already mined enough for both.")]
+    public float SecondsBetweenUnlocks = 20f;
     [Tooltip("Districts with less sidewalk than this (in square meters), like open sea, have nobody living there.")]
     public int MinFootpath = 300;
+
+    [Header("City view, map, phone and notifications")]
+    public CityView.Settings ViewSettings = new CityView.Settings();
+
+    [Header("Streets (walking around, kill items, protests, gravestones)")]
+    public StreetView.Settings StreetSettings = new StreetView.Settings();
 
     [Header("OpenStreetMap")]
     public string GeocodeUrl = "https://nominatim.openstreetmap.org/search";
@@ -56,6 +85,7 @@ public class CityManager : MonoBehaviour
     public StreetMap Street { get; private set; }   // the zoomed-in streets you walk around in
     public CityView View { get; private set; }
     public bool IsReady => Model != null;
+    public bool IsLoading => _loading;
     public bool IsOpen => View != null && View.IsOpen;
     public int CityNumber { get; private set; }
 
@@ -66,9 +96,19 @@ public class CityManager : MonoBehaviour
     public bool CampaignWon { get; private set; }
     public bool InCampaign => Campaign && !CampaignWon && Neighborhood != null;
 
+    // False until the player buys Key Loggers (always true with LockCityUntilUpgrade off).
+    public bool CityAvailable => !LockCityUntilUpgrade || _cityUnlocked;
+
+    private CityRunner _runner;
+    private bool _cityUnlocked;
+    private float _lockedHintTimer;
     private CityPicker _picker;
     private bool _loading;
     private bool _initialized;
+
+    // Set on a second CityManager in the scene: it does nothing itself and passes OpenCity on to the first one.
+    private bool _duplicate;
+    private float _unlockWait;
 
     public static CityManager Ensure(GameObject host)
     {
@@ -85,16 +125,123 @@ public class CityManager : MonoBehaviour
     {
         if (_initialized) return;
         _initialized = true;
+        // With two, the one on its own object wins over the old one on Enemies (next to EnemyController).
+        if (Instance != null && Instance != this && Instance.GetComponent<EnemyController>() != null && GetComponent<EnemyController>() == null)
+            Instance.Demote();
+        if (Instance != null && Instance != this)
+        {
+            // Two CityManagers would run two cities side by side: double notifications, and a button on this
+            // one would open a city without the protesters. Only the first one runs.
+            _duplicate = true;
+            Debug.LogWarning($"There are two CityManager components in the scene (on \"{Instance.name}\" and on \"{name}\"). " +
+                $"Only the one on \"{Instance.name}\" is used: remove the other one.", this);
+            return;
+        }
         Instance = this;
+
+        // Runs the city from an object that the upgrade menus don't switch off (see CityRunner).
+        var host = new GameObject("City (runtime)");
+        host.transform.SetParent(RuntimeObjects.Root, false);
+        _runner = host.AddComponent<CityRunner>();
+        _runner.City = this;
+        GameManager.UpgradeBought += OnUpgradeBought;
+    }
+
+    // Turns this one into a stand-in that passes OpenCity on (another CityManager runs the city).
+    private void Demote()
+    {
+        GameManager.UpgradeBought -= OnUpgradeBought;
+        if (_runner != null) Destroy(_runner.gameObject);
+        _runner = null;
+        _duplicate = true;
+        Debug.LogWarning($"There are two CityManager components in the scene. The one on \"{name}\" is not used: remove it " +
+            "(the settings that count are on the other one).", this);
+        if (Instance == this) Instance = null;
     }
 
     private void OnDestroy()
     {
+        if (_duplicate) return;
+        GameManager.UpgradeBought -= OnUpgradeBought;
+        if (_runner != null) Destroy(_runner.gameObject);
         if (Instance == this) Instance = null;
+    }
+
+    // The object that runs the city's every-frame work and timed routines.
+    public GameObject Host => _runner != null ? _runner.gameObject : gameObject;
+
+    // Starts a timed routine that keeps going while the upgrade menus are open.
+    public Coroutine Run(IEnumerator routine) => _runner != null ? _runner.StartCoroutine(routine) : StartCoroutine(routine);
+
+    // For a button's On Click in the Inspector (for example an invisible button over the whole monitor):
+    // opens the city view, once the player has bought Key Loggers.
+    public void OpenCity()
+    {
+        if (_duplicate)
+        {
+            if (Instance != null && Instance != this) Instance.OpenCity();
+            return;
+        }
+        if (View == null || !IsReady) return;
+        if (!CityAvailable)
+        {
+            if (_lockedHintTimer <= 0f)
+            {
+                _lockedHintTimer = 4f;
+                View.ShowToast($"Buy {UnlockUpgradeTitle} to hack into the city");
+            }
+            return;
+        }
+        View.Open();
+    }
+
+    private void OnUpgradeBought(ResourceUpgrade upgrade)
+    {
+        if (_cityUnlocked || upgrade == null || string.IsNullOrEmpty(UnlockUpgradeTitle)) return;
+        if (!string.Equals(upgrade.Title?.Trim(), UnlockUpgradeTitle.Trim(), System.StringComparison.OrdinalIgnoreCase)) return;
+        _cityUnlocked = true;
+        if (!LockCityUntilUpgrade) return;
+        if (View != null && ViewSettings.UnlockNotifications)
+            View.ShowAd("CITY VIEW UNLOCKED", $"Your key loggers reached {(Model != null ? Model.CityName : "the city")}.\nTap City at the bottom to go there.",
+                new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
+        Run(FirstProtest());
+    }
+
+    // A few seconds after Key Loggers: a group of humans protests in the starting district.
+    private IEnumerator FirstProtest()
+    {
+        float wait = FirstProtestDelay;
+        while (wait > 0f || !SceneTimer.timerIsRunning || !IsReady || _loading)
+        {
+            wait -= Time.deltaTime;
+            yield return null;
+        }
+        if (EnemyController.Instance == null || Map == null) yield break;
+        EnemyController.Instance.StartGroupProtest(Map.StartDistrict, ProtestSize);
+    }
+
+    // How many humans protest together now: grows with every unlocked area, from ProtestSizeFirstArea
+    // to ProtestSizeLastArea once the whole map is open.
+    public int ProtestSize => Model == null ? Mathf.Max(1, ProtestSizeFirstArea) : ProtestSizeFor(Model.UnlockedCount - 1, Model.Districts.Count);
+
+    private int ProtestSizeFor(int areaIndex, int areaCount)
+    {
+        float t = areaCount <= 1 ? 1f : Mathf.Clamp01(areaIndex / (float)(areaCount - 1));
+        return Mathf.Max(1, Mathf.RoundToInt(Mathf.Lerp(ProtestSizeFirstArea, ProtestSizeLastArea, t)));
     }
 
     private void Start()
     {
+        if (_duplicate) return;
+
+        // Carry on from the saved game (see SaveGame): Key Loggers, and which neighborhood and how it looked.
+        SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
+        if (saved != null)
+        {
+            _cityUnlocked = saved.CityUnlocked;
+            if (saved.HasCity && Campaign) _restore = saved;
+        }
+
         View = CityView.Create(this);
 
         if (View == null || (!Campaign && !AskForCity))
@@ -105,8 +252,32 @@ public class CityManager : MonoBehaviour
 
         Canvas canvas = View.Canvas;
         _picker = CityPicker.Create(canvas, View.Font);
-        _picker.Chosen += choice => { if (!_loading) StartCoroutine(Load(choice)); };
-        if (Campaign) StartStage(0);
+        if (View.UiRoot != null) _picker.transform.SetParent(View.UiRoot, false);
+        _picker.Chosen += choice => { if (!_loading) Run(Load(choice)); };
+        if (Campaign) StartStage(_restore != null && NycCampaign.Stage(_restore.Stage, out _, out _) != null ? _restore.Stage : 0);
+    }
+
+    // The saved neighborhood, put back the way it was once its streets are loaded.
+    private SaveData _restore;
+    public bool RestorePending => _restore != null;
+
+    private void RestoreDistricts()
+    {
+        SaveData saved = _restore;
+        _restore = null;
+        if (saved == null || !InCampaign || saved.Stage != Stage || saved.Districts.Count != Model.Districts.Count) return;
+        for (int i = 0; i < saved.Districts.Count; i++)
+            if (saved.Districts[i].Name != Model.Districts[i].Name) return;
+        for (int i = 0; i < saved.Districts.Count; i++)
+        {
+            DistrictSave s = saved.Districts[i];
+            CityDistrict d = Model.Districts[i];
+            d.UnlockAt = s.UnlockAt;
+            d.Population = s.Population;
+            d.Alive = Mathf.Clamp(s.Alive, 0, s.Population);
+            d.Unlocked = s.Unlocked;
+            d.OnClicker = 0;
+        }
     }
 
     private void StartStage(int stage)
@@ -116,13 +287,17 @@ public class CityManager : MonoBehaviour
         Stage = stage;
         Borough = borough;
         Neighborhood = hood;
-        StartCoroutine(Load(hood));
+        Run(Load(hood));
     }
 
-    private void Update()
+    // Every frame, from CityRunner.
+    public void Tick()
     {
+        _lockedHintTimer -= Time.deltaTime;
         if (Model == null) return;
-        Model.UpdateUnlocks(TotalDataMined());
+        // One area at a time, with a pause between two.
+        _unlockWait -= Time.deltaTime;
+        if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1) > 0) _unlockWait = SecondsBetweenUnlocks;
         if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
             View.ShowNoHumansLeft();
     }
@@ -385,11 +560,15 @@ public class CityManager : MonoBehaviour
         {
             thresholds.Add(i == 0 ? 0 : now + FirstUnlockAt * scale * System.Math.Pow(UnlockGrowth, i - 1));
             int people = MinPopulation + Mathf.RoundToInt((MaxPopulation - MinPopulation) * i / (float)Mathf.Max(1, order.Count - 1));
+            // Enough people for the protests that happen once this area is open.
+            people = Mathf.Max(people, ProtestSizeFor(i, order.Count));
             populations.Add(room[order[i]] < MinFootpath ? 0 : people);
         }
 
         Model = new CityModel(InCampaign ? $"{map.CityName}, {Borough.Name}" : map.CityName, names, order, thresholds, populations, Random.Range(1, int.MaxValue));
-        Model.UpdateUnlocks(TotalDataMined()); // the starting district, quietly
+        RestoreDistricts();
+        Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
+        _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
 
         if (View != null) View.BuildCity();
@@ -449,6 +628,8 @@ public class CityManager : MonoBehaviour
 
     private void OnDistrictUnlocked(int district)
     {
-        if (View != null) View.ShowToast($"New district unlocked: {Model.Districts[district].Name}");
+        // Before Key Loggers the city isn't there yet, so its districts open quietly.
+        if (View == null || !CityAvailable || !ViewSettings.UnlockNotifications) return;
+        View.ShowAd("NEW AREA UNLOCKED", $"{Model.Districts[district].Name} is open.\nIts humans are waiting.", new Color(0.2f, 0.7f, 0.35f), 5f, OpenCity);
     }
 }

@@ -58,6 +58,36 @@ public class SoundManager : MonoBehaviour
         Instance._clipSource.PlayOneShot(clip, volume);
     }
 
+    // Plays a clip that slows down (and drops in pitch) while it plays, like a record winding down.
+    // Used when the typing streak timer runs out.
+    private AudioSource _slowSource;
+    private Coroutine _slowing;
+
+    public static void PlayClipSlowingDown(AudioClip clip, float volume = 1f, float from = 1.1f, float to = 0.35f)
+    {
+        if (clip == null || Instance == null) return;
+        if (Instance._slowSource == null) Instance._slowSource = Instance.AddExtraSource();
+        AudioSource source = Instance._slowSource;
+        if (Instance._slowing != null) Instance.StopCoroutine(Instance._slowing);
+        source.Stop();
+        source.clip = clip;
+        source.volume = Instance.AudioSource.volume * volume;
+        source.pitch = from;
+        source.Play();
+        Instance._slowing = Instance.StartCoroutine(Instance.SlowDown(source, from, to, Mathf.Min(clip.length, 1.2f)));
+    }
+
+    private IEnumerator SlowDown(AudioSource source, float from, float to, float duration)
+    {
+        for (float t = 0f; t < duration; t += Time.unscaledDeltaTime)
+        {
+            source.pitch = Mathf.Lerp(from, to, t / duration);
+            yield return null;
+        }
+        source.Stop();
+        source.pitch = 1f;
+    }
+
     private AudioSource AddExtraSource()
     {
         AudioSource main = AudioSource;

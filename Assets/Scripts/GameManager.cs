@@ -51,6 +51,37 @@ public class GameManager : MonoBehaviour {
     // Bonus resources added to every manual click
     public BigDouble ResourcePerClickUpgrade; //{ get;  set; }
 
+    [Header("Saving")]
+    [Tooltip("Save progress (data, upgrades, city) and load it when the game starts. Untick to always start a new game. " +
+             "To wipe the save: AI Takeover > Delete saved progress.")]
+    public bool SaveProgress = true;
+    [Tooltip("Seconds between automatic saves (it also saves after each upgrade and when the game is closed).")]
+    public float AutosaveSeconds = 5f;
+
+    [Header("Hack and Automate buttons")]
+    [Tooltip("Hack and Automate grow and shrink while one of their upgrades is affordable, and go back to normal when none is.")]
+    public bool PulseUpgradeButtons = true;
+    [Tooltip("How much bigger they get at the top of each pulse (0.08 = 8%).")]
+    public float PulseAmount = 0.08f;
+    [Tooltip("Pulses per second.")]
+    public float PulseSpeed = 1.5f;
+    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton under MainGame are used.")]
+    public RectTransform HackButton, AutomateButton;
+    private Vector3 _hackScale, _automateScale;
+    private bool _hackPulsing, _automatePulsing;
+
+    // True once the saved game (if any) has been loaded, so saving can't overwrite it with a blank game.
+    public bool ProgressLoaded { get; private set; }
+
+    // How many times each upgrade was bought.
+    private readonly Dictionary<ResourceUpgrade, int> _timesBought = new Dictionary<ResourceUpgrade, int>();
+
+    // Fired after every upgrade purchase (the city opens when "Key Loggers" is bought, see CityManager).
+    public static event System.Action<ResourceUpgrade> UpgradeBought;
+
+    // The data counter at the top of the screen (shaken when protesters steal data).
+    public TextMeshProUGUI ResourceCountText => _resourceCountText;
+
     // Awake runs before Start when the scene loads
     private void Awake()
     {
@@ -72,6 +103,125 @@ public class GameManager : MonoBehaviour {
         _initializeUpgrades.Initialize(CodingUpgrades, _upgradeUIToSpawn, _codingUpgradeUIParent);
 
         _initializeUpgrades.Initialize(AIUpgrades, _upgradeUIToSpawn, _AIUpgradeUIParent);
+
+        LoadProgress();
+    }
+
+    #region Saving
+
+    public int TimesBought(ResourceUpgrade upgrade) =>
+        upgrade != null && _timesBought.TryGetValue(upgrade, out int n) ? n : 0;
+
+    // Every upgrade with a name that stays the same when upgrades are added or moved around.
+    public IEnumerable<(string id, ResourceUpgrade upgrade)> AllUpgrades()
+    {
+        var seen = new HashSet<string>();
+        foreach (var (list, upgrades) in new[] { ("Code", CodingUpgrades), ("AI", AIUpgrades) })
+        {
+            if (upgrades == null) continue;
+            foreach (ResourceUpgrade upgrade in upgrades)
+            {
+                if (upgrade == null) continue;
+                string id = $"{list}:{upgrade.Title}";
+                for (int n = 2; !seen.Add(id); n++) id = $"{list}:{upgrade.Title}#{n}";
+                yield return (id, upgrade);
+            }
+        }
+    }
+
+    private void LoadProgress()
+    {
+        SaveGame.Reload();
+        if (SaveProgress && SaveGame.Loaded != null)
+        {
+            SaveData data = SaveGame.Loaded;
+            CurrentResourceCount = SaveGame.Join(data.DataM, data.DataE);
+            TotalResourceCount = SaveGame.Join(data.TotalM, data.TotalE);
+            ResourcePerClickUpgrade = SaveGame.Join(data.PerClickM, data.PerClickE);
+            BigDouble perSecond = SaveGame.Join(data.PerSecondM, data.PerSecondE);
+
+            var saved = new Dictionary<string, UpgradeSave>();
+            foreach (UpgradeSave u in data.Upgrades) saved[u.Id] = u;
+            foreach (var (id, upgrade) in AllUpgrades())
+            {
+                if (!saved.TryGetValue(id, out UpgradeSave u)) continue;
+                _timesBought[upgrade] = u.Bought;
+                if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
+            }
+            foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
+            {
+                if (parent == null) continue;
+                foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
+                    if (button.ResourceUpgrade != null && button.UpgradeButtonText != null)
+                        button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost, false);
+            }
+
+            // All the passive income bought so far, from one timer.
+            if (perSecond > 0 && ResourcePerSecondObjectToSpawn != null)
+            {
+                GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
+                timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = perSecond;
+            }
+            CurrentResourcePerSecond = perSecond;
+            UpdateResourceUI();
+            UpdateResourcePerSecond();
+        }
+        ProgressLoaded = true;
+
+        if (SaveProgress)
+        {
+            var runner = new GameObject("Save (runtime)").AddComponent<SaveGameRunner>();
+            runner.transform.SetParent(RuntimeObjects.Root, false);
+            runner.Interval = Mathf.Max(1f, AutosaveSeconds);
+        }
+    }
+
+    [ContextMenu("Delete saved progress")]
+    private void DeleteSavedProgress() => SaveGame.Delete();
+
+    #endregion
+
+    private void Update()
+    {
+        if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
+        if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        Pulse(HackButton, CodingUpgrades, ref _hackScale, ref _hackPulsing);
+        Pulse(AutomateButton, AIUpgrades, ref _automateScale, ref _automatePulsing);
+    }
+
+    private RectTransform FindFooterButton(string name)
+    {
+        if (MainGameCanvas == null) return null;
+        foreach (Transform child in MainGameCanvas.transform)
+            if (child.name.Trim() == name) return child as RectTransform;
+        return null;
+    }
+
+    // While one of the button's upgrades is affordable it pulses around its normal size; otherwise it is
+    // put back to exactly its normal size. (The buttons' old Animator is switched off so it can't leave them big.)
+    private void Pulse(RectTransform button, ResourceUpgrade[] upgrades, ref Vector3 normal, ref bool pulsing)
+    {
+        if (button == null) return;
+        var animator = button.GetComponent<Animator>();
+        if (animator != null && animator.enabled) animator.enabled = false;
+
+        bool affordable = false;
+        if (PulseUpgradeButtons && upgrades != null)
+            foreach (ResourceUpgrade u in upgrades)
+                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost) { affordable = true; break; }
+
+        if (!pulsing) normal = button.localScale; // follows any change made while it's still
+        if (affordable)
+        {
+            pulsing = true;
+            float k = 1f + PulseAmount * 0.5f * (1f - Mathf.Cos(Time.unscaledTime * PulseSpeed * 2f * Mathf.PI));
+            button.localScale = normal * k;
+        }
+        else if (pulsing)
+        {
+            pulsing = false;
+            button.localScale = normal;
+        }
     }
 
     #region Click Actions and Animations
@@ -112,6 +262,11 @@ public class GameManager : MonoBehaviour {
     #endregion
 
     #region Update View 
+
+    // Shows the current data count again (after it went down, for example).
+    public void RefreshResourceUI() {
+        UpdateResourceUI();
+    }
     
     // Updates screen text with current total resources
     private void UpdateResourceUI() {
@@ -193,6 +348,7 @@ public class GameManager : MonoBehaviour {
         {
             // Execute the specific upgrade effect
             upgrade.ApplyUpgrade();
+            _timesBought[upgrade] = TimesBought(upgrade) + 1;
 
             // Deduct cost and update main resource text
             CurrentResourceCount -= upgrade.CurrentUpgradeCost;
@@ -203,6 +359,8 @@ public class GameManager : MonoBehaviour {
 
             // Update cost text on the button
             buttonRef.UpgradeButtonText.text =  Adding.FormatBytes(upgrade.CurrentUpgradeCost);
+
+            UpgradeBought?.Invoke(upgrade);
         }
     }
 

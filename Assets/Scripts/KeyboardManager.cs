@@ -37,8 +37,25 @@ public class KeyboardManager : MonoBehaviour
     public float MaxCorrectPitch = 2f;
     [Tooltip("Optional. Leave empty and the placeholder background effects are created on the laptop desktop.")]
     public StreakBackground StreakBackground;
+    [Tooltip("The laptop wallpaper changing with each streak tier, the white flash between tiers and the frame bursts.")]
+    public bool StreakBackgroundEffectsOn = true;
+    public StreakBackground.Settings StreakBackgroundEffects = new StreakBackground.Settings();
+    [Tooltip("The streak label's wave and its tier-up copies.")]
+    public StreakTextFx.Settings StreakTextEffects = new StreakTextFx.Settings();
     private readonly TypingStreak _streak = new TypingStreak();
     private StreakTextFx _streakFx;
+
+    [Header("Streak timer")]
+    [Tooltip("Seconds each correct key adds to the streak timer.")]
+    public float StreakSecondsPerKey = 1f;
+    [Tooltip("The most time the streak timer can hold. When it runs out, the streak drops to the previous tier.")]
+    public float StreakMaxSeconds = 4f;
+    [Tooltip("The thin bar under the streak that shows the time left.")]
+    public bool ShowStreakTimerBar = true;
+    [Tooltip("Played when the timer runs out, slowing down as it plays. Empty: the tier-up sound is used.")]
+    public AudioClip TierDownSound;
+    public float TierDownVolume = 1f;
+    private Image _streakTimerBar;
 
     [Header("Streak tier sounds")]
     [Tooltip("Played when reaching tiers 1 to 5 (streak 10 to 75).")]
@@ -89,8 +106,21 @@ public class KeyboardManager : MonoBehaviour
         UpdateStreakUI(false);
     }
 
+    private void Update()
+    {
+        // The timer stands still before the game starts and while the city view or an upgrade screen is open
+        // (no keys to type there).
+        if (!SceneTimer.timerIsRunning || !StreakBackground.ClickerVisible) return;
+        _streak.SecondsPerKey = StreakSecondsPerKey;
+        _streak.MaxSeconds = StreakMaxSeconds;
+        if (_streak.Tick(Time.deltaTime)) OnTierDown();
+        UpdateStreakTimerBar();
+    }
+
     public void OnKeyClick(string Letter)
     {
+        _streak.SecondsPerKey = StreakSecondsPerKey;
+        _streak.MaxSeconds = StreakMaxSeconds;
         if (Letter == TargetLetter)
         {
             bool tierUp = _streak.RegisterCorrect();
@@ -194,9 +224,60 @@ public class KeyboardManager : MonoBehaviour
         if (StreakBackground != null) StreakBackground.FrameBurst(tier, max);
     }
 
+    // The timer ran out: one tier down, with a sound that slows down.
+    private void OnTierDown()
+    {
+        SoundManager.PlayClipSlowingDown(TierDownSound != null ? TierDownSound : TierUpSound, TierDownVolume);
+        if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+        if (_streak.Count == 0)
+        {
+            OnStreakLost();
+            return;
+        }
+        UpdateStreakUI(false);
+        if (StreakText != null)
+        {
+            StreakText.color = StreakLostColor;
+            StreakText.DOColor(StreakColor, 0.6f);
+            StreakText.transform.DOShakePosition(0.3f, 8f);
+        }
+    }
+
+    // A thin bar under the streak text that empties as the streak timer runs down.
+    private void UpdateStreakTimerBar()
+    {
+        if (StreakText == null) return;
+        if (_streakTimerBar == null)
+        {
+            RectTransform text = StreakText.rectTransform;
+            Image track = PlaceholderShapes.AddImage(text.parent, "Streak Timer (placeholder)", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.45f), new Vector2(360f, 10f), Vector2.zero);
+            RectTransform t = track.rectTransform;
+            t.SetSiblingIndex(text.GetSiblingIndex() + 1);
+            t.anchorMin = text.anchorMin;
+            t.anchorMax = text.anchorMax;
+            t.pivot = new Vector2(0.5f, 1f);
+            t.localScale = new Vector3(Mathf.Sign(text.localScale.x) * Mathf.Abs(text.localScale.y), Mathf.Abs(text.localScale.y), 1f);
+            t.anchoredPosition = text.anchoredPosition + new Vector2(0f, -text.rect.height * text.pivot.y * Mathf.Abs(text.localScale.y) - 4f);
+            _streakTimerBar = PlaceholderShapes.AddImage(t, "Fill", PlaceholderShapes.Square, StreakColor, Vector2.zero, Vector2.zero);
+            RectTransform f = _streakTimerBar.rectTransform;
+            f.anchorMin = Vector2.zero;
+            f.anchorMax = Vector2.one;
+            f.pivot = new Vector2(0f, 0.5f);
+            f.offsetMin = f.offsetMax = Vector2.zero;
+        }
+        bool show = _streak.Count > 0 && ShowStreakTimerBar;
+        GameObject track2 = _streakTimerBar.transform.parent.gameObject;
+        if (track2.activeSelf != show) track2.SetActive(show);
+        if (!show) return;
+        float fraction = Mathf.Clamp01(_streak.TimeFraction);
+        _streakTimerBar.rectTransform.localScale = new Vector3(fraction, 1f, 1f);
+        _streakTimerBar.color = fraction < 0.3f ? StreakLostColor : StreakColor;
+    }
+
     private void EnsureStreakBackground()
     {
-        if (StreakBackground != null || ScreenLetter == null) return;
+        if (StreakBackground != null) StreakBackground.Config = StreakBackgroundEffects;
+        if (StreakBackground != null || ScreenLetter == null || !StreakBackgroundEffectsOn) return;
 
         Canvas canvas = ScreenLetter.canvas != null ? ScreenLetter.canvas.rootCanvas : null;
         Transform background = canvas != null ? canvas.transform.Find("Background") : null;
@@ -204,6 +285,7 @@ public class KeyboardManager : MonoBehaviour
         if (backgroundImage == null) return;
 
         StreakBackground = StreakBackground.Create(backgroundImage);
+        StreakBackground.Config = StreakBackgroundEffects;
         StreakBackground.Font = ScreenLetter.font;
     }
 
@@ -215,6 +297,7 @@ public class KeyboardManager : MonoBehaviour
         if (StreakText == null) return;
         _streakFx = StreakText.GetComponent<StreakTextFx>();
         if (_streakFx == null) _streakFx = StreakText.gameObject.AddComponent<StreakTextFx>();
+        _streakFx.Config = StreakTextEffects;
     }
 
     private void CreateStreakTextIfMissing()

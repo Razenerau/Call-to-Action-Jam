@@ -31,18 +31,54 @@ public class EnemyController : MonoBehaviour
     public Color RefundTextColor = new Color(0.22f, 1f, 0f, 1f);
 
     [Header("Protests (humans stealing data in the city)")]
-    [Tooltip("Seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
+    [Tooltip("On: a protest every few minutes (the two numbers below), so the player visits the city about once " +
+             "every 3 to 5 minutes. Off: the old random rolls every Spawn Interval seconds, with Spawn Rate.")]
+    public bool UseProtestClock = true;
+    [Tooltip("Seconds from one protest to the next, picked at random between the two.")]
+    public float MinSecondsBetweenProtests = 180f;
+    public float MaxSecondsBetweenProtests = 300f;
+    [Tooltip("The clock to the next protest only runs while nobody is protesting.")]
+    public bool WaitForProtestToEnd = true;
+    [Tooltip("Old rolls only: seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
     public float StealPerSecond = 0.02f;
-    [Tooltip("At most this many protests at once.")]
+    [Tooltip("No new protest starts while this many humans or more are protesting.")]
     public int MaxProtesters = 5;
     [Tooltip("Every kill also gives this many seconds of passive data (times the kill data boost).")]
     public float KillRewardSeconds = 3f;
 
+    [Header("Dragging")]
+    [Tooltip("The arrow that holds an NPC while you drag it (Sprites/Drag Cursor). Filled in by itself in the editor.")]
+    public Sprite DragCursor;
+
     public static event System.Action ProtestStarted;
+    // Data taken by protesters in one tick (for the counter shake and the falling numbers).
+    public static event System.Action<BigDouble> DataStolen;
 
     private float _spawnTimer;
+    private float _nextProtest = -1f;
+
+    public Sprite DragCursorSprite
+    {
+        get
+        {
+#if UNITY_EDITOR
+            if (DragCursor == null) DragCursor = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(DragCursorPath);
+#endif
+            return DragCursor;
+        }
+    }
+
+    private const string DragCursorPath = "Assets/Sprites/Drag Cursor.png";
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        // Picks the sprite up by itself, so it's saved with the scene the next time the scene is saved.
+        if (DragCursor == null) DragCursor = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>(DragCursorPath);
+    }
+#endif
 
     private void Awake()
     {
@@ -105,21 +141,45 @@ public class EnemyController : MonoBehaviour
             }
         }
     }
-    private void Update()
+    // The protest clock. Called every frame by the city (CityRunner), which keeps running while the upgrade
+    // menus are open: this object sits under MainGame, which those menus switch off.
+    public void Tick(float dt)
     {
         if (!SceneTimer.timerIsRunning) return;
-        _spawnTimer += Time.deltaTime;
+        if (UseProtestClock)
+        {
+            // Counts down only once the city is open to the player, and (by default) while nobody protests.
+            CityManager city = CityManager.Instance;
+            if (city == null || !city.CityAvailable || city.View == null || city.View.Street == null) return;
+            if (_nextProtest < 0f) _nextProtest = NextProtestWait();
+            if (WaitForProtestToEnd && city.View.Street.ProtesterCount > 0) return;
+            _nextProtest -= dt;
+            if (_nextProtest > 0f) return;
+            _nextProtest = NextProtestWait();
+            StartProtest();
+            return;
+        }
+        _spawnTimer += dt;
         if (_spawnTimer < SpawnInterval) return;
         _spawnTimer = 0f;
         SpawnEnemy();
     }
 
-    // Rolls for a new protest: a human of an unlocked district starts stealing data somewhere in the city.
+    private float NextProtestWait() =>
+        Random.Range(MinSecondsBetweenProtests, Mathf.Max(MinSecondsBetweenProtests, MaxSecondsBetweenProtests));
+
+    // Only when the city isn't there to drive the clock.
+    private void Update()
+    {
+        if (!CityRunner.Running) Tick(Time.deltaTime);
+    }
+
+    // Rolls for a new protest: a group of humans of an unlocked district start stealing data together.
     public void SpawnEnemy()
     {
         if (!SceneTimer.timerIsRunning) return;
         CityManager city = CityManager.Instance;
-        if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return;
+        if (city == null || !city.IsReady || !city.CityAvailable || city.View == null || city.View.Street == null) return;
         StreetView street = city.View.Street;
         if (street.ProtesterCount >= MaxProtesters) return;
 
@@ -129,19 +189,41 @@ public class EnemyController : MonoBehaviour
             else if (4 <= Random.Range(0, 101)) SpawnRate++;
             return;
         }
+        StartProtest();
+    }
 
-        int district = city.Model.TakeHumanForClicker();
+    // Starts a protest now: a group of humans of an unlocked district start stealing data together.
+    public void StartProtest()
+    {
+        if (!SceneTimer.timerIsRunning) return;
+        CityManager city = CityManager.Instance;
+        if (city == null || !city.IsReady || !city.CityAvailable || city.View == null || city.View.Street == null) return;
+        StreetView street = city.View.Street;
+        if (street.ProtesterCount >= MaxProtesters) return;
+
+        // A group: bigger with every area unlocked (CityManager's protest sizes).
+        int district = city.Model.PickBusyDistrict();
         if (district < 0) return;
-        street.StartProtest(district);
-        ProtestStarted?.Invoke();
+        if (street.StartGroupProtest(district, city.ProtestSize) > 0) ProtestStarted?.Invoke();
+    }
+
+    // A group of humans from one district start protesting together, right next to each other
+    // (the first protest after buying Key Loggers). Returns how many joined.
+    public int StartGroupProtest(int district, int count)
+    {
+        CityManager city = CityManager.Instance;
+        if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
+        int joined = city.View.Street.StartGroupProtest(district, count);
+        if (joined > 0) ProtestStarted?.Invoke();
+        return joined;
     }
 
     // What a kill pays: the data the human stole back with a bonus, plus a few seconds of passive data,
-    // all times the kill data boost. Returns the amount given.
-    public BigDouble RewardKill(BigDouble stolen)
+    // all times the kill data boost and the chain kill bonus. Returns the amount given.
+    public BigDouble RewardKill(BigDouble stolen, double chainBonus = 1.0)
     {
         if (GameManager.instance == null) return 0;
-        BigDouble reward = (stolen * KillRefundMultiplier + GameManager.instance.CurrentResourcePerSecond * KillRewardSeconds) * Boosts.Kill;
+        BigDouble reward = (stolen * KillRefundMultiplier + GameManager.instance.CurrentResourcePerSecond * KillRewardSeconds) * Boosts.Kill * chainBonus;
         if (reward > 0) GameManager.instance.RecoverStolenData(stolen, reward);
         return reward;
     }
@@ -195,6 +277,11 @@ public class EnemyController : MonoBehaviour
     // (protesters being carried to a kill spot don't steal).
     void FixedUpdate()
     {
+        if (!CityRunner.Running) FixedTick(Time.fixedDeltaTime);
+    }
+
+    public void FixedTick(float dt)
+    {
         CityManager city = CityManager.Instance;
         StreetView street = city != null && city.View != null ? city.View.Street : null;
         if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning)
@@ -204,10 +291,15 @@ public class EnemyController : MonoBehaviour
         }
 
         EachEnemyRate = GameManager.instance.CurrentResourceCount * StealPerSecond;
-        BigDouble stolenPerEnemy = EachEnemyRate * Time.fixedDeltaTime;
+        BigDouble stolenPerEnemy = EachEnemyRate * dt;
         int stealing = street.Steal(stolenPerEnemy);
         ReductionRate = stolenPerEnemy * stealing;
-        if (stealing > 0) GameManager.instance.CurrentResourceCount -= ReductionRate;
+        if (stealing > 0)
+        {
+            GameManager.instance.CurrentResourceCount -= ReductionRate;
+            GameManager.instance.RefreshResourceUI();
+            DataStolen?.Invoke(ReductionRate);
+        }
     }
 
     private IEnumerator BloodSplash(Vector3 pos)
