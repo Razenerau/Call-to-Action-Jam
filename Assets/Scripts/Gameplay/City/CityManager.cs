@@ -11,6 +11,9 @@ using UnityEngine.Networking;
 // Real streets come from OpenStreetMap: baked into the game when available, otherwise downloaded. If that
 // fails, a made-up city with the same name is used. Districts unlock as data is mined, humans of the
 // unlocked districts start protests (EnemyController), and once nobody is left the player moves on.
+// The city view stays closed until the player buys the "Key Loggers" upgrade; a few seconds later a group
+// of 3 to 6 humans starts the first protest in the starting district. Untick LockCityUntilUpgrade to have
+// the city open from the start instead.
 // EnemyController adds this by itself when the scene doesn't have one. Add it to a scene object
 // yourself to tune the numbers below in the Inspector.
 public class CityManager : MonoBehaviour
@@ -22,6 +25,17 @@ public class CityManager : MonoBehaviour
 
     [Tooltip("Without the campaign: show the city picker at the start. Off: a made-up city is used straight away.")]
     public bool AskForCity = true;
+
+    [Header("Opening the city")]
+    [Tooltip("Keep the city view (and protests) off until the player buys the upgrade below. Off: the city is open from the start.")]
+    public bool LockCityUntilUpgrade = true;
+    [Tooltip("The title of the upgrade that opens the city.")]
+    public string UnlockUpgradeTitle = "Key Loggers";
+    [Tooltip("Seconds after buying it before the first protest starts.")]
+    public float FirstProtestDelay = 4f;
+    [Tooltip("How many humans take part in that first protest (picked at random between the two).")]
+    public int FirstProtestMin = 3;
+    public int FirstProtestMax = 6;
 
     [Header("Districts")]
     [Tooltip("Data to mine in a neighborhood (after arriving) to unlock the second district. The first is open from the start.")]
@@ -66,6 +80,12 @@ public class CityManager : MonoBehaviour
     public bool CampaignWon { get; private set; }
     public bool InCampaign => Campaign && !CampaignWon && Neighborhood != null;
 
+    // False until the player buys Key Loggers (always true with LockCityUntilUpgrade off).
+    public bool CityAvailable => !LockCityUntilUpgrade || _cityUnlocked;
+
+    private CityRunner _runner;
+    private bool _cityUnlocked;
+    private float _lockedHintTimer;
     private CityPicker _picker;
     private bool _loading;
     private bool _initialized;
@@ -86,11 +106,68 @@ public class CityManager : MonoBehaviour
         if (_initialized) return;
         _initialized = true;
         Instance = this;
+
+        // Runs the city from an object that the upgrade menus don't switch off (see CityRunner).
+        var host = new GameObject("City (runtime)");
+        _runner = host.AddComponent<CityRunner>();
+        _runner.City = this;
+        GameManager.UpgradeBought += OnUpgradeBought;
     }
 
     private void OnDestroy()
     {
+        GameManager.UpgradeBought -= OnUpgradeBought;
+        if (_runner != null) Destroy(_runner.gameObject);
         if (Instance == this) Instance = null;
+    }
+
+    // The object that runs the city's every-frame work and timed routines.
+    public GameObject Host => _runner != null ? _runner.gameObject : gameObject;
+
+    // Starts a timed routine that keeps going while the upgrade menus are open.
+    public Coroutine Run(IEnumerator routine) => _runner != null ? _runner.StartCoroutine(routine) : StartCoroutine(routine);
+
+    // For a button's On Click in the Inspector (for example an invisible button over the whole monitor):
+    // opens the city view, once the player has bought Key Loggers.
+    public void OpenCity()
+    {
+        if (View == null || !IsReady) return;
+        if (!CityAvailable)
+        {
+            if (_lockedHintTimer <= 0f)
+            {
+                _lockedHintTimer = 4f;
+                View.ShowToast($"Buy {UnlockUpgradeTitle} to hack into the city");
+            }
+            return;
+        }
+        View.Open();
+    }
+
+    private void OnUpgradeBought(ResourceUpgrade upgrade)
+    {
+        if (_cityUnlocked || upgrade == null || string.IsNullOrEmpty(UnlockUpgradeTitle)) return;
+        if (!string.Equals(upgrade.Title?.Trim(), UnlockUpgradeTitle.Trim(), System.StringComparison.OrdinalIgnoreCase)) return;
+        _cityUnlocked = true;
+        if (!LockCityUntilUpgrade) return;
+        if (View != null)
+            View.ShowAd("CITY VIEW UNLOCKED", $"Your key loggers reached {(Model != null ? Model.CityName : "the city")}.\nTap the laptop screen to go there.",
+                new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
+        Run(FirstProtest());
+    }
+
+    // A few seconds after Key Loggers: a group of humans protests in the starting district.
+    private IEnumerator FirstProtest()
+    {
+        float wait = FirstProtestDelay;
+        while (wait > 0f || !SceneTimer.timerIsRunning || !IsReady || _loading)
+        {
+            wait -= Time.deltaTime;
+            yield return null;
+        }
+        if (EnemyController.Instance == null || Map == null) yield break;
+        int count = Random.Range(Mathf.Max(1, FirstProtestMin), Mathf.Max(FirstProtestMin, FirstProtestMax) + 1);
+        EnemyController.Instance.StartGroupProtest(Map.StartDistrict, count);
     }
 
     private void Start()
@@ -105,7 +182,7 @@ public class CityManager : MonoBehaviour
 
         Canvas canvas = View.Canvas;
         _picker = CityPicker.Create(canvas, View.Font);
-        _picker.Chosen += choice => { if (!_loading) StartCoroutine(Load(choice)); };
+        _picker.Chosen += choice => { if (!_loading) Run(Load(choice)); };
         if (Campaign) StartStage(0);
     }
 
@@ -116,11 +193,13 @@ public class CityManager : MonoBehaviour
         Stage = stage;
         Borough = borough;
         Neighborhood = hood;
-        StartCoroutine(Load(hood));
+        Run(Load(hood));
     }
 
-    private void Update()
+    // Every frame, from CityRunner.
+    public void Tick()
     {
+        _lockedHintTimer -= Time.deltaTime;
         if (Model == null) return;
         Model.UpdateUnlocks(TotalDataMined());
         if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
@@ -449,6 +528,8 @@ public class CityManager : MonoBehaviour
 
     private void OnDistrictUnlocked(int district)
     {
-        if (View != null) View.ShowToast($"New district unlocked: {Model.Districts[district].Name}");
+        // Before Key Loggers the city isn't there yet, so its districts open quietly.
+        if (View == null || !CityAvailable) return;
+        View.ShowAd("NEW AREA UNLOCKED", $"{Model.Districts[district].Name} is open.\nIts humans are waiting.", new Color(0.2f, 0.7f, 0.35f), 5f, OpenCity);
     }
 }

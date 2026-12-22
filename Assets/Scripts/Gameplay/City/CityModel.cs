@@ -98,6 +98,17 @@ public class CityModel
         return -1;
     }
 
+    // Sends one human of this district out to protest. False if it's locked or nobody is walking around there.
+    public bool TakeHumanFrom(int district)
+    {
+        if (district < 0 || district >= Districts.Count) return false;
+        CityDistrict d = Districts[district];
+        if (!d.Unlocked || d.InCity <= 0) return false;
+        d.OnClicker++;
+        Changed?.Invoke();
+        return true;
+    }
+
     // A human from this district died, on the clicker or in the city.
     public void Kill(int district, bool wasOnClicker)
     {

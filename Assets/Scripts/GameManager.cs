@@ -51,6 +51,12 @@ public class GameManager : MonoBehaviour {
     // Bonus resources added to every manual click
     public BigDouble ResourcePerClickUpgrade; //{ get;  set; }
 
+    // Fired after every upgrade purchase (the city opens when "Key Loggers" is bought, see CityManager).
+    public static event System.Action<ResourceUpgrade> UpgradeBought;
+
+    // The data counter at the top of the screen (shaken when protesters steal data).
+    public TextMeshProUGUI ResourceCountText => _resourceCountText;
+
     // Awake runs before Start when the scene loads
     private void Awake()
     {
@@ -112,6 +118,11 @@ public class GameManager : MonoBehaviour {
     #endregion
 
     #region Update View 
+
+    // Shows the current data count again (after it went down, for example).
+    public void RefreshResourceUI() {
+        UpdateResourceUI();
+    }
     
     // Updates screen text with current total resources
     private void UpdateResourceUI() {
@@ -203,6 +214,8 @@ public class GameManager : MonoBehaviour {
 
             // Update cost text on the button
             buttonRef.UpgradeButtonText.text =  Adding.FormatBytes(upgrade.CurrentUpgradeCost);
+
+            UpgradeBought?.Invoke(upgrade);
         }
     }
 

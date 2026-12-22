@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using BreakInfinity;
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
@@ -11,8 +12,10 @@ using UnityEngine.UI;
 // You walk the streets up close (StreetView) as a pigeon. The round minimap in the corner shows the area
 // around you and any protests; tap it for the big map, which you drag around and where you tap a pigeon in
 // an unlocked district to teleport there. Locked areas only show as fading outlines (MapPainter).
-// On the clicker screen a "PROTEST DETECTED" banner shows while humans are stealing data, and a row of
-// timers shows the active power-ups. All art is placeholder shapes made in code.
+// News pops up like ads: a window at a random spot with a bar on top that runs down until it closes
+// (ShowAd). While humans protest, small "!" windows keep popping up over the clicker screen, and every
+// second of stealing shakes the data counter and drops a red "-amount" under it. A row of timers shows the
+// active power-ups. All art is placeholder shapes made in code.
 public class CityView : MonoBehaviour
 {
     public const float MinimapSize = 250f;         // canvas units across the round minimap
@@ -54,8 +57,12 @@ public class CityView : MonoBehaviour
     private readonly List<RectTransform> _miniDots = new List<RectTransform>();
     private readonly List<RectTransform> _bigDots = new List<RectTransform>();
 
-    private RectTransform _banner;
-    private TextMeshProUGUI _bannerText;
+    private RectTransform _adLayer;
+    private readonly List<RectTransform> _alerts = new List<RectTransform>();
+    private float _alertTimer;
+    private BigDouble _stolenSinceShake;
+    private float _stealTimer;
+    private TextMeshProUGUI _openHint;
     private RectTransform _boostBar;
     private readonly List<(Image back, TextMeshProUGUI text)> _boostPills = new List<(Image, TextMeshProUGUI)>();
 
@@ -91,7 +98,8 @@ public class CityView : MonoBehaviour
             return null;
         }
 
-        var view = city.gameObject.AddComponent<CityView>();
+        // On the city's runner, so it keeps updating while the upgrade menus are open.
+        var view = city.Host.AddComponent<CityView>();
         view._city = city;
         view._canvas = canvas;
         view._background = background;
@@ -167,7 +175,7 @@ public class CityView : MonoBehaviour
         open.rectTransform.anchorMin = StreakBackground.DesktopMin;
         open.rectTransform.anchorMax = StreakBackground.DesktopMax;
         open.rectTransform.offsetMin = open.rectTransform.offsetMax = Vector2.zero;
-        open.gameObject.AddComponent<Button>().onClick.AddListener(Open);
+        open.gameObject.AddComponent<Button>().onClick.AddListener(_city.OpenCity);
 
         TextMeshProUGUI hint = NewText(open.transform, "Hint", 22, TextAlignmentOptions.BottomLeft);
         hint.text = "tap the screen: city view";
@@ -177,6 +185,7 @@ public class CityView : MonoBehaviour
         hint.rectTransform.pivot = Vector2.zero;
         hint.rectTransform.sizeDelta = new Vector2(-20f, 40f);
         hint.rectTransform.anchoredPosition = new Vector2(10f, 6f);
+        _openHint = hint;
     }
 
     private void BuildController(int siblingIndex)
@@ -336,21 +345,13 @@ public class CityView : MonoBehaviour
         _bigMap.gameObject.SetActive(false);
     }
 
-    // The "PROTEST DETECTED" banner over the laptop screen, and the power-up timers.
+    // The layer the ads and "!" windows pop up on, and the power-up timers.
     private void BuildBannerAndBoosts()
     {
-        Image banner = PlaceholderShapes.AddImage(_canvas.transform, "Protest Banner (placeholder)", PlaceholderShapes.Square, new Color(0.8f, 0.08f, 0.1f, 0.92f), new Vector2(700f, 120f), Vector2.zero);
-        banner.raycastTarget = true;
-        banner.gameObject.AddComponent<Button>().onClick.AddListener(Open);
-        _banner = banner.rectTransform;
-        PlaceholderShapes.AddImage(_banner, "Border", PlaceholderShapes.Ring, new Color(1f, 0.9f, 0.3f, 0f), Vector2.zero, Vector2.zero);
-        _bannerText = NewText(_banner, "Text", 40, TextAlignmentOptions.Center);
-        Stretch(_bannerText.rectTransform);
-        _bannerText.rectTransform.offsetMin = new Vector2(16f, 6f);
-        _bannerText.rectTransform.offsetMax = new Vector2(-16f, -6f);
-        banner.DOFade(0.6f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetTarget(_banner);
-        _banner.gameObject.SetActive(false);
+        _adLayer = NewRect(_canvas.transform, "Ads (placeholder)");
+        Stretch(_adLayer);
         EnemyController.ProtestStarted += OnProtestStarted;
+        EnemyController.DataStolen += OnDataStolen;
 
         _boostBar = NewRect(_canvas.transform, "Power-ups (placeholder)");
         _boostBar.sizeDelta = new Vector2(700f, 54f);
@@ -370,19 +371,20 @@ public class CityView : MonoBehaviour
     private void OnDestroy()
     {
         EnemyController.ProtestStarted -= OnProtestStarted;
+        EnemyController.DataStolen -= OnDataStolen;
     }
 
     private void OnProtestStarted()
     {
-        if (_banner == null) return;
-        _banner.DOKill(true);
-        _banner.localScale = Vector3.one;
-        _banner.DOPunchScale(Vector3.one * 0.12f, 0.4f, 8).SetTarget(_banner);
-        Image back = _banner.GetComponent<Image>();
-        back.DOKill();
-        back.color = new Color(0.8f, 0.08f, 0.1f, 0.92f);
-        back.DOFade(0.6f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetTarget(_banner);
-        if (IsOpen) ShowToast("Protest detected! Check the map");
+        if (_city == null) return;
+        if (IsOpen)
+        {
+            ShowToast("Protest detected! Check the map");
+            return;
+        }
+        int protests = _street != null ? _street.ProtesterCount : 1;
+        string who = protests == 1 ? "1 human is" : $"{protests} humans are";
+        ShowAd("PROTEST DETECTED", $"{who} stealing your data.\nTap here to stop them!", new Color(0.85f, 0.12f, 0.12f), 6f, _city.OpenCity);
     }
 
     private void PunchBoostBar()
@@ -478,8 +480,9 @@ public class CityView : MonoBehaviour
 
     public void Open()
     {
-        if (IsOpen || !SceneTimer.timerIsRunning || _city.Model == null || _city.Map == null) return;
+        if (IsOpen || !SceneTimer.timerIsRunning || _city.Model == null || _city.Map == null || !_city.CityAvailable) return;
         IsOpen = true;
+        ClearAlerts();
         _root.gameObject.SetActive(true);
         _controller.gameObject.SetActive(true);
         FitToScreen();
@@ -673,7 +676,11 @@ public class CityView : MonoBehaviour
 
     private void Update()
     {
+        // A City View added to an object by hand does nothing: CityManager makes the one that's used.
+        if (_city == null) { enabled = false; return; }
         UpdateBannerAndBoosts();
+        UpdateAlerts(Time.deltaTime);
+        UpdateStealFeedback(Time.deltaTime);
         if (!IsOpen) return;
 
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -699,24 +706,15 @@ public class CityView : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (_city == null) return;
         if (IsOpen) FitToScreen();
         if (_dirty && _city.Model != null) RefreshDistricts();
     }
 
-    // The protest banner shows on the clicker screen while anyone is protesting; tap it to go and stop them.
+    // The power-up timers (and the "tap the screen" hint, only once the city is open to the player).
     private void UpdateBannerAndBoosts()
     {
-        int protests = _city.Model != null && _street != null ? _street.ProtesterCount : 0;
-        bool show = protests > 0 && !IsOpen && SceneTimer.timerIsRunning;
-        if (show != _banner.gameObject.activeSelf) _banner.gameObject.SetActive(show);
-        if (show)
-        {
-            PlaceOnMonitor(_banner, new Vector2(0.5f, 1f), new Vector2(0f, -80f));
-            _banner.sizeDelta = new Vector2(Mathf.Min(760f, _monitorArea.rect.width - 40f), 130f);
-            _banner.SetAsLastSibling();
-            string who = protests == 1 ? "1 human is" : $"{protests} humans are";
-            _bannerText.text = $"<size=120%><b>PROTEST DETECTED</b></size>\n{who} stealing your data. Tap to stop them";
-        }
+        if (_openHint != null && _openHint.gameObject.activeSelf != _city.CityAvailable) _openHint.gameObject.SetActive(_city.CityAvailable);
 
         bool any = false;
         float x = 0f;
@@ -841,6 +839,232 @@ public class CityView : MonoBehaviour
         int protests = _street.ProtesterCount;
         string alarm = protests > 0 ? $"   <color=#FF5544>PROTEST: {protests}</color>" : "";
         _header.text = $"{model.CityName}: {total} humans left{place}{alarm}";
+    }
+
+    #endregion
+
+    #region Ads, alerts and the data counter
+
+    // News pops up like an ad: a window at a random spot over the game, with a bar on top that runs down
+    // until it closes. Tapping it runs onTap (if any) and closes it.
+    public void ShowAd(string title, string message, Color color, float lifetime, System.Action onTap)
+    {
+        if (_adLayer == null) return;
+        Vector2 size = new Vector2(640f, 280f);
+        RectTransform ad = MakeWindow("Ad: " + title, title, size, color, lifetime, 30f, out RectTransform body);
+        TextMeshProUGUI text = NewText(body, "Message", 36, TextAlignmentOptions.Center);
+        text.text = message;
+        Stretch(text.rectTransform);
+        text.rectTransform.offsetMin = new Vector2(24f, 14f);
+        text.rectTransform.offsetMax = new Vector2(-24f, -10f);
+        ad.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            onTap?.Invoke();
+            CloseWindow(ad);
+        });
+        PlaceRandomly(ad, size);
+    }
+
+    // Small "!" windows keep popping up over the clicker screen while anyone is protesting.
+    private void UpdateAlerts(float dt)
+    {
+        _alerts.RemoveAll(a => a == null);
+        int protests = _city.Model != null && _street != null ? _street.ProtesterCount : 0;
+        bool show = protests > 0 && !IsOpen && SceneTimer.timerIsRunning && _city.CityAvailable;
+        if (!show)
+        {
+            _alertTimer = 0.4f;
+            return;
+        }
+        _alertTimer -= dt;
+        if (_alertTimer > 0f || _alerts.Count >= 2 + Mathf.Min(protests, 4)) return;
+        _alertTimer = Random.Range(0.7f, 1.6f);
+
+        Vector2 size = new Vector2(170f, 150f);
+        RectTransform alert = MakeWindow("Protest Alert", "", size, new Color(0.9f, 0.15f, 0.12f), Random.Range(2.5f, 3.8f), 22f, out RectTransform body);
+        TextMeshProUGUI mark = NewText(body, "!", 96, TextAlignmentOptions.Center);
+        mark.text = "!";
+        mark.fontStyle = FontStyles.Bold;
+        mark.color = new Color(1f, 0.85f, 0.2f);
+        Stretch(mark.rectTransform);
+        mark.rectTransform.DOScale(1.15f, 0.3f).SetLoops(-1, LoopType.Yoyo).SetTarget(alert);
+        alert.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            CloseWindow(alert);
+            _city.OpenCity();
+        });
+        PlaceRandomly(alert, size);
+        _alerts.Add(alert);
+    }
+
+    private void ClearAlerts()
+    {
+        foreach (RectTransform alert in _alerts) CloseWindow(alert);
+        _alerts.Clear();
+    }
+
+    // A window: a see-through dark box with a colored title bar and, on top, a bar that runs down over
+    // `lifetime` seconds before the window closes by itself.
+    private RectTransform MakeWindow(string name, string title, Vector2 size, Color color, float lifetime, float titleSize, out RectTransform body)
+    {
+        _adLayer.SetAsLastSibling();
+        Image back = PlaceholderShapes.AddImage(_adLayer, name, PlaceholderShapes.Square, new Color(0.05f, 0.05f, 0.08f, 0.78f), size, Vector2.zero);
+        back.raycastTarget = true;
+        RectTransform window = back.rectTransform;
+        window.anchorMin = window.anchorMax = new Vector2(0.5f, 0.5f);
+        var outline = back.gameObject.AddComponent<Outline>();
+        outline.effectColor = new Color(color.r, color.g, color.b, 0.9f);
+        outline.effectDistance = new Vector2(3f, -3f);
+        back.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
+        var group = back.gameObject.AddComponent<CanvasGroup>();
+
+        const float lifeHeight = 10f;
+        float barHeight = titleSize + 18f;
+        Image bar = PlaceholderShapes.AddImage(window, "Title Bar", PlaceholderShapes.Square, new Color(color.r, color.g, color.b, 0.95f), Vector2.zero, Vector2.zero);
+        bar.rectTransform.anchorMin = new Vector2(0f, 1f);
+        bar.rectTransform.anchorMax = new Vector2(1f, 1f);
+        bar.rectTransform.pivot = new Vector2(0.5f, 1f);
+        bar.rectTransform.sizeDelta = new Vector2(0f, barHeight);
+        bar.rectTransform.anchoredPosition = new Vector2(0f, -lifeHeight);
+        if (!string.IsNullOrEmpty(title))
+        {
+            TextMeshProUGUI titleText = NewText(bar.transform, "Title", titleSize, TextAlignmentOptions.Left);
+            titleText.text = $"<b>{title}</b>";
+            Stretch(titleText.rectTransform);
+            titleText.rectTransform.offsetMin = new Vector2(16f, 0f);
+            titleText.rectTransform.offsetMax = new Vector2(-60f, 0f);
+        }
+        TextMeshProUGUI x = NewText(bar.transform, "X", titleSize, TextAlignmentOptions.Right);
+        x.text = "x";
+        Stretch(x.rectTransform);
+        x.rectTransform.offsetMax = new Vector2(-12f, 0f);
+
+        // The lifetime bar: full when the window appears, empty when it goes.
+        Image track = PlaceholderShapes.AddImage(window, "Lifetime", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.6f), Vector2.zero, Vector2.zero);
+        track.rectTransform.anchorMin = new Vector2(0f, 1f);
+        track.rectTransform.anchorMax = new Vector2(1f, 1f);
+        track.rectTransform.pivot = new Vector2(0.5f, 1f);
+        track.rectTransform.sizeDelta = new Vector2(0f, lifeHeight);
+        Image fill = PlaceholderShapes.AddImage(track.transform, "Fill", PlaceholderShapes.Square, new Color(1f, 0.95f, 0.5f), Vector2.zero, Vector2.zero);
+        fill.rectTransform.anchorMin = Vector2.zero;
+        fill.rectTransform.anchorMax = Vector2.one;
+        fill.rectTransform.pivot = new Vector2(0f, 0.5f);
+        fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
+        fill.rectTransform.DOScaleX(0f, lifetime).SetEase(Ease.Linear).SetTarget(window).OnComplete(() => CloseWindow(window));
+
+        body = NewRect(window, "Body");
+        body.anchorMin = Vector2.zero;
+        body.anchorMax = Vector2.one;
+        body.offsetMin = Vector2.zero;
+        body.offsetMax = new Vector2(0f, -(lifeHeight + barHeight));
+
+        // Pops in.
+        window.localScale = Vector3.one * 0.4f;
+        group.alpha = 0f;
+        window.DOScale(1f, 0.25f).SetEase(Ease.OutBack).SetTarget(window);
+        group.DOFade(1f, 0.12f).SetTarget(window);
+        return window;
+    }
+
+    private void CloseWindow(RectTransform window)
+    {
+        if (window == null) return;
+        var group = window.GetComponent<CanvasGroup>();
+        if (group != null)
+        {
+            if (!group.blocksRaycasts) return; // already closing
+            group.blocksRaycasts = false;
+        }
+        DOTween.Kill(window);
+        if (group != null) group.DOFade(0f, 0.15f);
+        window.DOScale(0.7f, 0.15f).OnComplete(() => { if (window != null) Destroy(window.gameObject); });
+        _alerts.Remove(window);
+    }
+
+    // Somewhere over the game above the keyboard, trying not to cover the other windows.
+    private void PlaceRandomly(RectTransform window, Vector2 size)
+    {
+        Rect area = _adLayer.rect;
+        float bottom = area.yMin + area.height * 0.35f;
+        if (_keys.Count > 0)
+        {
+            float top = float.MinValue;
+            var corners = new Vector3[4];
+            foreach (RectTransform key in _keys)
+            {
+                if (key == null) continue;
+                key.GetWorldCorners(corners);
+                top = Mathf.Max(top, _adLayer.InverseTransformPoint(corners[1]).y);
+            }
+            if (top > float.MinValue) bottom = top + 10f;
+        }
+        float xMin = area.xMin + size.x * 0.5f + 20f, xMax = area.xMax - size.x * 0.5f - 20f;
+        float yMin = bottom + size.y * 0.5f, yMax = area.yMax - size.y * 0.5f - 30f;
+        if (xMax < xMin) xMin = xMax = area.center.x;
+        if (yMax < yMin) yMin = yMax = (area.center.y + area.yMax) * 0.5f;
+
+        Vector2 best = new Vector2(Random.Range(xMin, xMax), Random.Range(yMin, yMax));
+        float bestOverlap = float.MaxValue;
+        for (int attempt = 0; attempt < 10 && bestOverlap > 0f; attempt++)
+        {
+            Vector2 p = new Vector2(Random.Range(xMin, xMax), Random.Range(yMin, yMax));
+            var r = new Rect(p - size * 0.5f, size);
+            float overlap = 0f;
+            for (int i = 0; i < _adLayer.childCount; i++)
+            {
+                var other = _adLayer.GetChild(i) as RectTransform;
+                if (other == null || other == window) continue;
+                var o = new Rect(other.anchoredPosition - other.sizeDelta * 0.5f, other.sizeDelta);
+                float w = Mathf.Min(r.xMax, o.xMax) - Mathf.Max(r.xMin, o.xMin), h = Mathf.Min(r.yMax, o.yMax) - Mathf.Max(r.yMin, o.yMin);
+                if (w > 0f && h > 0f) overlap += w * h;
+            }
+            if (overlap < bestOverlap) { bestOverlap = overlap; best = p; }
+        }
+        window.anchoredPosition = best;
+    }
+
+    private void OnDataStolen(BigDouble amount)
+    {
+        _stolenSinceShake += amount;
+    }
+
+    // Once a second while data is being stolen: the counter shakes and a red "-amount" drops out of it.
+    private void UpdateStealFeedback(float dt)
+    {
+        _stealTimer -= dt;
+        if (_stealTimer > 0f || _stolenSinceShake <= 0) return;
+        _stealTimer = 1f;
+        BigDouble amount = _stolenSinceShake;
+        _stolenSinceShake = 0;
+
+        TextMeshProUGUI counter = GameManager.instance != null ? GameManager.instance.ResourceCountText : null;
+        if (counter == null || !counter.gameObject.activeInHierarchy) return;
+        RectTransform rt = counter.rectTransform;
+        DOTween.Kill(rt, true);
+        Vector2 home = rt.anchoredPosition;
+        Color color = counter.color;
+        rt.DOShakeAnchorPos(0.35f, new Vector2(16f, 7f), 30).SetTarget(rt);
+        counter.color = Color.Lerp(color, new Color(1f, 0.2f, 0.2f, color.a), 0.8f);
+        counter.DOColor(color, 0.4f).SetTarget(rt);
+
+        var go = new GameObject("Stolen Data", typeof(RectTransform));
+        var drop = go.AddComponent<TextMeshProUGUI>();
+        RectTransform d = drop.rectTransform;
+        d.SetParent(rt.parent, false);
+        d.anchorMin = rt.anchorMin;
+        d.anchorMax = rt.anchorMax;
+        d.pivot = rt.pivot;
+        d.sizeDelta = rt.sizeDelta;
+        d.anchoredPosition = home + new Vector2(0f, -rt.rect.height * 0.7f);
+        drop.font = counter.font;
+        drop.fontSize = counter.fontSize * 0.6f;
+        drop.enableAutoSizing = false;
+        drop.alignment = counter.alignment;
+        drop.raycastTarget = false;
+        drop.color = new Color(1f, 0.25f, 0.2f);
+        drop.text = "-" + Adding.FormatBytes(amount);
+        d.DOAnchorPosY(d.anchoredPosition.y - 120f, 1.1f).SetEase(Ease.OutQuad);
+        drop.DOFade(0f, 0.5f).SetDelay(0.6f).OnComplete(() => { if (go != null) Destroy(go); });
     }
 
     #endregion

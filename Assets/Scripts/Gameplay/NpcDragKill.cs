@@ -5,7 +5,9 @@ using UnityEngine.EventSystems;
 
 // Lets the player pick up an NPC and drop it on a highlighted kill spot (see "NPC: Drag and drop to kill"
 // in the planner doc). A plain tap no longer kills. While held, every KillZone lights up; dropping the NPC
-// inside one plays that zone's kill animation. Dropped on regular ground, the NPC is put back unharmed.
+// inside one plays that zone's kill animation. Dropped on regular ground, the NPC falls to the ground right
+// where it was let go, unharmed. While held it hangs from the Drag Cursor sprite by its head and swings like
+// a rag doll: the body sways behind the pointer and the arms and legs flail (see Limbs).
 // While it is held or dying, the NPC stops stealing data.
 // EnemyController adds this component to every NPC at startup, so nothing needs wiring in the scene.
 [DisallowMultipleComponent]
@@ -26,12 +28,34 @@ public class NpcDragKill : MonoBehaviour,
     public System.Action<NpcDragKill> Killed;
     // Set by the city view: the death sound and blood (position, with blood). When empty, EnemyController plays them.
     public System.Action<NpcDragKill, Vector3, bool> DeathEffects;
+    // Set by the city view: where an NPC let go of at this spot (its feet, in its parent's space) lands.
+    // When empty it simply drops a little lower on the screen.
+    public System.Func<NpcDragKill, Vector3, Vector3> Dropped;
+
+    [Header("Rag doll")]
+    [Tooltip("Arms and legs (pivot at the shoulder or hip) that dangle and flail while the NPC is held.")]
+    public RectTransform[] Limbs;
+    [Tooltip("Wobbles a little on its neck while held.")]
+    public RectTransform Head;
+    [Tooltip("How far the body swings behind the pointer: degrees per (canvas units per second).")]
+    public float SwingPerSpeed = 0.06f;
+    [Tooltip("Springiness of the swing. Lower is floppier.")]
+    public float SwingStiffness = 55f;
+    public float SwingDamping = 4.5f;
+    [Tooltip("Size of the Drag Cursor drawn holding the NPC, in canvas units.")]
+    public float CursorSize = 80f;
+    [Tooltip("Where the cursor is drawn (on top of everything). Empty: next to the NPC.")]
+    public RectTransform CursorLayer;
 
     // Data this NPC has stolen since it appeared. Refunded (with a bonus) when it is killed.
     public BigDouble Stolen { get; private set; }
     public bool IsHeld { get; private set; }
     // True while a kill zone is playing its kill animation on this NPC.
     public bool IsDying { get; private set; }
+    // True for the moment it falls back to the ground after being let go.
+    public bool IsLanding { get; private set; }
+    // Held, dying or landing: something else is moving it.
+    public bool IsBusy => IsHeld || IsDying || IsLanding;
 
     // Middle of the NPC's rect in world space (its pivot may not be in the middle).
     public Vector3 WorldCenter
@@ -64,11 +88,23 @@ public class NpcDragKill : MonoBehaviour,
     private Vector3 _pickupScale;
     private Quaternion _pickupRotation;
     private CanvasGroup _group;
-    private Vector3 _grabOffset;
     private Vector2 _pressScreenPosition;
     private int _pickupSiblingIndex;
     private bool _initialized;
     private bool _hasPickup;
+
+    // The rag doll: the NPC hangs from the pointer (_cursorLocal) by its head, _hangOffset away from its pivot.
+    private Vector3 _cursorLocal, _lastCursor, _hangOffset;
+    private Vector2 _velocity;
+    private float _angle, _angularVelocity, _heldTime;
+    private float[] _limbAngle, _limbVelocity;
+    private Quaternion[] _limbRest;
+    private Quaternion _headRest;
+    private RectTransform _cursor;
+
+    // The arrow that holds the NPC: the Drag Cursor sprite from the Sprites folder (set on EnemyController).
+    // Its tip is at this point of the picture.
+    private static readonly Vector2 CursorTip = new Vector2(0.212f, 0.958f);
 
     public void Init()
     {
@@ -89,6 +125,19 @@ public class NpcDragKill : MonoBehaviour,
         Stolen = 0;
         IsHeld = false;
         IsDying = false;
+        IsLanding = false;
+    }
+
+    // Starts a death that isn't a drop on a kill spot (an explosion, for example).
+    public void BeginDeath()
+    {
+        Init();
+        if (IsHeld) KillZone.SetAllHighlighted(false, ZoneGroup);
+        IsHeld = false;
+        IsLanding = false;
+        IsDying = true;
+        HideCursor();
+        ResetPose(0f);
     }
 
     public void AddStolen(BigDouble amount)
@@ -116,7 +165,10 @@ public class NpcDragKill : MonoBehaviour,
         }
         IsHeld = false;
         IsDying = false;
+        IsLanding = false;
         Stolen = 0;
+        HideCursor();
+        ResetPose(0f);
         if (_animator != null) _animator.enabled = true;
     }
 
@@ -142,12 +194,18 @@ public class NpcDragKill : MonoBehaviour,
             return;
         }
 
+        // Caught again while still falling: keep the size it had on the ground.
+        bool wasLanding = IsLanding;
+        IsLanding = false;
         IsHeld = true;
         _hasPickup = true;
         _pressScreenPosition = eventData.position;
         _pickupLocalPosition = transform.localPosition;
-        _pickupScale = transform.localScale;
-        _pickupRotation = transform.localRotation;
+        if (!wasLanding)
+        {
+            _pickupScale = transform.localScale;
+            _pickupRotation = transform.localRotation;
+        }
         _pickupSiblingIndex = transform.GetSiblingIndex();
 
         // The wiggle animation would fight the drag, so pause it while held.
@@ -155,26 +213,29 @@ public class NpcDragKill : MonoBehaviour,
 
         transform.SetAsLastSibling();
         transform.DOKill();
-        transform.DOScale(_pickupScale * HeldScale, 0.08f);
-        KillZone.SetAllHighlighted(true, ZoneGroup);
+        transform.localRotation = Quaternion.identity;
 
-        if (TryGetLocalPoint(eventData, out Vector3 local))
-        {
-            _grabOffset = transform.localPosition - local;
-        }
-        else
-        {
-            _grabOffset = Vector3.zero;
-        }
+        // Picked up by the head: the body hangs below the pointer (and looks a bit bigger, lifted up).
+        Vector3 head = transform.parent.InverseTransformPoint(_rect.TransformPoint(new Vector3(_rect.rect.center.x, _rect.rect.yMax - _rect.rect.height * 0.06f, 0f)));
+        _hangOffset = (transform.localPosition - head) * HeldScale;
+        transform.localScale = _pickupScale * HeldScale;
+        KillZone.SetAllHighlighted(true, ZoneGroup);
+        _cursorLocal = TryGetLocalPoint(eventData, out Vector3 local) ? local : head;
+        _lastCursor = _cursorLocal;
+        _velocity = Vector2.zero;
+        _angle = 0f;
+        _angularVelocity = 0f;
+        _heldTime = 0f;
+        PrepareLimbs();
+        ShowCursor();
+        ApplyHang();
     }
 
     public void OnDrag(PointerEventData eventData)
     {
         if (!IsHeld) return;
-        if (TryGetLocalPoint(eventData, out Vector3 local))
-        {
-            transform.localPosition = local + _grabOffset;
-        }
+        if (TryGetLocalPoint(eventData, out Vector3 local)) _cursorLocal = local;
+        ApplyHang();
         KillZone.UpdateHover(WorldCenter, ZoneGroup);
     }
 
@@ -182,6 +243,7 @@ public class NpcDragKill : MonoBehaviour,
     {
         if (!IsHeld) return;
         KillZone.SetAllHighlighted(false, ZoneGroup);
+        HideCursor();
 
         // Dropped on a kill spot: the zone animates the kill, then EnemyController refunds the stolen data.
         KillZone zone = KillZone.FindDropTarget(WorldCenter, ZoneGroup);
@@ -190,6 +252,8 @@ public class NpcDragKill : MonoBehaviour,
             IsHeld = false;
             IsDying = true;
             transform.DOKill();
+            ResetPose(0f);
+            transform.localRotation = Quaternion.identity;
             zone.Kill(this);
             return;
         }
@@ -203,6 +267,7 @@ public class NpcDragKill : MonoBehaviour,
             {
                 IsHeld = false;
                 IsDying = true;
+                ResetPose(0f);
                 DeathEffects?.Invoke(this, WorldCenter, true);
                 Killed(this);
                 return;
@@ -214,16 +279,160 @@ public class NpcDragKill : MonoBehaviour,
             }
         }
 
-        // Dropped on regular ground: put the NPC back where it was, unharmed.
+        // Dropped on regular ground: it falls to the ground right where it was let go, unharmed.
         IsHeld = false;
+        IsLanding = true;
         _hasPickup = false;
         transform.DOKill();
         transform.SetSiblingIndex(_pickupSiblingIndex);
-        transform.DOLocalMove(_pickupLocalPosition, 0.12f);
-        transform.DOScale(_pickupScale, 0.12f).OnComplete(() =>
+        Vector3 feet = transform.localPosition;
+        Vector3 ground = Dropped != null ? Dropped(this, feet) : feet + Vector3.down * (_rect.rect.height * 0.3f * _pickupScale.y);
+        _pickupLocalPosition = ground;
+        ResetPose(0.25f);
+        transform.DOLocalRotate(Vector3.zero, 0.2f);
+        transform.DOScale(_pickupScale, 0.25f);
+        transform.DOLocalMove(ground, 0.4f).SetEase(Ease.OutBounce).OnComplete(() =>
         {
+            IsLanding = false;
             if (_animator != null) _animator.enabled = true;
         });
+    }
+
+    private void Update()
+    {
+        if (!IsHeld) return;
+        float dt = Mathf.Max(Time.unscaledDeltaTime, 0.0001f);
+        _heldTime += dt;
+
+        // How fast the pointer moves (smoothed), and the body swinging behind it on a spring.
+        Vector2 v = (_cursorLocal - _lastCursor) / dt;
+        _lastCursor = _cursorLocal;
+        _velocity = Vector2.Lerp(_velocity, v, 1f - Mathf.Exp(-dt * 12f));
+        float target = Mathf.Clamp(-_velocity.x * SwingPerSpeed, -80f, 80f) + Mathf.Sin(_heldTime * 3.1f) * 5f;
+        _angularVelocity += ((target - _angle) * SwingStiffness - _angularVelocity * SwingDamping) * dt;
+        _angle = Mathf.Clamp(_angle + _angularVelocity * dt, -110f, 110f);
+        ApplyHang();
+
+        // Arms and legs keep pointing roughly down, lag behind the swing and flail when shaken.
+        float shake = Mathf.Clamp01(_velocity.magnitude / 900f);
+        if (Limbs != null && _limbAngle != null)
+            for (int i = 0; i < Limbs.Length; i++)
+            {
+                if (Limbs[i] == null) continue;
+                float side = (i % 2 == 0) ? 1f : -1f;
+                float limbTarget = -_angle * 0.85f - _angularVelocity * 0.08f
+                                   + Mathf.Sin(_heldTime * (13f + i * 2f) + i) * (8f + 30f * shake)
+                                   + side * 10f;
+                _limbVelocity[i] += ((limbTarget - _limbAngle[i]) * 90f - _limbVelocity[i] * 6f) * dt;
+                _limbAngle[i] = Mathf.Clamp(_limbAngle[i] + _limbVelocity[i] * dt, -150f, 150f);
+                Limbs[i].localRotation = _limbRest[i] * Quaternion.Euler(0f, 0f, _limbAngle[i]);
+            }
+        if (Head != null)
+            Head.localRotation = _headRest * Quaternion.Euler(0f, 0f, -_angle * 0.35f + Mathf.Sin(_heldTime * 7f) * (6f + 14f * shake));
+
+        if (_cursor != null)
+        {
+            _cursor.position = transform.parent.TransformPoint(_cursorLocal);
+            _cursor.SetAsLastSibling();
+        }
+    }
+
+    // The NPC hangs from the pointer, turned by the swing.
+    private void ApplyHang()
+    {
+        Quaternion turn = Quaternion.Euler(0f, 0f, _angle);
+        transform.localRotation = turn;
+        transform.localPosition = _cursorLocal + turn * _hangOffset;
+    }
+
+    private void PrepareLimbs()
+    {
+        // The rest pose is read once, the first time the NPC is picked up.
+        int n = Limbs != null ? Limbs.Length : 0;
+        bool first = _limbAngle == null || _limbAngle.Length != n;
+        if (first)
+        {
+            _limbAngle = new float[n];
+            _limbVelocity = new float[n];
+            _limbRest = new Quaternion[n];
+            for (int i = 0; i < n; i++) _limbRest[i] = Limbs[i] != null ? Limbs[i].localRotation : Quaternion.identity;
+            if (Head != null) _headRest = Head.localRotation;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            _limbAngle[i] = 0f;
+            _limbVelocity[i] = 0f;
+            if (Limbs[i] != null) Limbs[i].DOKill();
+        }
+        if (Head != null) Head.DOKill();
+    }
+
+    // Arms, legs and head back to how they were before the pick-up.
+    private void ResetPose(float time)
+    {
+        if (_limbRest != null && Limbs != null)
+            for (int i = 0; i < Limbs.Length && i < _limbRest.Length; i++)
+            {
+                if (Limbs[i] == null) continue;
+                Limbs[i].DOKill();
+                if (time > 0f) Limbs[i].DOLocalRotateQuaternion(_limbRest[i], time).SetEase(Ease.OutBack);
+                else Limbs[i].localRotation = _limbRest[i];
+            }
+        if (Head != null && _limbRest != null)
+        {
+            Head.DOKill();
+            if (time > 0f) Head.DOLocalRotateQuaternion(_headRest, time);
+            else Head.localRotation = _headRest;
+        }
+    }
+
+    private void ShowCursor()
+    {
+        HideCursor();
+        Sprite sprite = EnemyController.Instance != null ? EnemyController.Instance.DragCursorSprite : null;
+        Transform parent = CursorLayer != null ? CursorLayer : transform.parent;
+        if (parent == null) return;
+        var go = new GameObject("Drag Cursor", typeof(RectTransform));
+        _cursor = (RectTransform)go.transform;
+        _cursor.SetParent(parent, false);
+        _cursor.anchorMin = _cursor.anchorMax = new Vector2(0.5f, 0.5f);
+        _cursor.sizeDelta = new Vector2(CursorSize, CursorSize);
+        _cursor.localScale = Vector3.one * 1.25f;
+        var image = go.AddComponent<UnityEngine.UI.Image>();
+        image.raycastTarget = false;
+        if (sprite != null)
+        {
+            image.sprite = sprite;
+            image.preserveAspect = true;
+            _cursor.pivot = CursorTip;
+        }
+        else
+        {
+            // No sprite set: a plain white dot marks the grab.
+            image.sprite = PlaceholderShapes.Circle;
+            _cursor.sizeDelta = new Vector2(CursorSize, CursorSize) * 0.35f;
+            _cursor.pivot = new Vector2(0.5f, 0.5f);
+        }
+        _cursor.position = transform.parent.TransformPoint(_cursorLocal);
+        _cursor.DOScale(1f, 0.12f).SetEase(Ease.OutBack);
+    }
+
+    private void HideCursor()
+    {
+        if (_cursor == null) return;
+        _cursor.DOKill();
+        Destroy(_cursor.gameObject);
+        _cursor = null;
+    }
+
+    private void OnDisable()
+    {
+        HideCursor();
+    }
+
+    private void OnDestroy()
+    {
+        HideCursor();
     }
 
     private bool TryGetLocalPoint(PointerEventData eventData, out Vector3 local)
