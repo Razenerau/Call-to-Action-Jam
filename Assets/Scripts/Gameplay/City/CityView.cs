@@ -261,9 +261,7 @@ public class CityView : MonoBehaviour
         // Short messages, on the same see-through box as the other notifications.
         Image toastBox = PlaceholderShapes.AddImage(_canvas.transform, "City Toast (placeholder)", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
         toastBox.raycastTarget = false;
-        var toastOutline = toastBox.gameObject.AddComponent<Outline>();
-        toastOutline.effectColor = new Color(1f, 0.92f, 0.3f, 0.8f);
-        toastOutline.effectDistance = new Vector2(3f, -3f);
+        AddBorder(toastBox.rectTransform, new Color(1f, 0.92f, 0.3f, 0.8f), 3f);
         _toastBox = toastBox.rectTransform;
         _toastGroup = toastBox.gameObject.AddComponent<CanvasGroup>();
         _toastGroup.alpha = 0f;
@@ -932,9 +930,6 @@ public class CityView : MonoBehaviour
         back.raycastTarget = true;
         RectTransform window = back.rectTransform;
         window.anchorMin = window.anchorMax = new Vector2(0.5f, 0.5f);
-        var outline = back.gameObject.AddComponent<Outline>();
-        outline.effectColor = new Color(color.r, color.g, color.b, 0.9f);
-        outline.effectDistance = new Vector2(3f, -3f);
         back.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
         var group = back.gameObject.AddComponent<CanvasGroup>();
 
@@ -977,6 +972,7 @@ public class CityView : MonoBehaviour
         body.anchorMax = Vector2.one;
         body.offsetMin = Vector2.zero;
         body.offsetMax = new Vector2(0f, -(lifeHeight + barHeight));
+        AddBorder(window, new Color(color.r, color.g, color.b, 0.9f), 3f);
 
         // Pops in.
         window.localScale = Vector3.one * 0.4f;
@@ -1067,19 +1063,29 @@ public class CityView : MonoBehaviour
         counter.color = Color.Lerp(color, new Color(1f, 0.2f, 0.2f, color.a), 0.8f);
         counter.DOColor(color, 0.4f).SetTarget(rt);
 
+        // On the notifications layer, on top of everything, and upright: the counter sits under mirrored
+        // parents in the scene, so a copy made next to it came out backwards and behind other things.
+        if (_adLayer == null) return;
+        _adLayer.SetAsLastSibling();
+        var corners = new Vector3[4];
+        rt.GetWorldCorners(corners);
+        Vector2 a = _adLayer.InverseTransformPoint(corners[0]), b = _adLayer.InverseTransformPoint(corners[2]);
+        Vector2 center = (a + b) * 0.5f, extent = new Vector2(Mathf.Abs(b.x - a.x), Mathf.Abs(b.y - a.y));
         var go = new GameObject("Stolen Data", typeof(RectTransform));
         var drop = go.AddComponent<TextMeshProUGUI>();
         RectTransform d = drop.rectTransform;
-        d.SetParent(rt.parent, false);
-        d.anchorMin = rt.anchorMin;
-        d.anchorMax = rt.anchorMax;
-        d.pivot = rt.pivot;
-        d.sizeDelta = rt.sizeDelta;
-        d.anchoredPosition = home + new Vector2(0f, -rt.rect.height * 0.7f);
+        d.SetParent(_adLayer, false);
+        d.localRotation = Quaternion.identity;
+        d.localScale = Vector3.one;
+        d.anchorMin = d.anchorMax = d.pivot = new Vector2(0.5f, 0.5f);
+        d.sizeDelta = new Vector2(Mathf.Max(extent.x, 300f), extent.y);
+        Vector2 layerCenter = _adLayer.rect.center;
+        d.anchoredPosition = center - layerCenter + new Vector2(0f, -extent.y * 0.8f);
+        float scale = rt.rect.height > 0f ? extent.y / rt.rect.height : 1f;
         drop.font = counter.font;
-        drop.fontSize = counter.fontSize * 0.6f;
+        drop.fontSize = counter.fontSize * scale * 0.6f;
         drop.enableAutoSizing = false;
-        drop.alignment = counter.alignment;
+        drop.alignment = TextAlignmentOptions.Center;
         drop.raycastTarget = false;
         drop.color = new Color(1f, 0.25f, 0.2f);
         drop.text = "-" + Adding.FormatBytes(amount);
@@ -1090,6 +1096,28 @@ public class CityView : MonoBehaviour
     #endregion
 
     #region Helpers
+
+    // A thin frame of four bars just outside the box. (Unity's Outline effect can't be used for this: it draws
+    // four solid copies of the whole box behind it, so a see-through box stops being see-through.)
+    private static void AddBorder(RectTransform box, Color color, float thickness)
+    {
+        var frame = NewRect(box, "Border");
+        frame.anchorMin = Vector2.zero;
+        frame.anchorMax = Vector2.one;
+        frame.offsetMin = frame.offsetMax = Vector2.zero;
+        for (int side = 0; side < 4; side++)
+        {
+            Image bar = PlaceholderShapes.AddImage(frame, "Edge", PlaceholderShapes.Square, color, Vector2.zero, Vector2.zero);
+            RectTransform r = bar.rectTransform;
+            bool horizontal = side < 2;
+            float edge = side % 2 == 0 ? 0f : 1f;
+            r.anchorMin = horizontal ? new Vector2(0f, edge) : new Vector2(edge, 0f);
+            r.anchorMax = horizontal ? new Vector2(1f, edge) : new Vector2(edge, 1f);
+            r.pivot = horizontal ? new Vector2(0.5f, 1f - edge) : new Vector2(1f - edge, 0.5f);
+            r.anchoredPosition = Vector2.zero;
+            r.sizeDelta = horizontal ? new Vector2(thickness * 2f, thickness) : new Vector2(thickness, 0f);
+        }
+    }
 
     private RectTransform NewLayer(string name)
     {

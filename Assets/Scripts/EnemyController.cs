@@ -35,7 +35,7 @@ public class EnemyController : MonoBehaviour
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
     public float StealPerSecond = 0.02f;
-    [Tooltip("At most this many protests at once.")]
+    [Tooltip("No new protest starts while this many humans or more are protesting.")]
     public int MaxProtesters = 5;
     [Tooltip("Every kill also gives this many seconds of passive data (times the kill data boost).")]
     public float KillRewardSeconds = 3f;
@@ -149,7 +149,7 @@ public class EnemyController : MonoBehaviour
         if (!CityRunner.Running) Tick(Time.deltaTime);
     }
 
-    // Rolls for a new protest: a human of an unlocked district starts stealing data somewhere in the city.
+    // Rolls for a new protest: a group of humans of an unlocked district start stealing data together.
     public void SpawnEnemy()
     {
         if (!SceneTimer.timerIsRunning) return;
@@ -165,10 +165,10 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
-        int district = city.Model.TakeHumanForClicker();
+        // A group: bigger with every area unlocked (CityManager's protest sizes).
+        int district = city.Model.PickBusyDistrict();
         if (district < 0) return;
-        street.StartProtest(district);
-        ProtestStarted?.Invoke();
+        if (street.StartGroupProtest(district, city.ProtestSize) > 0) ProtestStarted?.Invoke();
     }
 
     // A group of humans from one district start protesting together, right next to each other

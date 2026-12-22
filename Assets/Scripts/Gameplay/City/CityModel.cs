@@ -59,19 +59,54 @@ public class CityModel
     public bool NoHumansLeft => AllUnlocked && TotalAlive == 0;
 
     // Unlocks every district whose threshold is reached. Returns how many were unlocked now.
-    public int UpdateUnlocks(double totalDataMined)
+    // Unlocks districts whose cost has been mined, cheapest first, at most maxCount of them in one go.
+    public int UpdateUnlocks(double totalDataMined, int maxCount = int.MaxValue)
     {
         int count = 0;
-        for (int i = 0; i < Districts.Count; i++)
+        while (count < maxCount)
         {
-            CityDistrict d = Districts[i];
-            if (d.Unlocked || totalDataMined < d.UnlockAt) continue;
-            d.Unlocked = true;
+            int next = -1;
+            for (int i = 0; i < Districts.Count; i++)
+            {
+                CityDistrict d = Districts[i];
+                if (d.Unlocked || totalDataMined < d.UnlockAt) continue;
+                if (next < 0 || d.UnlockAt < Districts[next].UnlockAt) next = i;
+            }
+            if (next < 0) break;
+            Districts[next].Unlocked = true;
             count++;
-            DistrictUnlocked?.Invoke(i);
+            DistrictUnlocked?.Invoke(next);
         }
         if (count > 0) Changed?.Invoke();
         return count;
+    }
+
+    public int UnlockedCount
+    {
+        get
+        {
+            int n = 0;
+            foreach (CityDistrict d in Districts) if (d.Unlocked) n++;
+            return n;
+        }
+    }
+
+    // An unlocked district with humans walking around, picked at random (busier districts more often),
+    // or -1 when there is none. Nobody is taken out yet.
+    public int PickBusyDistrict()
+    {
+        int total = 0;
+        foreach (CityDistrict d in Districts) if (d.Unlocked) total += d.InCity;
+        if (total == 0) return -1;
+        int pick = _rng.Next(total);
+        for (int i = 0; i < Districts.Count; i++)
+        {
+            CityDistrict d = Districts[i];
+            if (!d.Unlocked) continue;
+            if (pick < d.InCity) return i;
+            pick -= d.InCity;
+        }
+        return -1;
     }
 
     // Picks an unlocked district with humans walking around and sends one of them to the clicker.

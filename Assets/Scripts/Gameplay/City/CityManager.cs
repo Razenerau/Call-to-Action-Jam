@@ -12,7 +12,7 @@ using UnityEngine.Networking;
 // fails, a made-up city with the same name is used. Districts unlock as data is mined, humans of the
 // unlocked districts start protests (EnemyController), and once nobody is left the player moves on.
 // The city view stays closed until the player buys the "Key Loggers" upgrade; a few seconds later a group
-// of 3 to 6 humans starts the first protest in the starting district. Untick LockCityUntilUpgrade to have
+// of humans starts the first protest in the starting district. Untick LockCityUntilUpgrade to have
 // the city open from the start instead.
 // EnemyController adds this by itself when the scene doesn't have one. Add it to a scene object
 // yourself to tune the numbers below in the Inspector.
@@ -33,9 +33,12 @@ public class CityManager : MonoBehaviour
     public string UnlockUpgradeTitle = "Key Loggers";
     [Tooltip("Seconds after buying it before the first protest starts.")]
     public float FirstProtestDelay = 4f;
-    [Tooltip("How many humans take part in that first protest (picked at random between the two).")]
-    public int FirstProtestMin = 3;
-    public int FirstProtestMax = 6;
+
+    [Header("Protests")]
+    [Tooltip("How many humans protest together while only the first area is open (the first protest after Key Loggers too).")]
+    public int ProtestSizeFirstArea = 3;
+    [Tooltip("How many protest together once every area of the map is open. Areas in between go up step by step.")]
+    public int ProtestSizeLastArea = 15;
 
     [Header("Districts")]
     [Tooltip("Data to mine in a neighborhood (after arriving) to unlock the second district. The first is open from the start.")]
@@ -47,6 +50,8 @@ public class CityManager : MonoBehaviour
     [Tooltip("Humans living in the first district; later districts have more, up to MaxPopulation.")]
     public int MinPopulation = 3;
     public int MaxPopulation = 6;
+    [Tooltip("Seconds between two areas unlocking, even when the player has already mined enough for both.")]
+    public float SecondsBetweenUnlocks = 20f;
     [Tooltip("Districts with less sidewalk than this (in square meters), like open sea, have nobody living there.")]
     public int MinFootpath = 300;
 
@@ -90,6 +95,10 @@ public class CityManager : MonoBehaviour
     private bool _loading;
     private bool _initialized;
 
+    // Set on a second CityManager in the scene: it does nothing itself and passes OpenCity on to the first one.
+    private bool _duplicate;
+    private float _unlockWait;
+
     public static CityManager Ensure(GameObject host)
     {
         if (Instance != null) return Instance;
@@ -105,6 +114,15 @@ public class CityManager : MonoBehaviour
     {
         if (_initialized) return;
         _initialized = true;
+        if (Instance != null && Instance != this)
+        {
+            // Two CityManagers would run two cities side by side: double notifications, and a button on this
+            // one would open a city without the protesters. Only the first one runs.
+            _duplicate = true;
+            Debug.LogWarning($"There are two CityManager components in the scene (on \"{Instance.name}\" and on \"{name}\"). " +
+                $"Only the one on \"{Instance.name}\" is used: remove the other one.", this);
+            return;
+        }
         Instance = this;
 
         // Runs the city from an object that the upgrade menus don't switch off (see CityRunner).
@@ -116,6 +134,7 @@ public class CityManager : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (_duplicate) return;
         GameManager.UpgradeBought -= OnUpgradeBought;
         if (_runner != null) Destroy(_runner.gameObject);
         if (Instance == this) Instance = null;
@@ -131,6 +150,11 @@ public class CityManager : MonoBehaviour
     // opens the city view, once the player has bought Key Loggers.
     public void OpenCity()
     {
+        if (_duplicate)
+        {
+            if (Instance != null && Instance != this) Instance.OpenCity();
+            return;
+        }
         if (View == null || !IsReady) return;
         if (!CityAvailable)
         {
@@ -166,12 +190,22 @@ public class CityManager : MonoBehaviour
             yield return null;
         }
         if (EnemyController.Instance == null || Map == null) yield break;
-        int count = Random.Range(Mathf.Max(1, FirstProtestMin), Mathf.Max(FirstProtestMin, FirstProtestMax) + 1);
-        EnemyController.Instance.StartGroupProtest(Map.StartDistrict, count);
+        EnemyController.Instance.StartGroupProtest(Map.StartDistrict, ProtestSize);
+    }
+
+    // How many humans protest together now: grows with every unlocked area, from ProtestSizeFirstArea
+    // to ProtestSizeLastArea once the whole map is open.
+    public int ProtestSize => Model == null ? Mathf.Max(1, ProtestSizeFirstArea) : ProtestSizeFor(Model.UnlockedCount - 1, Model.Districts.Count);
+
+    private int ProtestSizeFor(int areaIndex, int areaCount)
+    {
+        float t = areaCount <= 1 ? 1f : Mathf.Clamp01(areaIndex / (float)(areaCount - 1));
+        return Mathf.Max(1, Mathf.RoundToInt(Mathf.Lerp(ProtestSizeFirstArea, ProtestSizeLastArea, t)));
     }
 
     private void Start()
     {
+        if (_duplicate) return;
         View = CityView.Create(this);
 
         if (View == null || (!Campaign && !AskForCity))
@@ -201,7 +235,9 @@ public class CityManager : MonoBehaviour
     {
         _lockedHintTimer -= Time.deltaTime;
         if (Model == null) return;
-        Model.UpdateUnlocks(TotalDataMined());
+        // One area at a time, with a pause between two.
+        _unlockWait -= Time.deltaTime;
+        if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1) > 0) _unlockWait = SecondsBetweenUnlocks;
         if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
             View.ShowNoHumansLeft();
     }
@@ -464,11 +500,14 @@ public class CityManager : MonoBehaviour
         {
             thresholds.Add(i == 0 ? 0 : now + FirstUnlockAt * scale * System.Math.Pow(UnlockGrowth, i - 1));
             int people = MinPopulation + Mathf.RoundToInt((MaxPopulation - MinPopulation) * i / (float)Mathf.Max(1, order.Count - 1));
+            // Enough people for the protests that happen once this area is open.
+            people = Mathf.Max(people, ProtestSizeFor(i, order.Count));
             populations.Add(room[order[i]] < MinFootpath ? 0 : people);
         }
 
         Model = new CityModel(InCampaign ? $"{map.CityName}, {Borough.Name}" : map.CityName, names, order, thresholds, populations, Random.Range(1, int.MaxValue));
-        Model.UpdateUnlocks(TotalDataMined()); // the starting district, quietly
+        Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
+        _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
 
         if (View != null) View.BuildCity();
