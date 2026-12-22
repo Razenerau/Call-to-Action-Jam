@@ -73,6 +73,11 @@ public class CityView : MonoBehaviour
     private RectTransform _popup;
     private TextMeshProUGUI _popupText, _popupButtonText;
     private TextMeshProUGUI _toast;
+    private RectTransform _toastBox;
+    private CanvasGroup _toastGroup;
+
+    // The see-through dark background of every notification window.
+    private static readonly Color WindowBack = new Color(0.04f, 0.04f, 0.07f, 0.55f);
 
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
     private readonly List<Image> _labelBacks = new List<Image>();
@@ -253,10 +258,22 @@ public class CityView : MonoBehaviour
         Stretch(buttonText.rectTransform);
         _popup.gameObject.SetActive(false);
 
-        _toast = NewText(_canvas.transform, "City Toast (placeholder)", 36, TextAlignmentOptions.Center);
-        _toast.rectTransform.sizeDelta = new Vector2(900f, 60f);
-        _toast.color = new Color(1f, 0.92f, 0.3f, 0f);
-        _toast.raycastTarget = false;
+        // Short messages, on the same see-through box as the other notifications.
+        Image toastBox = PlaceholderShapes.AddImage(_canvas.transform, "City Toast (placeholder)", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
+        toastBox.raycastTarget = false;
+        var toastOutline = toastBox.gameObject.AddComponent<Outline>();
+        toastOutline.effectColor = new Color(1f, 0.92f, 0.3f, 0.8f);
+        toastOutline.effectDistance = new Vector2(3f, -3f);
+        _toastBox = toastBox.rectTransform;
+        _toastGroup = toastBox.gameObject.AddComponent<CanvasGroup>();
+        _toastGroup.alpha = 0f;
+        _toastGroup.blocksRaycasts = false;
+        _toastGroup.interactable = false;
+        _toast = NewText(_toastBox, "Text", 36, TextAlignmentOptions.Center);
+        Stretch(_toast.rectTransform);
+        _toast.rectTransform.offsetMin = new Vector2(20f, 8f);
+        _toast.rectTransform.offsetMax = new Vector2(-20f, -8f);
+        _toast.color = new Color(1f, 0.92f, 0.3f, 1f);
     }
 
     private void BuildMinimap()
@@ -482,7 +499,6 @@ public class CityView : MonoBehaviour
     {
         if (IsOpen || !SceneTimer.timerIsRunning || _city.Model == null || _city.Map == null || !_city.CityAvailable) return;
         IsOpen = true;
-        ClearAlerts();
         _root.gameObject.SetActive(true);
         _controller.gameObject.SetActive(true);
         FitToScreen();
@@ -490,6 +506,7 @@ public class CityView : MonoBehaviour
         _street.ShowNow();
         _dirty = true;
         RefreshDistricts();
+        ClearAlerts();
     }
 
     public void Close()
@@ -606,17 +623,19 @@ public class CityView : MonoBehaviour
 
     public void ShowToast(string message)
     {
-        _toast.transform.SetAsLastSibling();
-        MatchWorldRect(_toast.rectTransform, _monitorArea, keepSize: true);
-        _toast.rectTransform.anchoredPosition += new Vector2(0f, 120f);
+        _toastBox.SetAsLastSibling();
         _toast.text = message;
-        _toast.DOKill();
-        _toast.alpha = 0f;
+        Vector2 fit = _toast.GetPreferredValues(message, 860f, 0f);
+        _toastBox.sizeDelta = new Vector2(Mathf.Clamp(fit.x + 48f, 300f, 900f), Mathf.Clamp(fit.y + 24f, 70f, 200f));
+        MatchWorldRect(_toastBox, _monitorArea, keepSize: true);
+        _toastBox.anchoredPosition += new Vector2(0f, 120f);
+        DOTween.Kill(_toastGroup);
+        _toastGroup.alpha = 0f;
         DOTween.Sequence()
-            .Append(_toast.DOFade(1f, 0.25f))
+            .Append(_toastGroup.DOFade(1f, 0.25f))
             .AppendInterval(2.2f)
-            .Append(_toast.DOFade(0f, 0.6f))
-            .SetTarget(_toast);
+            .Append(_toastGroup.DOFade(0f, 0.6f))
+            .SetTarget(_toastGroup);
     }
 
     // Lays the city view over the monitor and the controller over the keys.
@@ -899,7 +918,8 @@ public class CityView : MonoBehaviour
 
     private void ClearAlerts()
     {
-        foreach (RectTransform alert in _alerts) CloseWindow(alert);
+        // CloseWindow takes each one off the list, so go through a copy.
+        foreach (RectTransform alert in _alerts.ToArray()) CloseWindow(alert);
         _alerts.Clear();
     }
 
@@ -908,7 +928,7 @@ public class CityView : MonoBehaviour
     private RectTransform MakeWindow(string name, string title, Vector2 size, Color color, float lifetime, float titleSize, out RectTransform body)
     {
         _adLayer.SetAsLastSibling();
-        Image back = PlaceholderShapes.AddImage(_adLayer, name, PlaceholderShapes.Square, new Color(0.05f, 0.05f, 0.08f, 0.78f), size, Vector2.zero);
+        Image back = PlaceholderShapes.AddImage(_adLayer, name, PlaceholderShapes.Square, WindowBack, size, Vector2.zero);
         back.raycastTarget = true;
         RectTransform window = back.rectTransform;
         window.anchorMin = window.anchorMax = new Vector2(0.5f, 0.5f);
@@ -920,7 +940,7 @@ public class CityView : MonoBehaviour
 
         const float lifeHeight = 10f;
         float barHeight = titleSize + 18f;
-        Image bar = PlaceholderShapes.AddImage(window, "Title Bar", PlaceholderShapes.Square, new Color(color.r, color.g, color.b, 0.95f), Vector2.zero, Vector2.zero);
+        Image bar = PlaceholderShapes.AddImage(window, "Title Bar", PlaceholderShapes.Square, new Color(color.r, color.g, color.b, 0.75f), Vector2.zero, Vector2.zero);
         bar.rectTransform.anchorMin = new Vector2(0f, 1f);
         bar.rectTransform.anchorMax = new Vector2(1f, 1f);
         bar.rectTransform.pivot = new Vector2(0.5f, 1f);
