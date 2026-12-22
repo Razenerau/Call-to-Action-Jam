@@ -58,6 +58,18 @@ public class GameManager : MonoBehaviour {
     [Tooltip("Seconds between automatic saves (it also saves after each upgrade and when the game is closed).")]
     public float AutosaveSeconds = 5f;
 
+    [Header("Hack and Automate buttons")]
+    [Tooltip("Hack and Automate grow and shrink while one of their upgrades is affordable, and go back to normal when none is.")]
+    public bool PulseUpgradeButtons = true;
+    [Tooltip("How much bigger they get at the top of each pulse (0.08 = 8%).")]
+    public float PulseAmount = 0.08f;
+    [Tooltip("Pulses per second.")]
+    public float PulseSpeed = 1.5f;
+    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton under MainGame are used.")]
+    public RectTransform HackButton, AutomateButton;
+    private Vector3 _hackScale, _automateScale;
+    private bool _hackPulsing, _automatePulsing;
+
     // True once the saved game (if any) has been loaded, so saving can't overwrite it with a blank game.
     public bool ProgressLoaded { get; private set; }
 
@@ -147,7 +159,7 @@ public class GameManager : MonoBehaviour {
             // All the passive income bought so far, from one timer.
             if (perSecond > 0 && ResourcePerSecondObjectToSpawn != null)
             {
-                GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity);
+                GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
                 timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = perSecond;
             }
             CurrentResourcePerSecond = perSecond;
@@ -159,6 +171,7 @@ public class GameManager : MonoBehaviour {
         if (SaveProgress)
         {
             var runner = new GameObject("Save (runtime)").AddComponent<SaveGameRunner>();
+            runner.transform.SetParent(RuntimeObjects.Root, false);
             runner.Interval = Mathf.Max(1f, AutosaveSeconds);
         }
     }
@@ -167,6 +180,49 @@ public class GameManager : MonoBehaviour {
     private void DeleteSavedProgress() => SaveGame.Delete();
 
     #endregion
+
+    private void Update()
+    {
+        if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
+        if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        Pulse(HackButton, CodingUpgrades, ref _hackScale, ref _hackPulsing);
+        Pulse(AutomateButton, AIUpgrades, ref _automateScale, ref _automatePulsing);
+    }
+
+    private RectTransform FindFooterButton(string name)
+    {
+        if (MainGameCanvas == null) return null;
+        foreach (Transform child in MainGameCanvas.transform)
+            if (child.name.Trim() == name) return child as RectTransform;
+        return null;
+    }
+
+    // While one of the button's upgrades is affordable it pulses around its normal size; otherwise it is
+    // put back to exactly its normal size. (The buttons' old Animator is switched off so it can't leave them big.)
+    private void Pulse(RectTransform button, ResourceUpgrade[] upgrades, ref Vector3 normal, ref bool pulsing)
+    {
+        if (button == null) return;
+        var animator = button.GetComponent<Animator>();
+        if (animator != null && animator.enabled) animator.enabled = false;
+
+        bool affordable = false;
+        if (PulseUpgradeButtons && upgrades != null)
+            foreach (ResourceUpgrade u in upgrades)
+                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost) { affordable = true; break; }
+
+        if (!pulsing) normal = button.localScale; // follows any change made while it's still
+        if (affordable)
+        {
+            pulsing = true;
+            float k = 1f + PulseAmount * 0.5f * (1f - Mathf.Cos(Time.unscaledTime * PulseSpeed * 2f * Mathf.PI));
+            button.localScale = normal * k;
+        }
+        else if (pulsing)
+        {
+            pulsing = false;
+            button.localScale = normal;
+        }
+    }
 
     #region Click Actions and Animations
 

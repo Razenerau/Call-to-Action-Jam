@@ -9,7 +9,7 @@ public enum BoostType
 }
 
 // Short power-ups that killed humans sometimes drop in the city. Each lasts a few seconds;
-// picking up the same kind again restarts its timer.
+// picking up the same kind again adds its time to what's left (they stack).
 public static class Boosts
 {
     public static float SpeedFactor = 1.7f;
@@ -33,7 +33,7 @@ public static class Boosts
 
     public static void Activate(BoostType type)
     {
-        Ends[(int)type] = Time.time + Durations[(int)type];
+        Ends[(int)type] = Mathf.Max(Ends[(int)type], Time.time) + Durations[(int)type];
         Started?.Invoke(type);
     }
 

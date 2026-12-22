@@ -31,7 +31,15 @@ public class EnemyController : MonoBehaviour
     public Color RefundTextColor = new Color(0.22f, 1f, 0f, 1f);
 
     [Header("Protests (humans stealing data in the city)")]
-    [Tooltip("Seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
+    [Tooltip("On: a protest every few minutes (the two numbers below), so the player visits the city about once " +
+             "every 3 to 5 minutes. Off: the old random rolls every Spawn Interval seconds, with Spawn Rate.")]
+    public bool UseProtestClock = true;
+    [Tooltip("Seconds from one protest to the next, picked at random between the two.")]
+    public float MinSecondsBetweenProtests = 180f;
+    public float MaxSecondsBetweenProtests = 300f;
+    [Tooltip("The clock to the next protest only runs while nobody is protesting.")]
+    public bool WaitForProtestToEnd = true;
+    [Tooltip("Old rolls only: seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
     public float StealPerSecond = 0.02f;
@@ -49,6 +57,7 @@ public class EnemyController : MonoBehaviour
     public static event System.Action<BigDouble> DataStolen;
 
     private float _spawnTimer;
+    private float _nextProtest = -1f;
 
     public Sprite DragCursorSprite
     {
@@ -137,11 +146,27 @@ public class EnemyController : MonoBehaviour
     public void Tick(float dt)
     {
         if (!SceneTimer.timerIsRunning) return;
+        if (UseProtestClock)
+        {
+            // Counts down only once the city is open to the player, and (by default) while nobody protests.
+            CityManager city = CityManager.Instance;
+            if (city == null || !city.CityAvailable || city.View == null || city.View.Street == null) return;
+            if (_nextProtest < 0f) _nextProtest = NextProtestWait();
+            if (WaitForProtestToEnd && city.View.Street.ProtesterCount > 0) return;
+            _nextProtest -= dt;
+            if (_nextProtest > 0f) return;
+            _nextProtest = NextProtestWait();
+            StartProtest();
+            return;
+        }
         _spawnTimer += dt;
         if (_spawnTimer < SpawnInterval) return;
         _spawnTimer = 0f;
         SpawnEnemy();
     }
+
+    private float NextProtestWait() =>
+        Random.Range(MinSecondsBetweenProtests, Mathf.Max(MinSecondsBetweenProtests, MaxSecondsBetweenProtests));
 
     // Only when the city isn't there to drive the clock.
     private void Update()
@@ -164,6 +189,17 @@ public class EnemyController : MonoBehaviour
             else if (4 <= Random.Range(0, 101)) SpawnRate++;
             return;
         }
+        StartProtest();
+    }
+
+    // Starts a protest now: a group of humans of an unlocked district start stealing data together.
+    public void StartProtest()
+    {
+        if (!SceneTimer.timerIsRunning) return;
+        CityManager city = CityManager.Instance;
+        if (city == null || !city.IsReady || !city.CityAvailable || city.View == null || city.View.Street == null) return;
+        StreetView street = city.View.Street;
+        if (street.ProtesterCount >= MaxProtesters) return;
 
         // A group: bigger with every area unlocked (CityManager's protest sizes).
         int district = city.Model.PickBusyDistrict();

@@ -24,45 +24,70 @@ public class StreakBackground : MonoBehaviour
     [Tooltip("Font for the falling 1s and 0s. Leave empty to use TextMeshPro's default font.")]
     public TMP_FontAsset Font;
 
-    [Header("Transition between streak screens")]
-    [Tooltip("Pixelate the monitor screen, flash it white, then fade into the next streak screen.")]
-    public bool UseTransition = true;
-    [Tooltip("Seconds for the screen to go from sharp to fully pixelated.")]
-    public float PixelateTime = 0.35f;
-    [Tooltip("How many big pixels fit across the monitor screen when it is fully pixelated.")]
-    public int MinPixelsAcross = 12;
-    [Tooltip("Seconds the screen stays fully white.")]
-    public float FlashHoldTime = 0.06f;
-    [Tooltip("Seconds for the white to fade out into the next screen.")]
-    public float FadeTime = 0.45f;
-    [Tooltip("Tick this if the frozen screen shows upside down during the transition.")]
-    public bool FlipCapture;
+    // Everything to tune, shown on KeyboardManager in the Inspector (Streak Background Effects).
+    [System.Serializable]
+    public class Settings
+    {
+        [Header("Transition between streak screens")]
+        [Tooltip("Pixelate the monitor screen, flash it white, then fade into the next streak screen.")]
+        public bool UseTransition = true;
+        [Tooltip("Seconds for the screen to go from sharp to fully pixelated.")]
+        public float PixelateTime = 0.35f;
+        [Tooltip("How many big pixels fit across the monitor screen when it is fully pixelated.")]
+        public int MinPixelsAcross = 12;
+        [Tooltip("Seconds the screen stays fully white.")]
+        public float FlashHoldTime = 0.06f;
+        [Tooltip("Seconds for the white to fade out into the next screen.")]
+        public float FadeTime = 0.45f;
+        [Tooltip("Tick this if the frozen screen shows upside down during the transition.")]
+        public bool FlipCapture;
 
-    [Header("Tier-up frame burst")]
-    [Tooltip("Seconds between frames.")]
-    public float FrameBurstInterval = 0.12f;
-    [Tooltip("Seconds for one frame to grow and fade out.")]
-    public float FrameBurstDuration = 0.6f;
-    [Tooltip("How big frames grow at tier 1 and at tier 5, compared to the monitor screen.")]
-    public float FirstTierFrameScale = 1.08f;
-    public float FifthTierFrameScale = 1.2f;
-    [Tooltip("How big frames grow at the last tier. Its frames are also rainbow colored.")]
-    public float MaxTierFrameScale = 1.35f;
-    [Tooltip("Frame line thickness, in canvas units.")]
-    public float FrameThickness = 6f;
-    [Range(0f, 1f)] public float FrameStartAlpha = 0.9f;
+        [Header("Tier-up frame burst")]
+        [Tooltip("Seconds between frames.")]
+        public float FrameBurstInterval = 0.12f;
+        [Tooltip("Seconds for one frame to grow and fade out.")]
+        public float FrameBurstDuration = 0.6f;
+        [Tooltip("How big frames grow at tier 1 and at tier 5, compared to the monitor screen.")]
+        public float FirstTierFrameScale = 1.08f;
+        public float FifthTierFrameScale = 1.2f;
+        [Tooltip("How big frames grow at the last tier. Its frames are also rainbow colored.")]
+        public float MaxTierFrameScale = 1.35f;
+        [Tooltip("Frame line thickness, in canvas units.")]
+        public float FrameThickness = 6f;
+        [Range(0f, 1f)] public float FrameStartAlpha = 0.9f;
 
-    [Header("Mandelbrot (last tier)")]
-    [Tooltip("Where the whole Mandelbrot shape sits on the monitor (0-1 across, 0-1 up). It's on the left by default, clear of the letter window.")]
-    public Vector2 FractalFocus = new Vector2(0.03f, 0.5f);
-    [Tooltip("How much of the set fits across the monitor at the start of each loop. Smaller shows a bigger shape.")]
-    public float FractalStartWidth = 10f;
-    [Tooltip("Seconds for one loop, from the whole shape to the mini copy that looks just like it.")]
-    public float FractalLoopSeconds = 8f;
+        [Header("Mandelbrot (last tier)")]
+        [Tooltip("Where the whole Mandelbrot shape sits on the monitor (0-1 across, 0-1 up). It's on the left by default, clear of the letter window.")]
+        public Vector2 FractalFocus = new Vector2(0.03f, 0.5f);
+        [Tooltip("How much of the set fits across the monitor at the start of each loop. Smaller shows a bigger shape.")]
+        public float FractalStartWidth = 10f;
+        [Tooltip("Seconds for one loop, from the whole shape to the mini copy that looks just like it.")]
+        public float FractalLoopSeconds = 8f;
 
-    [Header("Matrix 1s and 0s")]
-    [Tooltip("How many times per second each column flips one of its 1s and 0s. 0 turns flipping off.")]
-    public float MatrixFlipsPerSecond = 4f;
+        [Header("Matrix 1s and 0s")]
+        [Tooltip("How many times per second each column flips one of its 1s and 0s. 0 turns flipping off.")]
+        public float MatrixFlipsPerSecond = 4f;
+    }
+
+    public Settings Config = new Settings();
+
+    private bool UseTransition => Config.UseTransition;
+    private float PixelateTime => Config.PixelateTime;
+    private int MinPixelsAcross => Config.MinPixelsAcross;
+    private float FlashHoldTime => Config.FlashHoldTime;
+    private float FadeTime => Config.FadeTime;
+    private bool FlipCapture => Config.FlipCapture;
+    private float FrameBurstInterval => Config.FrameBurstInterval;
+    private float FrameBurstDuration => Config.FrameBurstDuration;
+    private float FirstTierFrameScale => Config.FirstTierFrameScale;
+    private float FifthTierFrameScale => Config.FifthTierFrameScale;
+    private float MaxTierFrameScale => Config.MaxTierFrameScale;
+    private float FrameThickness => Config.FrameThickness;
+    private float FrameStartAlpha => Config.FrameStartAlpha;
+    private Vector2 FractalFocus => Config.FractalFocus;
+    private float FractalStartWidth => Config.FractalStartWidth;
+    private float FractalLoopSeconds => Config.FractalLoopSeconds;
+    private float MatrixFlipsPerSecond => Config.MatrixFlipsPerSecond;
 
     // The streak screen that is showing now.
     public int Tier { get; private set; } = -1;
@@ -209,6 +234,7 @@ public class StreakBackground : MonoBehaviour
     {
         if (_overlayCanvas != null) return;
         _overlayCanvas = new GameObject("Streak Effects (placeholder)", typeof(RectTransform));
+        _overlayCanvas.transform.SetParent(RuntimeObjects.Root, false);
         var canvas = _overlayCanvas.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 1000;
@@ -539,6 +565,26 @@ public class StreakBackground : MonoBehaviour
     private float NextFlipDelay()
     {
         return MatrixFlipsPerSecond > 0f ? Random.Range(0.3f, 1.7f) / MatrixFlipsPerSecond : 1f;
+    }
+
+    // True while the clicker screen is showing (not an upgrade screen, not the city phone).
+    public static bool ClickerVisible
+    {
+        get
+        {
+            GameManager game = GameManager.instance;
+            if (game != null && game.MainGameCanvas != null && !game.MainGameCanvas.activeInHierarchy) return false;
+            return CityManager.Instance == null || !CityManager.Instance.IsOpen;
+        }
+    }
+
+    // The flashes and frame bursts are drawn on their own canvas above everything, so they're hidden
+    // while an upgrade screen (or the city) is open: they belong to the laptop screen only.
+    private void LateUpdate()
+    {
+        if (_overlayCanvas == null) return;
+        bool show = ClickerVisible;
+        if (_overlayCanvas.activeSelf != show) _overlayCanvas.SetActive(show);
     }
 
     private void Update()

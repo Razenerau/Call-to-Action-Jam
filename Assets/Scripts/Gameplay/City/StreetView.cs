@@ -18,30 +18,67 @@ using UnityEngine.UI;
 // All art is placeholder shapes and pixels made in code, ready to be swapped for real sprites.
 public class StreetView : MonoBehaviour
 {
-    [Tooltip("Canvas units per meter. About 20 meters fit across the laptop screen at 48.")]
-    public float UnitsPerMeter = 96f;
-    [Tooltip("Walking speed of the player in meters per second.")]
-    public float WalkSpeed = 6f;
-    public float HumanSpeed = 1.3f;
-    public int MaxHumansPerDistrict = 24;
-    [Tooltip("Kill spots are built for the clicker screen; this shrinks them to street size.")]
-    public float KillZoneScale = 0.55f;
-    [Tooltip("Seconds after a kill before the gravestone drops.")]
-    public float GraveDelay = 1.2f;
-    [Tooltip("Chance that a killed human drops a power-up.")]
-    [Range(0f, 1f)] public float DropChance = 0.35f;
-    [Tooltip("Seconds a dropped power-up waits to be picked up.")]
-    public float DropLifetime = 25f;
-    [Tooltip("Car lanes as kill spots. Off for now.")]
-    public bool RoadKills = false;
+    // Everything to tune, shown on CityManager in the Inspector (Street View) and changeable while playing.
+    [System.Serializable]
+    public class Settings
+    {
+        [Tooltip("Canvas units per meter: how zoomed in the streets are. Kill items scale with it.")]
+        public float UnitsPerMeter = 96f;
+        [Tooltip("Walking speed of the player in meters per second.")]
+        public float WalkSpeed = 6f;
+        [Tooltip("Walking speed of the humans in meters per second.")]
+        public float HumanSpeed = 1.3f;
+        [Tooltip("At most this many humans of one district walk around at once.")]
+        public int MaxHumansPerDistrict = 24;
+        [Tooltip("Size of the kill items (pigeons, trash cans, manholes, water). 1 = life size next to the humans.")]
+        public float KillItemSize = 1f;
+        [Tooltip("Car lanes as kill spots. Off for now.")]
+        public bool RoadKills = false;
 
-    [Header("Exploding gravestones")]
-    [Tooltip("Seconds a gravestone sits on the ground before it explodes.")]
-    public float ExplodeDelay = 0.4f;
-    [Tooltip("Humans within this many meters of an exploding gravestone die too.")]
-    public float ExplosionRadius = 3f;
-    [Tooltip("Each human after the first in a chain kill adds this to the data multiplier (1.2x, 1.4x, 1.6x...).")]
-    public float ChainStep = 0.2f;
+        [Header("Protests")]
+        [Tooltip("Protests start next to a kill item, so there's always a way to kill the protesters close by.")]
+        public bool ProtestNearKillItem = true;
+        [Tooltip("How far from that kill item the protesters stand, in meters.")]
+        public float ProtestDistance = 3f;
+
+        [Header("Dragging humans")]
+        [Tooltip("How much bigger a human gets while held.")]
+        public float HeldScale = 1.25f;
+        [Tooltip("Size of the Drag Cursor arrow holding a human, in meters.")]
+        public float CursorSize = 0.9f;
+
+        [Header("Gravestones and power-ups")]
+        [Tooltip("Seconds after a kill before the gravestone drops.")]
+        public float GraveDelay = 1.2f;
+        [Tooltip("Seconds a gravestone sits on the ground before it explodes.")]
+        public float ExplodeDelay = 0.4f;
+        [Tooltip("Humans within this many meters of an exploding gravestone die too.")]
+        public float ExplosionRadius = 3f;
+        [Tooltip("Each human after the first in a chain kill adds this to the data multiplier (1.2x, 1.4x, 1.6x...).")]
+        public float ChainStep = 0.2f;
+        [Tooltip("Chance that a killed human drops a power-up.")]
+        [Range(0f, 1f)] public float DropChance = 0.35f;
+        [Tooltip("Seconds a dropped power-up waits to be picked up.")]
+        public float DropLifetime = 25f;
+    }
+
+    public Settings Config = new Settings();
+
+    private float UnitsPerMeter => Config.UnitsPerMeter;
+    private float WalkSpeed => Config.WalkSpeed;
+    private float HumanSpeed => Config.HumanSpeed;
+    private int MaxHumansPerDistrict => Config.MaxHumansPerDistrict;
+    private bool RoadKills => Config.RoadKills;
+    private float GraveDelay => Config.GraveDelay;
+    private float ExplodeDelay => Config.ExplodeDelay;
+    private float ExplosionRadius => Config.ExplosionRadius;
+    private float ChainStep => Config.ChainStep;
+    private float DropChance => Config.DropChance;
+    private float DropLifetime => Config.DropLifetime;
+
+    // The kill items are drawn in canvas units for the clicker screen; at 0.55 they're life size
+    // when the streets are at 48 units per meter, so they grow and shrink with the zoom.
+    private float KillZoneScale => 0.55f * Config.KillItemSize * UnitsPerMeter / 48f;
 
     public static readonly string[] Slogans = { "NO AI!", "HUMANS FIRST", "STOP THE BOTS", "UNPLUG IT!", "MY DATA!", "AI OUT!" };
 
@@ -53,6 +90,17 @@ public class StreetView : MonoBehaviour
     public int ProtesterCount
     {
         get { int n = 0; foreach (Walker w in _walkers) if (w.Protest) n++; return n; }
+    }
+
+    // Seconds the longest-running protest that's still going has lasted (0 when nobody protests).
+    public float OldestProtestSeconds
+    {
+        get
+        {
+            float oldest = 0f;
+            foreach (Walker w in _walkers) if (w.Protest) oldest = Mathf.Max(oldest, Time.time - w.ProtestSince);
+            return oldest;
+        }
     }
 
     private CityManager _city;
@@ -112,6 +160,7 @@ public class StreetView : MonoBehaviour
         public RectTransform Rect, LegL, LegR, ArmL, ArmR, HeadGroup, Sign;
         public NpcDragKill Drag;
         public bool Protest;          // stopped, holding a sign and stealing data
+        public float ProtestSince;    // Time.time when the protest started
         public BigDouble Stolen;      // data stolen so far, given back (with a bonus) on the kill
         public string Slogan;
     }
@@ -126,6 +175,7 @@ public class StreetView : MonoBehaviour
     {
         var view = viewport.gameObject.AddComponent<StreetView>();
         view._city = city;
+        if (city.StreetSettings != null) view.Config = city.StreetSettings;
         view._viewport = viewport;
         view.BuildLayers();
         return view;
@@ -578,7 +628,7 @@ public class StreetView : MonoBehaviour
     public int StartGroupProtest(int district, int count)
     {
         if (_map == null || district < 0 || district >= _city.Model.Districts.Count) return 0;
-        Vector2? center = RandomFootpath(district);
+        Vector2? center = (Config.ProtestNearKillItem ? FootpathNearKillItem(district) : null) ?? RandomFootpath(district);
         if (center == null) return 0;
         var placed = new List<Vector2>();
         for (int i = 0; i < count; i++)
@@ -603,6 +653,32 @@ public class StreetView : MonoBehaviour
         return placed.Count;
     }
 
+    // A spot on the pavement a few meters from one of this district's kill items (picked at random),
+    // or null when the district has none with pavement around it.
+    private Vector2? FootpathNearKillItem(int district)
+    {
+        var spots = new List<StreetSpot>();
+        foreach (StreetSpot spot in _map.Spots)
+            if (spot.District == district && (RoadKills || spot.Type != CityMapGenerator.KillVehicle)) spots.Add(spot);
+        for (int i = spots.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            (spots[i], spots[j]) = (spots[j], spots[i]);
+        }
+        float distance = Mathf.Max(1.5f, Config.ProtestDistance);
+        foreach (StreetSpot spot in spots)
+        {
+            var at = new Vector2(spot.X, spot.Y);
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                Vector2 p = at + Random.insideUnitCircle.normalized * Random.Range(distance * 0.8f, distance * 1.3f);
+                int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+                if (_map.IsFootpath(x, y) && _map.IsWalkable(x, y) && _map.DistrictAt(p.x, p.y) == district) return p;
+            }
+        }
+        return null;
+    }
+
     private Vector2? RandomFootpath(int district)
     {
         CityRect a = _map.Overview.Districts[district].Area;
@@ -618,6 +694,7 @@ public class StreetView : MonoBehaviour
     private void MakeProtester(Walker w)
     {
         w.Protest = true;
+        w.ProtestSince = Time.time;
         w.Stolen = 0;
         w.Pause = 0f;
         w.Slogan = Slogans[Random.Range(0, Slogans.Length)];
@@ -763,7 +840,7 @@ public class StreetView : MonoBehaviour
         var drag = hit.gameObject.AddComponent<NpcDragKill>();
         drag.ZoneGroup = 1;
         drag.District = w.District;
-        drag.HeldScale = 1.25f;
+        drag.HeldScale = Config.HeldScale;
         drag.Init();
         drag.ResetForSpawn();
         drag.Killed = OnHumanKilled;
@@ -771,7 +848,7 @@ public class StreetView : MonoBehaviour
         drag.Dropped = OnHumanDropped;
         drag.Limbs = w.ArmL != null ? new[] { w.LegL, w.LegR, w.ArmL, w.ArmR } : new[] { w.LegL, w.LegR };
         drag.Head = w.HeadGroup;
-        drag.CursorSize = 0.9f * u;
+        drag.CursorSize = Config.CursorSize * u;
         drag.CursorLayer = _effectLayer;
         w.Rect = rt;
         w.Drag = drag;
@@ -1169,7 +1246,7 @@ public class StreetView : MonoBehaviour
                 if (taken)
                 {
                     Boosts.Activate(p.Type);
-                    Toast?.Invoke($"{Boosts.Names[(int)p.Type]}! ({Boosts.Durations[(int)p.Type]:0} seconds)");
+                    Toast?.Invoke($"{Boosts.Names[(int)p.Type]}! ({Mathf.CeilToInt(Boosts.Remaining(p.Type))} seconds)");
                     rt.DOScale(1.8f, 0.25f).SetTarget(rt);
                     foreach (Image img in rt.GetComponentsInChildren<Image>()) img.DOFade(0f, 0.25f).SetTarget(rt);
                     DOVirtual.DelayedCall(0.3f, () => { if (rt != null) Destroy(rt.gameObject); });

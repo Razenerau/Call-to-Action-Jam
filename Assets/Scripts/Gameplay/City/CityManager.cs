@@ -59,6 +59,12 @@ public class CityManager : MonoBehaviour
     [Tooltip("Districts with less sidewalk than this (in square meters), like open sea, have nobody living there.")]
     public int MinFootpath = 300;
 
+    [Header("City view, map, phone and notifications")]
+    public CityView.Settings ViewSettings = new CityView.Settings();
+
+    [Header("Streets (walking around, kill items, protests, gravestones)")]
+    public StreetView.Settings StreetSettings = new StreetView.Settings();
+
     [Header("OpenStreetMap")]
     public string GeocodeUrl = "https://nominatim.openstreetmap.org/search";
     [Tooltip("Public OpenStreetMap servers, tried in order until one answers. The main one is often busy.")]
@@ -119,6 +125,9 @@ public class CityManager : MonoBehaviour
     {
         if (_initialized) return;
         _initialized = true;
+        // With two, the one on its own object wins over the old one on Enemies (next to EnemyController).
+        if (Instance != null && Instance != this && Instance.GetComponent<EnemyController>() != null && GetComponent<EnemyController>() == null)
+            Instance.Demote();
         if (Instance != null && Instance != this)
         {
             // Two CityManagers would run two cities side by side: double notifications, and a button on this
@@ -132,9 +141,22 @@ public class CityManager : MonoBehaviour
 
         // Runs the city from an object that the upgrade menus don't switch off (see CityRunner).
         var host = new GameObject("City (runtime)");
+        host.transform.SetParent(RuntimeObjects.Root, false);
         _runner = host.AddComponent<CityRunner>();
         _runner.City = this;
         GameManager.UpgradeBought += OnUpgradeBought;
+    }
+
+    // Turns this one into a stand-in that passes OpenCity on (another CityManager runs the city).
+    private void Demote()
+    {
+        GameManager.UpgradeBought -= OnUpgradeBought;
+        if (_runner != null) Destroy(_runner.gameObject);
+        _runner = null;
+        _duplicate = true;
+        Debug.LogWarning($"There are two CityManager components in the scene. The one on \"{name}\" is not used: remove it " +
+            "(the settings that count are on the other one).", this);
+        if (Instance == this) Instance = null;
     }
 
     private void OnDestroy()
@@ -179,8 +201,8 @@ public class CityManager : MonoBehaviour
         if (!string.Equals(upgrade.Title?.Trim(), UnlockUpgradeTitle.Trim(), System.StringComparison.OrdinalIgnoreCase)) return;
         _cityUnlocked = true;
         if (!LockCityUntilUpgrade) return;
-        if (View != null)
-            View.ShowAd("CITY VIEW UNLOCKED", $"Your key loggers reached {(Model != null ? Model.CityName : "the city")}.\nTap the laptop screen to go there.",
+        if (View != null && ViewSettings.UnlockNotifications)
+            View.ShowAd("CITY VIEW UNLOCKED", $"Your key loggers reached {(Model != null ? Model.CityName : "the city")}.\nTap City at the bottom to go there.",
                 new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
         Run(FirstProtest());
     }
@@ -230,6 +252,7 @@ public class CityManager : MonoBehaviour
 
         Canvas canvas = View.Canvas;
         _picker = CityPicker.Create(canvas, View.Font);
+        if (View.UiRoot != null) _picker.transform.SetParent(View.UiRoot, false);
         _picker.Chosen += choice => { if (!_loading) Run(Load(choice)); };
         if (Campaign) StartStage(_restore != null && NycCampaign.Stage(_restore.Stage, out _, out _) != null ? _restore.Stage : 0);
     }
@@ -606,7 +629,7 @@ public class CityManager : MonoBehaviour
     private void OnDistrictUnlocked(int district)
     {
         // Before Key Loggers the city isn't there yet, so its districts open quietly.
-        if (View == null || !CityAvailable) return;
+        if (View == null || !CityAvailable || !ViewSettings.UnlockNotifications) return;
         View.ShowAd("NEW AREA UNLOCKED", $"{Model.Districts[district].Name} is open.\nIts humans are waiting.", new Color(0.2f, 0.7f, 0.35f), 5f, OpenCity);
     }
 }

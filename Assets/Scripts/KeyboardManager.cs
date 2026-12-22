@@ -37,6 +37,11 @@ public class KeyboardManager : MonoBehaviour
     public float MaxCorrectPitch = 2f;
     [Tooltip("Optional. Leave empty and the placeholder background effects are created on the laptop desktop.")]
     public StreakBackground StreakBackground;
+    [Tooltip("The laptop wallpaper changing with each streak tier, the white flash between tiers and the frame bursts.")]
+    public bool StreakBackgroundEffectsOn = true;
+    public StreakBackground.Settings StreakBackgroundEffects = new StreakBackground.Settings();
+    [Tooltip("The streak label's wave and its tier-up copies.")]
+    public StreakTextFx.Settings StreakTextEffects = new StreakTextFx.Settings();
     private readonly TypingStreak _streak = new TypingStreak();
     private StreakTextFx _streakFx;
 
@@ -45,6 +50,8 @@ public class KeyboardManager : MonoBehaviour
     public float StreakSecondsPerKey = 1f;
     [Tooltip("The most time the streak timer can hold. When it runs out, the streak drops to the previous tier.")]
     public float StreakMaxSeconds = 4f;
+    [Tooltip("The thin bar under the streak that shows the time left.")]
+    public bool ShowStreakTimerBar = true;
     [Tooltip("Played when the timer runs out, slowing down as it plays. Empty: the tier-up sound is used.")]
     public AudioClip TierDownSound;
     public float TierDownVolume = 1f;
@@ -101,8 +108,9 @@ public class KeyboardManager : MonoBehaviour
 
     private void Update()
     {
-        // The timer stands still while the city view is open (no keys to type there) and before the game starts.
-        if (!SceneTimer.timerIsRunning || (CityManager.Instance != null && CityManager.Instance.IsOpen)) return;
+        // The timer stands still before the game starts and while the city view or an upgrade screen is open
+        // (no keys to type there).
+        if (!SceneTimer.timerIsRunning || !StreakBackground.ClickerVisible) return;
         _streak.SecondsPerKey = StreakSecondsPerKey;
         _streak.MaxSeconds = StreakMaxSeconds;
         if (_streak.Tick(Time.deltaTime)) OnTierDown();
@@ -257,7 +265,7 @@ public class KeyboardManager : MonoBehaviour
             f.pivot = new Vector2(0f, 0.5f);
             f.offsetMin = f.offsetMax = Vector2.zero;
         }
-        bool show = _streak.Count > 0;
+        bool show = _streak.Count > 0 && ShowStreakTimerBar;
         GameObject track2 = _streakTimerBar.transform.parent.gameObject;
         if (track2.activeSelf != show) track2.SetActive(show);
         if (!show) return;
@@ -268,7 +276,8 @@ public class KeyboardManager : MonoBehaviour
 
     private void EnsureStreakBackground()
     {
-        if (StreakBackground != null || ScreenLetter == null) return;
+        if (StreakBackground != null) StreakBackground.Config = StreakBackgroundEffects;
+        if (StreakBackground != null || ScreenLetter == null || !StreakBackgroundEffectsOn) return;
 
         Canvas canvas = ScreenLetter.canvas != null ? ScreenLetter.canvas.rootCanvas : null;
         Transform background = canvas != null ? canvas.transform.Find("Background") : null;
@@ -276,6 +285,7 @@ public class KeyboardManager : MonoBehaviour
         if (backgroundImage == null) return;
 
         StreakBackground = StreakBackground.Create(backgroundImage);
+        StreakBackground.Config = StreakBackgroundEffects;
         StreakBackground.Font = ScreenLetter.font;
     }
 
@@ -287,6 +297,7 @@ public class KeyboardManager : MonoBehaviour
         if (StreakText == null) return;
         _streakFx = StreakText.GetComponent<StreakTextFx>();
         if (_streakFx == null) _streakFx = StreakText.gameObject.AddComponent<StreakTextFx>();
+        _streakFx.Config = StreakTextEffects;
     }
 
     private void CreateStreakTextIfMissing()

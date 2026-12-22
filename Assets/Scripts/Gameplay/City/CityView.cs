@@ -18,15 +18,74 @@ using UnityEngine.UI;
 // active power-ups. All art is placeholder shapes made in code.
 public class CityView : MonoBehaviour
 {
-    public const float MinimapSize = 250f;         // canvas units across the round minimap
-    public const float MinimapRadius = 80f;        // meters from the pigeon to the edge of the minimap
-    public const float BigMapScale = 1.6f;         // canvas units per meter on the big map
+    // Everything to tune, shown on CityManager in the Inspector (City View) and changeable while playing.
+    [System.Serializable]
+    public class Settings
+    {
+        [Header("Map")]
+        [Tooltip("Size of the pigeon (teleport) buttons on the big map.")]
+        public float PigeonIconSize = 84f;
+        [Tooltip("Size of the protest markers on the big map.")]
+        public float ProtestMarkerSize = 54f;
+        [Tooltip("Size of the protest markers on the round minimap.")]
+        public float MinimapMarkerSize = 28f;
+        [Tooltip("Size of your own marker on the big map.")]
+        public float PlayerMarkerSize = 34f;
+        [Tooltip("Canvas units across the round minimap (takes effect in the next city).")]
+        public float MinimapSize = 250f;
+        [Tooltip("Meters from the pigeon to the edge of the minimap.")]
+        public float MinimapRadius = 80f;
+        [Tooltip("Canvas units per meter on the big map (takes effect in the next city).")]
+        public float BigMapScale = 1.6f;
+
+        [Header("Phone")]
+        [Tooltip("Share of the phone screen used by the joystick and buttons at the bottom.")]
+        [Range(0.15f, 0.5f)] public float ControllerShare = 0.27f;
+        public float JoystickSize = 280f;
+        [Tooltip("Seconds the phone takes to slide up, and back down.")]
+        public float OpenSeconds = 0.38f;
+        public float CloseSeconds = 0.3f;
+        [Tooltip("How dark the game behind the phone gets.")]
+        [Range(0f, 1f)] public float BackgroundDim = 0.65f;
+
+        [Header("Notifications")]
+        [Tooltip("The see-through background of the notification windows and messages.")]
+        public Color WindowBackground = new Color(0.04f, 0.04f, 0.07f, 0.55f);
+        [Tooltip("Off: tapping a notification just closes it. On: it also takes you to the city.")]
+        public bool TapOpensCity = false;
+        [Tooltip("A window when the city opens (Key Loggers) and when a new area unlocks.")]
+        public bool UnlockNotifications = true;
+        [Tooltip("A window when a protest starts while you're on the clicker screen.")]
+        public bool ProtestNotifications = true;
+        [Tooltip("While data is stolen: the counter shakes and a red \"-amount\" falls out of it.")]
+        public bool StolenDataEffects = true;
+
+        [Header("\"!\" alert windows")]
+        public bool ProtestAlerts = true;
+        [Tooltip("They only show once a protest has gone on this many seconds without you stopping it...")]
+        public float AlertAfterSeconds = 300f;
+        [Tooltip("...and at least this share of the humans left in the open areas are protesting.")]
+        [Range(0f, 1f)] public float AlertShare = 0.75f;
+        [Tooltip("At most this many \"!\" windows at once.")]
+        public int MaxAlertWindows = 2;
+        [Tooltip("Seconds between two \"!\" windows.")]
+        public float AlertInterval = 3f;
+    }
+
+    public Settings Config = new Settings();
+
+    private float MinimapSize => Config.MinimapSize;
+    private float MinimapRadius => Config.MinimapRadius;
+    private float BigMapScale => Config.BigMapScale;
+    private float ControllerShare => Config.ControllerShare;
+    private Color WindowBack => Config.WindowBackground;
 
     public bool IsOpen { get; private set; }
     public bool IsMapOpen => _bigMap != null && _bigMap.gameObject.activeSelf;
     public Canvas Canvas => _canvas;
     public TMP_FontAsset Font => _font;
     public StreetView Street => _street;
+    public RectTransform UiRoot => _uiRoot;
 
     private CityManager _city;
     private Canvas _canvas;
@@ -34,6 +93,7 @@ public class CityView : MonoBehaviour
     private RectTransform _monitorArea;   // follows the laptop screen
     private TMP_FontAsset _font;
 
+    private RectTransform _uiRoot;        // "City UI (runtime)": everything below, right above MainGame
     private RectTransform _phoneHolder;   // dims the game behind the phone and catches taps
     private Image _phoneDim;
     private RectTransform _phone;         // the in-game phone the city view is shown on, full screen
@@ -80,8 +140,6 @@ public class CityView : MonoBehaviour
     private RectTransform _toastBox;
     private CanvasGroup _toastGroup;
 
-    // The see-through dark background of every notification window.
-    private static readonly Color WindowBack = new Color(0.04f, 0.04f, 0.07f, 0.55f);
 
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
     private readonly List<Image> _labelBacks = new List<Image>();
@@ -110,6 +168,7 @@ public class CityView : MonoBehaviour
         // On the city's runner, so it keeps updating while the upgrade menus are open.
         var view = city.Host.AddComponent<CityView>();
         view._city = city;
+        if (city.ViewSettings != null) view.Config = city.ViewSettings;
         view._canvas = canvas;
         view._background = background;
         if (KeyboardManager.Instance != null && KeyboardManager.Instance.ScreenLetter != null)
@@ -128,11 +187,15 @@ public class CityView : MonoBehaviour
 
         BuildCityButton();
 
+        // All the city's UI in one object, right above MainGame and below the upgrade screens, so the
+        // upgrade screens cover it (power-ups, notifications) like the rest of the clicker screen.
         Transform mainGame = _canvas.transform.Find("MainGame");
-        int index = mainGame != null ? mainGame.GetSiblingIndex() + 1 : _canvas.transform.childCount;
+        _uiRoot = NewRect(_canvas.transform, "City UI (runtime)");
+        Stretch(_uiRoot);
+        _uiRoot.SetSiblingIndex(mainGame != null ? mainGame.GetSiblingIndex() + 1 : _canvas.transform.childCount - 1);
 
         // The city view lives on an in-game phone that fills the screen (see "NPC: City view screen").
-        RectTransform screen = BuildPhone(index);
+        RectTransform screen = BuildPhone();
         _root = NewRect(screen, "City View (placeholder)");
         _root.anchorMin = new Vector2(0f, ControllerShare);
         _root.anchorMax = Vector2.one;
@@ -179,8 +242,6 @@ public class CityView : MonoBehaviour
         if (_city.Map != null) BuildCity();
     }
 
-    // The phone's screen is split: the city on top, the controller (joystick, map, back) on the bottom part.
-    private const float ControllerShare = 0.27f;
 
     // The "City" button in the footer, in a row with Hack and Automate (see "NPC: City view screen").
     // CityManager's City Button slot can hold a button made in the scene instead; then it's only hooked up.
@@ -242,13 +303,12 @@ public class CityView : MonoBehaviour
 
     // A phone held up in front of the laptop: dark body with round corners, a speaker slot on top
     // and a home bar under the screen. Returns the screen.
-    private RectTransform BuildPhone(int siblingIndex)
+    private RectTransform BuildPhone()
     {
-        _phoneHolder = NewRect(_canvas.transform, "City Phone (placeholder)");
-        _phoneHolder.SetSiblingIndex(siblingIndex);
+        _phoneHolder = NewRect(_uiRoot, "City Phone (placeholder)");
         Stretch(_phoneHolder);
         _phoneDim = _phoneHolder.gameObject.AddComponent<Image>();
-        _phoneDim.color = new Color(0f, 0f, 0f, 0.65f);
+        _phoneDim.color = new Color(0f, 0f, 0f, Config.BackgroundDim);
         _phoneDim.raycastTarget = true; // the game behind the phone can't be tapped
 
         // A light rim, with the dark body inside it.
@@ -316,7 +376,7 @@ public class CityView : MonoBehaviour
         panel.color = new Color(0.12f, 0.12f, 0.15f, 1f);
         panel.raycastTarget = true;
 
-        _stick = VirtualJoystick.Create(_controller, Vector2.zero, 280f);
+        _stick = VirtualJoystick.Create(_controller, Vector2.zero, Config.JoystickSize);
         var stickRect = (RectTransform)_stick.transform;
         stickRect.anchorMin = stickRect.anchorMax = new Vector2(0.24f, 0.5f);
 
@@ -340,7 +400,7 @@ public class CityView : MonoBehaviour
     private void BuildPopupAndToast()
     {
         // "No humans left" prompt: dims the whole game so the only thing left to do is move on.
-        _popup = NewRect(_canvas.transform, "No Humans Left (placeholder)");
+        _popup = NewRect(_uiRoot, "No Humans Left (placeholder)");
         Stretch(_popup);
         var dim = _popup.gameObject.AddComponent<Image>();
         dim.color = new Color(0f, 0f, 0f, 0.7f);
@@ -367,7 +427,7 @@ public class CityView : MonoBehaviour
         _popup.gameObject.SetActive(false);
 
         // Short messages, on the same see-through box as the other notifications.
-        Image toastBox = PlaceholderShapes.AddImage(_canvas.transform, "City Toast (placeholder)", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
+        Image toastBox = PlaceholderShapes.AddImage(_uiRoot, "City Toast (placeholder)", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
         toastBox.raycastTarget = false;
         AddBorder(toastBox.rectTransform, new Color(1f, 0.92f, 0.3f, 0.8f), 3f);
         _toastBox = toastBox.rectTransform;
@@ -471,12 +531,12 @@ public class CityView : MonoBehaviour
     // The layer the ads and "!" windows pop up on, and the power-up timers.
     private void BuildBannerAndBoosts()
     {
-        _adLayer = NewRect(_canvas.transform, "Ads (placeholder)");
+        _adLayer = NewRect(_uiRoot, "Notifications (placeholder)");
         Stretch(_adLayer);
         EnemyController.ProtestStarted += OnProtestStarted;
         EnemyController.DataStolen += OnDataStolen;
 
-        _boostBar = NewRect(_canvas.transform, "Power-ups (placeholder)");
+        _boostBar = NewRect(_uiRoot, "Power-ups (placeholder)");
         _boostBar.sizeDelta = new Vector2(700f, 54f);
         for (int i = 0; i < Boosts.Names.Length; i++)
         {
@@ -505,9 +565,10 @@ public class CityView : MonoBehaviour
             ShowToast("Protest detected! Check the map");
             return;
         }
+        if (!Config.ProtestNotifications) return;
         int protests = _street != null ? _street.ProtesterCount : 1;
         string who = protests == 1 ? "1 human is" : $"{protests} humans are";
-        ShowAd("PROTEST DETECTED", $"{who} stealing your data.\nTap here to stop them!", new Color(0.85f, 0.12f, 0.12f), 6f, _city.OpenCity);
+        ShowAd("PROTEST DETECTED", $"{who} stealing your data.\n{(Config.TapOpensCity ? "Tap here" : "Open City")} to stop them!", new Color(0.85f, 0.12f, 0.12f), 6f, _city.OpenCity);
     }
 
     private void PunchBoostBar()
@@ -575,18 +636,20 @@ public class CityView : MonoBehaviour
         foreach (StreetSpot spot in street.Spots)
         {
             if (spot.Type != CityMapGenerator.KillPigeon) continue;
-            Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.95f), new Vector2(52f, 52f), Vector2.zero);
+            float icon = Config.PigeonIconSize;
+            Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.95f), new Vector2(icon, icon), Vector2.zero);
             button.raycastTarget = true;
             button.rectTransform.anchorMin = button.rectTransform.anchorMax = Vector2.zero;
             button.rectTransform.anchoredPosition = new Vector2(spot.X, spot.Y) * k;
-            PlaceholderShapes.BuildPigeon(button.transform, "Icon", 30f, new Vector2(-2f, 0f));
+            PlaceholderShapes.BuildPigeon(button.transform, "Icon", icon * 0.58f, new Vector2(-icon * 0.04f, 0f));
             StreetSpot target = spot;
             button.gameObject.AddComponent<Button>().onClick.AddListener(() => OnPigeonTapped(target));
             _pigeons.Add((button, spot.District));
         }
 
-        Image marker = PlaceholderShapes.AddImage(_markerLayer, "You", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f), new Vector2(26f, 26f), Vector2.zero);
-        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(32f, 32f), Vector2.zero);
+        float you = Config.PlayerMarkerSize;
+        Image marker = PlaceholderShapes.AddImage(_markerLayer, "You", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f), new Vector2(you, you), Vector2.zero);
+        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(you + 6f, you + 6f), Vector2.zero);
         marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = Vector2.zero;
         _mapPlayer = marker.rectTransform;
 
@@ -638,9 +701,9 @@ public class CityView : MonoBehaviour
             _phoneWake.color = Color.black;
             _phoneWake.raycastTarget = false;
             DOTween.Sequence()
-                .Append(_phone.DOAnchorPos(Vector2.zero, 0.38f).SetEase(Ease.OutCubic))
-                .Join(_phone.DOLocalRotate(Vector3.zero, 0.42f).SetEase(Ease.OutBack))
-                .Join(_phoneDim.DOFade(0.65f, 0.3f))
+                .Append(_phone.DOAnchorPos(Vector2.zero, Config.OpenSeconds).SetEase(Ease.OutCubic))
+                .Join(_phone.DOLocalRotate(Vector3.zero, Config.OpenSeconds * 1.1f).SetEase(Ease.OutBack))
+                .Join(_phoneDim.DOFade(Config.BackgroundDim, Config.OpenSeconds * 0.8f))
                 .Append(_phoneWake.DOFade(0f, 0.22f))
                 .SetTarget(_phoneHolder);
         }
@@ -648,9 +711,9 @@ public class CityView : MonoBehaviour
         {
             DOTween.Sequence()
                 .Append(_phoneWake.DOFade(1f, 0.08f))
-                .Append(_phone.DOAnchorPos(new Vector2(0f, -height), 0.3f).SetEase(Ease.InCubic))
-                .Join(_phone.DOLocalRotate(new Vector3(0f, 0f, 6f), 0.3f))
-                .Join(_phoneDim.DOFade(0f, 0.3f))
+                .Append(_phone.DOAnchorPos(new Vector2(0f, -height), Config.CloseSeconds).SetEase(Ease.InCubic))
+                .Join(_phone.DOLocalRotate(new Vector3(0f, 0f, 6f), Config.CloseSeconds))
+                .Join(_phoneDim.DOFade(0f, Config.CloseSeconds))
                 .OnComplete(() => { if (!IsOpen) _phoneHolder.gameObject.SetActive(false); })
                 .SetTarget(_phoneHolder);
         }
@@ -715,10 +778,12 @@ public class CityView : MonoBehaviour
         float half = MinimapSize * 0.5f;
         for (int i = 0; i < _protesters.Count; i++)
         {
-            if (i >= _miniDots.Count) _miniDots.Add(MakeProtestDot(_minimapMarkers, 18f));
+            if (i >= _miniDots.Count) _miniDots.Add(MakeProtestDot(_minimapMarkers, 1f));
+            _miniDots[i].sizeDelta = Vector2.one * Config.MinimapMarkerSize;
             Vector2 offset = (_protesters[i] - p) / r * half;
-            bool outside = offset.magnitude > half - 10f;
-            if (outside) offset = offset.normalized * (half - 10f);
+            float edge = half - Config.MinimapMarkerSize * 0.5f;
+            bool outside = offset.magnitude > edge;
+            if (outside) offset = offset.normalized * edge;
             _miniDots[i].gameObject.SetActive(true);
             _miniDots[i].anchoredPosition = offset;
             _miniDots[i].localScale = Vector3.one * (outside ? 0.8f : pulse * 1.1f);
@@ -729,7 +794,8 @@ public class CityView : MonoBehaviour
         if (_mapPlayer != null) _mapPlayer.anchoredPosition = p * BigMapScale;
         for (int i = 0; i < _protesters.Count; i++)
         {
-            if (i >= _bigDots.Count) _bigDots.Add(MakeProtestDot(_markerLayer, 30f));
+            if (i >= _bigDots.Count) _bigDots.Add(MakeProtestDot(_markerLayer, 1f));
+            _bigDots[i].sizeDelta = Vector2.one * Config.ProtestMarkerSize;
             _bigDots[i].gameObject.SetActive(true);
             _bigDots[i].anchoredPosition = _protesters[i] * BigMapScale;
             _bigDots[i].localScale = Vector3.one * pulse;
@@ -738,13 +804,20 @@ public class CityView : MonoBehaviour
         if (_mapPlayer != null) _mapPlayer.SetAsLastSibling();
     }
 
+    // A red dot with a white ring and "!" that all follow the dot's size (set from the settings each frame).
     private RectTransform MakeProtestDot(RectTransform parent, float size)
     {
         Image dot = PlaceholderShapes.AddImage(parent, "Protest", PlaceholderShapes.Circle, new Color(1f, 0.15f, 0.12f), new Vector2(size, size), Vector2.zero);
-        PlaceholderShapes.AddImage(dot.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(size + 4f, size + 4f), Vector2.zero);
-        TextMeshProUGUI mark = NewText(dot.transform, "!", size * 0.8f, TextAlignmentOptions.Center);
+        Image ring = PlaceholderShapes.AddImage(dot.transform, "Ring", PlaceholderShapes.Ring, Color.white, Vector2.zero, Vector2.zero);
+        Stretch(ring.rectTransform);
+        ring.rectTransform.offsetMin = new Vector2(-3f, -3f);
+        ring.rectTransform.offsetMax = new Vector2(3f, 3f);
+        TextMeshProUGUI mark = NewText(dot.transform, "!", 40f, TextAlignmentOptions.Center);
         mark.text = "!";
         mark.fontStyle = FontStyles.Bold;
+        mark.enableAutoSizing = true;
+        mark.fontSizeMin = 4f;
+        mark.fontSizeMax = 200f;
         Stretch(mark.rectTransform);
         if (parent == _markerLayer) dot.rectTransform.anchorMin = dot.rectTransform.anchorMax = Vector2.zero;
         return dot.rectTransform;
@@ -827,6 +900,11 @@ public class CityView : MonoBehaviour
     {
         if (_city == null) return;
         if (_dirty && _city.Model != null) RefreshDistricts();
+        if (_root != null && !Mathf.Approximately(_root.anchorMin.y, ControllerShare))
+        {
+            _root.anchorMin = new Vector2(0f, ControllerShare);
+            _controller.anchorMax = new Vector2(1f, ControllerShare);
+        }
     }
 
     // The power-up timers (and the "tap the screen" hint, only once the city is open to the player).
@@ -979,7 +1057,7 @@ public class CityView : MonoBehaviour
         text.rectTransform.offsetMax = new Vector2(-24f, -10f);
         ad.GetComponent<Button>().onClick.AddListener(() =>
         {
-            onTap?.Invoke();
+            if (Config.TapOpensCity) onTap?.Invoke();
             CloseWindow(ad);
         });
         PlaceRandomly(ad, size);
@@ -989,16 +1067,15 @@ public class CityView : MonoBehaviour
     private void UpdateAlerts(float dt)
     {
         _alerts.RemoveAll(a => a == null);
-        int protests = _city.Model != null && _street != null ? _street.ProtesterCount : 0;
-        bool show = protests > 0 && !IsOpen && SceneTimer.timerIsRunning && _city.CityAvailable;
+        bool show = Config.ProtestAlerts && !IsOpen && SceneTimer.timerIsRunning && _city.CityAvailable && AlertsDue();
         if (!show)
         {
             _alertTimer = 0.4f;
             return;
         }
         _alertTimer -= dt;
-        if (_alertTimer > 0f || _alerts.Count >= 2 + Mathf.Min(protests, 4)) return;
-        _alertTimer = Random.Range(0.7f, 1.6f);
+        if (_alertTimer > 0f || _alerts.Count >= Mathf.Max(1, Config.MaxAlertWindows)) return;
+        _alertTimer = Config.AlertInterval * Random.Range(0.8f, 1.25f);
 
         Vector2 size = new Vector2(170f, 150f);
         RectTransform alert = MakeWindow("Protest Alert", "", size, new Color(0.9f, 0.15f, 0.12f), Random.Range(2.5f, 3.8f), 22f, out RectTransform body);
@@ -1011,10 +1088,22 @@ public class CityView : MonoBehaviour
         alert.GetComponent<Button>().onClick.AddListener(() =>
         {
             CloseWindow(alert);
-            _city.OpenCity();
+            if (Config.TapOpensCity) _city.OpenCity();
         });
         PlaceRandomly(alert, size);
         _alerts.Add(alert);
+    }
+
+    // A protest has gone on for AlertAfterSeconds without being stopped, and most of the humans left in the
+    // open areas (AlertShare) are protesting.
+    private bool AlertsDue()
+    {
+        if (_city.Model == null || _street == null) return false;
+        int protesters = _street.ProtesterCount;
+        if (protesters == 0 || _street.OldestProtestSeconds < Config.AlertAfterSeconds) return false;
+        int alive = 0;
+        foreach (CityDistrict d in _city.Model.Districts) if (d.Unlocked) alive += d.Alive;
+        return alive > 0 && protesters >= Config.AlertShare * alive;
     }
 
     private void ClearAlerts()
@@ -1155,6 +1244,7 @@ public class CityView : MonoBehaviour
         _stealTimer = 1f;
         BigDouble amount = _stolenSinceShake;
         _stolenSinceShake = 0;
+        if (!Config.StolenDataEffects) return;
 
         TextMeshProUGUI counter = GameManager.instance != null ? GameManager.instance.ResourceCountText : null;
         if (counter == null || !counter.gameObject.activeInHierarchy) return;
