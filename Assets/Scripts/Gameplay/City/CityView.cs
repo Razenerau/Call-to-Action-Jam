@@ -832,7 +832,8 @@ public class CityView : MonoBehaviour
         CityDistrict district = _city.Model.Districts[spot.District];
         if (!district.Unlocked)
         {
-            ShowToast($"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
+            ShowToast(district.UnlockAt <= MinedSoFar() ? $"{district.Name} opens soon"
+                                                        : $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
             return;
         }
         CloseMap();
@@ -1085,7 +1086,9 @@ public class CityView : MonoBehaviour
             }
             else if (NextToUnlocked(d, unlocked))
             {
-                label.text = $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(System.Math.Max(0, district.UnlockAt - MinedSoFar()))} more</size>";
+                double left = district.UnlockAt - MinedSoFar();
+                // Already paid for but waiting its turn (areas open one at a time).
+                label.text = left > 0 ? $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(left)} more</size>" : "Locked\n<size=75%>opening soon</size>";
                 label.color = new Color(1f, 1f, 1f, 0.45f);
             }
             else label.text = "";
