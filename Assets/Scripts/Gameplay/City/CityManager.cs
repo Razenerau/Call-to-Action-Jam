@@ -327,6 +327,13 @@ public class CityManager : MonoBehaviour
     // A seed: the saved one while a saved neighborhood is being put back, otherwise a new one.
     private int SeedFor(int saved) => _restore != null && saved != 0 && _restore.Stage == Stage ? saved : Random.Range(1, int.MaxValue);
 
+    // The protesters from the saved game, put back once the streets are built (see Tick).
+    private List<ProtesterSave> _savedProtesters;
+    private bool _savedUprisingActive;
+
+    public List<ProtesterSave> ProtestersToSave() =>
+        _savedProtesters ?? (View != null && View.Street != null ? View.Street.SaveProtesters() : new List<ProtesterSave>());
+
     // True if the saved districts were put back.
     private bool RestoreDistricts()
     {
@@ -371,6 +378,17 @@ public class CityManager : MonoBehaviour
         // One area at a time, with a pause between two.
         _unlockWait -= Time.deltaTime;
         if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1) > 0) _unlockWait = SecondsBetweenUnlocks;
+        // The protesters of the saved game come back once the streets are there.
+        if (_savedProtesters != null && !_loading && View != null && View.Street != null && View.Street.HasMap)
+        {
+            int back = View.Street.RestoreProtesters(_savedProtesters);
+            _savedProtesters = null;
+            if (back > 0 && _savedUprisingActive)
+            {
+                _uprisingStarted = true;
+                UprisingActive = true;
+            }
+        }
         if (UprisingWhenAllOpen && !_uprisingStarted && Model.AllUnlocked && CityAvailable && !_loading && View != null && View.Street != null)
         {
             _uprisingStarted = true;
@@ -652,7 +670,10 @@ public class CityManager : MonoBehaviour
 
         Model = new CityModel(InCampaign ? $"{map.CityName}, {Borough.Name}" : map.CityName, names, order, thresholds, populations, Random.Range(1, int.MaxValue));
         bool uprisingDone = _restore != null && _restore.UprisingDone;
+        SaveData saved = _restore;
         bool restored = RestoreDistricts();
+        _savedProtesters = restored && saved.Protesters != null && saved.Protesters.Count > 0 ? saved.Protesters : null;
+        _savedUprisingActive = restored && saved.UprisingActive;
         Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;

@@ -105,6 +105,14 @@ public class GameManager : MonoBehaviour {
         _initializeUpgrades.Initialize(AIUpgrades, _upgradeUIToSpawn, _AIUpgradeUIParent);
 
         LoadProgress();
+
+        // The MENU button in the top left corner (title screen, volume, erase progress).
+        GameMenu.ApplySavedVolume();
+        if (ShowMenuButton)
+        {
+            Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
+            GameMenu.Create(canvas != null ? canvas.rootCanvas : null);
+        }
     }
 
     #region Saving
@@ -128,6 +136,17 @@ public class GameManager : MonoBehaviour {
             }
         }
     }
+
+    [Tooltip("While the game is closed, the automation upgrades keep mining: the time away times the data per second " +
+             "is added when a saved game is loaded.")]
+    public bool EarnWhileAway = true;
+    [Tooltip("The MENU button in the top left corner: back to the title screen, volume, erase progress.")]
+    public bool ShowMenuButton = true;
+    [Tooltip("At most this many hours away count (0 = no limit).")]
+    public float MaxHoursAway = 0f;
+    // What the automations mined while the game was closed (shown in a "Welcome back" message).
+    public double SecondsAway { get; private set; }
+    public BigDouble EarnedWhileAway { get; private set; }
 
     private void LoadProgress()
     {
@@ -168,6 +187,22 @@ public class GameManager : MonoBehaviour {
                 timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = perSecond;
             }
             CurrentResourcePerSecond = perSecond;
+
+            // The automations kept mining while the game was closed.
+            if (EarnWhileAway && perSecond > 0 && System.DateTime.TryParse(data.SavedAt, null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out System.DateTime savedAt))
+            {
+                double seconds = (System.DateTime.UtcNow - savedAt.ToUniversalTime()).TotalSeconds;
+                if (MaxHoursAway > 0f) seconds = System.Math.Min(seconds, MaxHoursAway * 3600.0);
+                if (seconds > 1.0)
+                {
+                    BigDouble earned = perSecond * seconds;
+                    CurrentResourceCount += earned;
+                    TotalResourceCount += earned;
+                    SecondsAway = seconds;
+                    EarnedWhileAway = earned;
+                }
+            }
             UpdateResourceUI();
             UpdateResourcePerSecond();
         }
@@ -190,8 +225,23 @@ public class GameManager : MonoBehaviour {
     {
         if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
         if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
-        Pulse(HackButton, CodingUpgrades, ref _hackScale, ref _hackPulsing);
-        Pulse(AutomateButton, AIUpgrades, ref _automateScale, ref _automatePulsing);
+        bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
+        bool automateOpen = _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
+        Pulse(HackButton, hackOpen ? null : CodingUpgrades, ref _hackScale, ref _hackPulsing);
+        Pulse(AutomateButton, automateOpen ? null : AIUpgrades, ref _automateScale, ref _automatePulsing);
+        // The button of the open screen reads "Return" in red (see FooterButtonLook).
+        if (HackButton != null) FooterButtonLook.On(HackButton).SetReturning(hackOpen);
+        if (AutomateButton != null) FooterButtonLook.On(AutomateButton).SetReturning(automateOpen);
+        // One screen at a time: opening an upgrade screen puts the city away.
+        if ((hackOpen || automateOpen) && CityManager.Instance != null && CityManager.Instance.IsOpen)
+            CityManager.Instance.View.Close();
+    }
+
+    // Closes the upgrade screens (when the city opens).
+    public void CloseUpgradeScreens()
+    {
+        bool open = (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
+        if (open) OnResumeClicked();
     }
 
     private RectTransform FindFooterButton(string name)

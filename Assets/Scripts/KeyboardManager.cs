@@ -105,11 +105,23 @@ public class KeyboardManager : MonoBehaviour
         }
     }
 
+    // The streak right now (saved with the game).
+    public int StreakCount => _streak.Count;
+
     private void Start()
     {
         ChooseLetter(14);
         EnsureStreakText();
         EnsureStreakBackground();
+        // Carry on with the streak from the saved game.
+        SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
+        if (saved != null && saved.StreakCount > 0)
+        {
+            _streak.SecondsPerKey = StreakSecondsPerKey;
+            _streak.MaxSeconds = StreakMaxSeconds;
+            _streak.Restore(saved.StreakCount);
+            if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+        }
         UpdateStreakUI(false);
     }
 

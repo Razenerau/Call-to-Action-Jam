@@ -75,6 +75,8 @@ public class CityView : MonoBehaviour
         public float UprisingMessageSeconds = 12f;
         [Tooltip("While humans protest, the footer City button pulses in size and blinks this color.")]
         public bool CityButtonAlarm = true;
+        [Tooltip("The BACK button next to MAP on the phone. Off: the footer City button closes the city instead.")]
+        public bool ShowBackButton = false;
         public Color CityButtonAlarmColor = new Color(0.95f, 0.1f, 0.1f, 0.85f);
         [Tooltip("Blinks per second.")]
         public float CityButtonBlinkSpeed = 2f;
@@ -289,7 +291,10 @@ public class CityView : MonoBehaviour
         _street.Font = _font;
 
         Button cityButton = _city.CityButton;
-        OnClick(cityButton, _city.OpenCity);
+        // Opens the city, and closes it again (it reads "Return" while the city is open).
+        OnClick(cityButton, ToggleCity);
+        if (cityButton != null) FooterButtonLook.On(cityButton);
+        if (_backButton != null && !Config.ShowBackButton) _backButton.gameObject.SetActive(false);
         if (cityButton != null)
         {
             _cityButtonGroup = cityButton.GetComponent<CanvasGroup>();
@@ -321,7 +326,90 @@ public class CityView : MonoBehaviour
         foreach (Image back in _boostBacks) if (back != null) back.gameObject.SetActive(false);
         _toastGroup.alpha = 0f;
 
+        BuildProgressBars();
         if (_city.Map != null) BuildCity();
+    }
+
+    // Progress bars: one at the top of the city for the area you're in, filling as its humans die, and a big
+    // one for the whole neighborhood on the full map. Made here, so they're there with scene-placed objects too.
+    private RectTransform _areaBar, _cityBar;
+    private Image _areaFill, _cityFill;
+    private TextMeshProUGUI _areaText, _cityText;
+
+    private void BuildProgressBars()
+    {
+        if (_areaBar == null && _root != null)
+        {
+            _areaBar = MakeBar(_root, "Area Progress", 34f, out _areaFill, out _areaText);
+            _areaBar.anchorMin = new Vector2(0.06f, 1f);
+            _areaBar.anchorMax = new Vector2(0.94f, 1f);
+            _areaBar.pivot = new Vector2(0.5f, 1f);
+            _areaBar.anchoredPosition = new Vector2(0f, -66f);
+            if (_bigMap != null) _areaBar.SetSiblingIndex(_bigMap.GetSiblingIndex()); // under the full map
+        }
+        if (_cityBar == null && _bigMap != null)
+        {
+            // Room for it under the map.
+            var viewport = _bigMap.Find("Viewport") as RectTransform;
+            if (viewport != null) viewport.offsetMin = new Vector2(viewport.offsetMin.x, 80f);
+            _cityBar = MakeBar(_bigMap, "Neighborhood Progress", 54f, out _cityFill, out _cityText);
+            _cityBar.anchorMin = new Vector2(0.03f, 0f);
+            _cityBar.anchorMax = new Vector2(0.97f, 0f);
+            _cityBar.pivot = new Vector2(0.5f, 0f);
+            _cityBar.anchoredPosition = new Vector2(0f, 14f);
+        }
+    }
+
+    private RectTransform MakeBar(Transform parent, string name, float height, out Image fill, out TextMeshProUGUI text)
+    {
+        Image back = PlaceholderShapes.AddImage(parent, name, PlaceholderShapes.Square, new Color(0.05f, 0.05f, 0.08f, 0.85f), Vector2.zero, Vector2.zero);
+        RectTransform rt = back.rectTransform;
+        rt.sizeDelta = new Vector2(0f, height);
+        AddBorder(rt, new Color(1f, 1f, 1f, 0.6f), 3f);
+        fill = PlaceholderShapes.AddImage(rt, "Fill", PlaceholderShapes.Square, new Color(0.85f, 0.15f, 0.15f, 0.95f), Vector2.zero, Vector2.zero);
+        RectTransform f = fill.rectTransform;
+        f.anchorMin = Vector2.zero;
+        f.anchorMax = new Vector2(0f, 1f);
+        f.pivot = new Vector2(0f, 0.5f);
+        f.offsetMin = new Vector2(3f, 3f);
+        f.offsetMax = new Vector2(-3f, -3f);
+        text = NewText(rt, "Text", height * 0.62f, TextAlignmentOptions.Center);
+        Stretch(text.rectTransform);
+        return rt;
+    }
+
+    private static void SetBar(Image fill, int done, int total)
+    {
+        if (fill == null) return;
+        float k = total > 0 ? Mathf.Clamp01(done / (float)total) : 0f;
+        RectTransform f = fill.rectTransform;
+        f.anchorMax = new Vector2(k, 1f);
+    }
+
+    private void UpdateProgressBars()
+    {
+        CityModel model = _city.Model;
+        if (model == null) return;
+        int here = _street != null ? _street.PlayerDistrict : -1;
+        if (_areaBar != null)
+        {
+            bool show = here >= 0 && here < model.Districts.Count && model.Districts[here].Population > 0;
+            if (_areaBar.gameObject.activeSelf != show) _areaBar.gameObject.SetActive(show);
+            if (show)
+            {
+                CityDistrict d = model.Districts[here];
+                int killed = d.Population - d.Alive;
+                SetBar(_areaFill, killed, d.Population);
+                _areaText.text = d.Alive == 0 ? $"{d.Name}: cleared" : $"{d.Name}: {killed} / {d.Population} humans";
+            }
+        }
+        if (_cityBar != null && IsMapOpen)
+        {
+            int population = 0, alive = 0;
+            foreach (CityDistrict d in model.Districts) { population += d.Population; alive += d.Alive; }
+            SetBar(_cityFill, population - alive, population);
+            _cityText.text = $"{model.CityName}: {population - alive} / {population} humans";
+        }
     }
 
     private static void OnClick(Button button, UnityEngine.Events.UnityAction action)
@@ -771,6 +859,17 @@ public class CityView : MonoBehaviour
         ClearAlerts();
     }
 
+    private void ToggleCity()
+    {
+        if (IsOpen)
+        {
+            Close();
+            return;
+        }
+        if (GameManager.instance != null && _city.CityAvailable) GameManager.instance.CloseUpgradeScreens();
+        _city.OpenCity();
+    }
+
     public void Close()
     {
         if (!IsOpen) return;
@@ -964,6 +1063,7 @@ public class CityView : MonoBehaviour
         // A City View added to an object by hand does nothing: CityManager makes the one that's used.
         if (_city == null) { enabled = false; return; }
         UpdateBannerAndBoosts();
+        ShowWelcomeBack();
         UpdateAlerts(Time.deltaTime);
         UpdateStealFeedback(Time.deltaTime);
         if (!IsOpen) return;
@@ -1001,6 +1101,23 @@ public class CityView : MonoBehaviour
     }
 
     // The power-up timers (and the "tap the screen" hint, only once the city is open to the player).
+    // Once, after a saved game is loaded: what the automations mined while the game was closed.
+    private bool _welcomeShown;
+
+    private void ShowWelcomeBack()
+    {
+        if (_welcomeShown || !SceneTimer.timerIsRunning || GameManager.instance == null) return;
+        _welcomeShown = true;
+        GameManager game = GameManager.instance;
+        if (game.EarnedWhileAway <= 0) return;
+        System.TimeSpan away = System.TimeSpan.FromSeconds(game.SecondsAway);
+        string time = away.TotalDays >= 1 ? $"{(int)away.TotalDays} d {away.Hours} h"
+                    : away.TotalHours >= 1 ? $"{(int)away.TotalHours} h {away.Minutes} min"
+                    : away.TotalMinutes >= 1 ? $"{(int)away.TotalMinutes} min" : $"{(int)away.TotalSeconds} s";
+        ShowAd("WELCOME BACK", $"You were away for {time}.\nYour automations mined {Adding.FormatBytesTitle(game.EarnedWhileAway)}.",
+            new Color(0.25f, 0.55f, 0.95f), 8f, null);
+    }
+
     // During a protest the City button pulses like Hack and Automate do, and blinks red.
     private bool _cityButtonAlarm;
     private Vector3 _cityButtonScale = Vector3.one;
@@ -1051,6 +1168,7 @@ public class CityView : MonoBehaviour
         // The City button looks switched off until the player buys Key Loggers.
         if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
         UpdateCityButtonAlarm();
+        if (_city.CityButton != null) FooterButtonLook.On(_city.CityButton).SetReturning(IsOpen);
 
         bool any = false;
         float x = 0f;
@@ -1174,11 +1292,11 @@ public class CityView : MonoBehaviour
         if (_header == null || model == null) return;
         int total = 0;
         foreach (CityDistrict district in model.Districts) total += district.Alive;
-        int here = _street.PlayerDistrict;
-        string place = here >= 0 && here < model.Districts.Count ? $"   |   {model.Districts[here].Name}: {model.Districts[here].Alive}" : "";
         int protests = _street.ProtesterCount;
         string alarm = protests > 0 ? $"   <color=#FF5544>PROTEST: {protests}</color>" : "";
-        _header.text = $"{model.CityName}: {total} humans left{place}{alarm}";
+        // The area you're in has its own progress bar under this (see UpdateProgressBars).
+        _header.text = $"{model.CityName}: {total} humans left{alarm}";
+        UpdateProgressBars();
     }
 
     #endregion

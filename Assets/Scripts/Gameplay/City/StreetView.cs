@@ -756,6 +756,43 @@ public class StreetView : MonoBehaviour
         return null;
     }
 
+    public bool HasMap => _map != null;
+
+    // The humans protesting right now, for the saved game.
+    public List<ProtesterSave> SaveProtesters()
+    {
+        var list = new List<ProtesterSave>();
+        foreach (Walker w in _walkers)
+        {
+            if (!w.Protest || (w.Drag != null && w.Drag.IsDying)) continue;
+            var p = new ProtesterSave { District = w.District, Group = w.Group, X = w.Pos.x, Y = w.Pos.y, Seconds = Time.time - w.ProtestSince };
+            SaveGame.Split(w.Stolen, out p.StolenM, out p.StolenE);
+            list.Add(p);
+        }
+        return list;
+    }
+
+    // Puts saved protesters back where they stood, still holding what they stole. Returns how many.
+    public int RestoreProtesters(List<ProtesterSave> saved)
+    {
+        if (_map == null || saved == null) return 0;
+        int n = 0;
+        foreach (ProtesterSave p in saved)
+        {
+            if (!_city.Model.TakeHumanFrom(p.District)) continue;
+            Walker w = SpawnWalker(p.District);
+            if (w == null) continue;
+            var at = new Vector2(p.X, p.Y);
+            if (_map.IsWalkable(Mathf.FloorToInt(at.x), Mathf.FloorToInt(at.y)) && _map.DistrictAt(at.x, at.y) == p.District) w.Pos = at;
+            MakeProtester(w, p.Group != 0 ? p.Group : -(p.District + 1));
+            if (p.Group > _nextGroup) _nextGroup = p.Group;
+            w.ProtestSince = Time.time - Mathf.Max(0f, p.Seconds);
+            w.Stolen = SaveGame.Join(p.StolenM, p.StolenE);
+            n++;
+        }
+        return n;
+    }
+
     private void MakeProtester(Walker w, int group = 0)
     {
         w.Group = group != 0 ? group : ++_nextGroup;

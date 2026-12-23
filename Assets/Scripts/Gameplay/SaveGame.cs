@@ -8,8 +8,9 @@ using UnityEngine;
 // also works in the browser build. The game saves every few seconds, after each upgrade and when it's
 // closed or put in the background, and loads when the Main scene starts.
 //
-// Not saved on purpose: the typing streak, power-ups and protests that are going on (those humans go
-// back to their district).
+// Also saved: the typing streak and the humans protesting right now (where they stand and what they've
+// stolen). Not saved: power-ups. While the game is closed the automation upgrades keep mining (see
+// GameManager.LoadProgress); protesters don't steal in that time.
 //
 // To start over: in the Unity editor, AI Takeover > Delete saved progress (or untick Save Progress on
 // the GameManager to play without saving or loading at all).
@@ -32,6 +33,9 @@ public class SaveData
     public string CityName;
     public int MapSeed, StreetSeed;                      // so the neighborhood is laid out the same way again (0: not saved)
     public bool UprisingDone;                            // the uprising here has already been dealt with
+    public bool UprisingActive;                          // ...or is going on right now
+    public List<ProtesterSave> Protesters = new List<ProtesterSave>();
+    public int StreakCount;                              // the typing streak
     public List<DistrictSave> Districts = new List<DistrictSave>();
 }
 
@@ -41,6 +45,15 @@ public class UpgradeSave
     public string Id;
     public int Bought;
     public double CostM; public long CostE;
+}
+
+[Serializable]
+public class ProtesterSave
+{
+    public int District, Group;
+    public float X, Y;                                   // meters
+    public float Seconds;                                // how long they had been protesting
+    public double StolenM; public long StolenE;
 }
 
 [Serializable]
@@ -127,6 +140,8 @@ public static class SaveGame
             data.Upgrades.Add(u);
         }
 
+        if (KeyboardManager.Instance != null) data.StreakCount = KeyboardManager.Instance.StreakCount;
+
         CityManager city = CityManager.Instance;
         if (city != null)
         {
@@ -141,6 +156,8 @@ public static class SaveGame
                 data.MapSeed = last.MapSeed;
                 data.StreetSeed = last.StreetSeed;
                 data.UprisingDone = last.UprisingDone;
+                data.UprisingActive = last.UprisingActive;
+                data.Protesters = last.Protesters;
                 data.Districts = last.Districts;
             }
             else if (city.InCampaign)
@@ -154,6 +171,8 @@ public static class SaveGame
                     data.MapSeed = city.MapSeed;
                     data.StreetSeed = city.StreetSeed;
                     data.UprisingDone = city.UprisingDone;
+                    data.UprisingActive = city.UprisingActive;
+                    data.Protesters = city.ProtestersToSave();
                     foreach (CityDistrict d in city.Model.Districts)
                         data.Districts.Add(new DistrictSave { Name = d.Name, UnlockAt = d.UnlockAt, Population = d.Population, Alive = d.Alive, Unlocked = d.Unlocked });
                 }
