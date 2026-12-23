@@ -1120,7 +1120,11 @@ public class CityView : MonoBehaviour
     private bool _welcomeShown;
     private RectTransform _welcomeWindow;
 
+    private float _welcomeClosedAt = -1f;
+
     public bool HoldsStealing => !_welcomeShown || _welcomeWindow != null;
+    // Seconds since "Welcome back" was closed, or -1 if it wasn't shown (EnemyController's break after it).
+    public float SecondsSinceWelcomeClosed => _welcomeClosedAt < 0f ? -1f : Time.time - _welcomeClosedAt;
 
     private void ShowWelcomeBack()
     {
@@ -1134,7 +1138,11 @@ public class CityView : MonoBehaviour
                     : away.TotalMinutes >= 1 ? $"{(int)away.TotalMinutes} min" : $"{(int)away.TotalSeconds} s";
         _welcomeWindow = ShowAd("WELCOME BACK", $"You were away for {time}.\nYour automations mined {Adding.FormatBytesTitle(game.EarnedWhileAway)}.",
             new Color(0.25f, 0.55f, 0.95f), 0f, null);
-        if (_welcomeWindow != null) _welcomeWindow.GetComponent<Button>().onClick.AddListener(() => _welcomeWindow = null);
+        if (_welcomeWindow != null) _welcomeWindow.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            _welcomeWindow = null;
+            _welcomeClosedAt = Time.time;
+        });
     }
 
     // During a protest the City button pulses exactly like Hack and Automate do (GameManager.PulseButton, with

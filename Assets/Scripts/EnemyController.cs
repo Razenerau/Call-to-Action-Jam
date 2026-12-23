@@ -48,6 +48,10 @@ public class EnemyController : MonoBehaviour
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
     public float StealPerSecond = 0.02f;
+    [Tooltip("After the \"Welcome back\" window is closed, protesters don't steal for this many seconds...")]
+    public float WelcomeBackGraceSeconds = 20f;
+    [Tooltip("...and then their stealing builds up from nothing to full strength over this many seconds.")]
+    public float WelcomeBackRampSeconds = 10f;
     [Tooltip("No new protest starts while this many humans or more are protesting.")]
     public int MaxProtesters = 5;
     [Tooltip("Every kill also gives this many seconds of passive data (times the kill data boost).")]
@@ -313,9 +317,16 @@ public class EnemyController : MonoBehaviour
 
         // Each protester steals StealPerSecond of the data, but all of them together no more than the cap
         // (a lower one during the uprising).
+        // Right after "Welcome back": a break, then a build-up to full strength.
+        float strength = WelcomeBackStrength(city.View.SecondsSinceWelcomeClosed);
+        if (strength <= 0f)
+        {
+            ReductionRate = 0;
+            return;
+        }
         int protesters = Mathf.Max(1, street.ProtesterCount);
         float cap = city.UprisingActive ? UprisingMaxStolenSharePerSecond : ProtestMaxStolenSharePerSecond;
-        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, cap / protesters);
+        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, cap / protesters) * strength;
         BigDouble stolenPerEnemy = EachEnemyRate * dt;
         int stealing = street.Steal(stolenPerEnemy);
         ReductionRate = stolenPerEnemy * stealing;
@@ -325,6 +336,16 @@ public class EnemyController : MonoBehaviour
             GameManager.instance.RefreshResourceUI();
             DataStolen?.Invoke(ReductionRate);
         }
+    }
+
+    // How strongly protesters steal, from 0 to 1, given the seconds since "Welcome back" was closed
+    // (negative when it wasn't shown this session).
+    private float WelcomeBackStrength(float secondsSinceClosed)
+    {
+        if (secondsSinceClosed < 0f) return 1f;
+        float t = secondsSinceClosed - WelcomeBackGraceSeconds;
+        if (t < 0f) return 0f;
+        return WelcomeBackRampSeconds > 0f ? Mathf.Clamp01(t / WelcomeBackRampSeconds) : 1f;
     }
 
     private IEnumerator BloodSplash(Vector3 pos)
