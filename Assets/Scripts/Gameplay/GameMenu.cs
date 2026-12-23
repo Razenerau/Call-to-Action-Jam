@@ -59,6 +59,9 @@ public class GameMenu : MonoBehaviour
 
     private void Awake() => Wire();
 
+    // The MENU button (the city view keeps its header clear of it).
+    public RectTransform MenuButton => _menuButton != null ? (RectTransform)_menuButton.transform : null;
+
     // The saved volume, applied as soon as the game starts.
     public static void ApplySavedVolume() => AudioListener.volume = PlayerPrefs.GetFloat(VolumeKey, 1f);
 

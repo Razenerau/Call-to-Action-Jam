@@ -1116,7 +1116,11 @@ public class CityView : MonoBehaviour
 
     // The power-up timers (and the "tap the screen" hint, only once the city is open to the player).
     // Once, after a saved game is loaded: what the automations mined while the game was closed.
+    // Protesters don't steal until that window has been shown and closed (EnemyController.FixedTick).
     private bool _welcomeShown;
+    private RectTransform _welcomeWindow;
+
+    public bool HoldsStealing => !_welcomeShown || _welcomeWindow != null;
 
     private void ShowWelcomeBack()
     {
@@ -1128,8 +1132,9 @@ public class CityView : MonoBehaviour
         string time = away.TotalDays >= 1 ? $"{(int)away.TotalDays} d {away.Hours} h"
                     : away.TotalHours >= 1 ? $"{(int)away.TotalHours} h {away.Minutes} min"
                     : away.TotalMinutes >= 1 ? $"{(int)away.TotalMinutes} min" : $"{(int)away.TotalSeconds} s";
-        ShowAd("WELCOME BACK", $"You were away for {time}.\nYour automations mined {Adding.FormatBytesTitle(game.EarnedWhileAway)}.",
+        _welcomeWindow = ShowAd("WELCOME BACK", $"You were away for {time}.\nYour automations mined {Adding.FormatBytesTitle(game.EarnedWhileAway)}.",
             new Color(0.25f, 0.55f, 0.95f), 0f, null);
+        if (_welcomeWindow != null) _welcomeWindow.GetComponent<Button>().onClick.AddListener(() => _welcomeWindow = null);
     }
 
     // During a protest the City button pulses exactly like Hack and Automate do (GameManager.PulseButton, with
@@ -1301,7 +1306,45 @@ public class CityView : MonoBehaviour
         string alarm = protests > 0 ? $"   <color=#FF5544>PROTEST: {protests}</color>" : "";
         // The area you're in has its own progress bar under this (see UpdateProgressBars).
         _header.text = $"{model.CityName}: {total} humans left{alarm}";
+        KeepHeaderClearOfMenu();
         UpdateProgressBars();
+    }
+
+    // The MENU button sits over the top corner of the screen, wherever it was put in the scene. When it
+    // covers the header, the header's text moves over (a margin on that side) so the city name shows in full.
+    // Only measured once the phone has stopped moving.
+    private GameMenu _menu;
+
+    private void KeepHeaderClearOfMenu()
+    {
+        if (DOTween.IsTweening(_phoneHolder)) return;
+        if (_menu == null) _menu = FindObjectOfType<GameMenu>();
+        RectTransform button = _menu != null ? _menu.MenuButton : null;
+        float left = 0f, right = 0f;
+        if (button != null && button.gameObject.activeInHierarchy)
+        {
+            RectTransform header = _header.rectTransform;
+            Rect area = header.rect;
+            var corners = new Vector3[4];
+            button.GetWorldCorners(corners);
+            float xMin = float.MaxValue, xMax = float.MinValue, yMin = float.MaxValue, yMax = float.MinValue;
+            foreach (Vector3 corner in corners)
+            {
+                Vector3 p = header.InverseTransformPoint(corner);
+                xMin = Mathf.Min(xMin, p.x); xMax = Mathf.Max(xMax, p.x);
+                yMin = Mathf.Min(yMin, p.y); yMax = Mathf.Max(yMax, p.y);
+            }
+            const float gap = 12f;
+            bool overlaps = xMax > area.xMin && xMin < area.xMax && yMax > area.yMin && yMin < area.yMax;
+            if (overlaps)
+            {
+                if (xMin + xMax < area.xMin + area.xMax) left = xMax - area.xMin + gap;
+                else right = area.xMax - xMin + gap;
+            }
+        }
+        Vector4 margin = _header.margin;
+        if (Mathf.Abs(margin.x - left) > 1f || Mathf.Abs(margin.z - right) > 1f)
+            _header.margin = new Vector4(left, margin.y, right, margin.w);
     }
 
     #endregion
@@ -1311,9 +1354,9 @@ public class CityView : MonoBehaviour
     // News pops up like an ad: a window at a random spot over the game, with a bar on top that runs down
     // until it closes. Tapping it runs onTap (if any) and closes it. With a lifetime of 0 it is solid and
     // stays until tapped, in the middle of the screen.
-    public void ShowAd(string title, string message, Color color, float lifetime, System.Action onTap)
+    public RectTransform ShowAd(string title, string message, Color color, float lifetime, System.Action onTap)
     {
-        if (_adLayer == null) return;
+        if (_adLayer == null) return null;
         Vector2 size = new Vector2(640f, 280f);
         bool stays = lifetime <= 0f;
         RectTransform ad = MakeWindow("Ad: " + title, title, size, color, lifetime, 30f, out RectTransform body, solid: stays);
@@ -1329,6 +1372,7 @@ public class CityView : MonoBehaviour
         });
         if (stays) ad.anchoredPosition = new Vector2(0f, _adLayer.rect.height * 0.08f);
         else PlaceRandomly(ad, size);
+        return ad;
     }
 
     // The end of a map: everyone left protests. A bigger message in the middle of the screen with a special

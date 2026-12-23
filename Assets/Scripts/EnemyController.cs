@@ -294,7 +294,7 @@ public class EnemyController : MonoBehaviour
     }
 
     // Every protester steals 2% of the player's data per second, whether the city view is open or not
-    // (protesters being carried to a kill spot don't steal).
+    // (protesters being carried to a kill spot don't steal, and nobody steals while "Welcome back" is open).
     void FixedUpdate()
     {
         if (!CityRunner.Running) FixedTick(Time.fixedDeltaTime);
@@ -304,7 +304,8 @@ public class EnemyController : MonoBehaviour
     {
         CityManager city = CityManager.Instance;
         StreetView street = city != null && city.View != null ? city.View.Street : null;
-        if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning)
+        // Nobody steals while the player is still reading the "Welcome back" window after a load.
+        if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning || city.View.HoldsStealing)
         {
             ReductionRate = 0;
             return;

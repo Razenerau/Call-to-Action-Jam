@@ -223,8 +223,17 @@ public class GameManager : MonoBehaviour {
 
     #endregion
 
+    private bool _countersFitted;
+
     private void Update()
     {
+        if (!_countersFitted)
+        {
+            // Once the canvas has its size: the data counters may not run past the edge of the screen.
+            _countersFitted = true;
+            KeepInsideCanvas(_resourceCountText);
+            KeepInsideCanvas(_resourcePerSecondCountText);
+        }
         if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
         if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
         bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
@@ -380,6 +389,38 @@ public class GameManager : MonoBehaviour {
         _resourcePerSecondCountText.text = Adding.FormatBytes(CurrentResourcePerSecond) + "/s";
     }
     
+    // When a text's box (with its margins) reaches past the left or right edge of its canvas, the margin on
+    // that side is pulled in so it ends padding units inside the edge. Auto-sized text then shrinks to fit
+    // instead of being cut off. Texts that already fit are left as they are.
+    public static void KeepInsideCanvas(TMP_Text text, float padding = 12f)
+    {
+        if (text == null || text.canvas == null) return;
+        var screen = (RectTransform)text.canvas.rootCanvas.transform;
+        RectTransform rt = text.rectTransform;
+        Rect box = rt.rect;
+        Vector4 margin = text.margin;
+        float yMid = box.center.y;
+        float left = screen.InverseTransformPoint(rt.TransformPoint(new Vector3(box.xMin + margin.x, yMid))).x;
+        float right = screen.InverseTransformPoint(rt.TransformPoint(new Vector3(box.xMax - margin.z, yMid))).x;
+        float width = box.width - margin.x - margin.z;
+        if (Mathf.Abs(width) < 0.01f) return;
+        // How many screen units one unit of the text's own box is (negative when it's flipped).
+        float scale = (right - left) / width;
+        if (Mathf.Abs(scale) < 0.0001f) return;
+        Rect edges = screen.rect;
+        float overRight = Mathf.Max(left, right) - (edges.xMax - padding);
+        float overLeft = (edges.xMin + padding) - Mathf.Min(left, right);
+        if (overRight > 0f)
+        {
+            if (scale > 0f) margin.z += overRight / scale; else margin.x += overRight / -scale;
+        }
+        if (overLeft > 0f)
+        {
+            if (scale > 0f) margin.x += overLeft / scale; else margin.z += overLeft / -scale;
+        }
+        text.margin = margin;
+    }
+
     #endregion
 
     #region Navigation Buttons
