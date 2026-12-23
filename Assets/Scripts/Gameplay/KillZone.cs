@@ -77,6 +77,36 @@ public class KillZone : MonoBehaviour
     private void OnDisable()
     {
         All.Remove(this);
+        LowerContainer();
+    }
+
+    // While a kill animates, the zone's container is drawn above the NPCs. Several kills can overlap, so the
+    // container keeps its first place and goes back there once the last of them is done (or stopped).
+    private static readonly System.Collections.Generic.Dictionary<Transform, (int index, int count)> Raised =
+        new System.Collections.Generic.Dictionary<Transform, (int, int)>();
+    private Transform _raisedContainer;
+
+    private void RaiseContainer()
+    {
+        Transform container = transform.parent;
+        if (container == null || _raisedContainer != null) return;
+        _raisedContainer = container;
+        if (Raised.TryGetValue(container, out var r)) Raised[container] = (r.index, r.count + 1);
+        else
+        {
+            Raised[container] = (container.GetSiblingIndex(), 1);
+            container.SetAsLastSibling();
+        }
+    }
+
+    private void LowerContainer()
+    {
+        Transform container = _raisedContainer;
+        _raisedContainer = null;
+        if (container == null || !Raised.TryGetValue(container, out var r)) return;
+        if (r.count > 1) { Raised[container] = (r.index, r.count - 1); return; }
+        Raised.Remove(container);
+        container.SetSiblingIndex(r.index);
     }
 
     private void Start()
@@ -233,9 +263,7 @@ public class KillZone : MonoBehaviour
     private IEnumerator KillRoutine(NpcDragKill npc)
     {
         // Draw the zone above the NPCs while it animates.
-        Transform container = transform.parent;
-        int containerIndex = container != null ? container.GetSiblingIndex() : 0;
-        if (container != null) container.SetAsLastSibling();
+        RaiseContainer();
 
         switch (Type)
         {
@@ -251,7 +279,7 @@ public class KillZone : MonoBehaviour
             case KillZoneType.Vehicle: yield return Vehicle(npc); break;
         }
 
-        if (container != null) container.SetSiblingIndex(containerIndex);
+        LowerContainer();
 
         if (npc != null)
         {

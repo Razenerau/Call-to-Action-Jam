@@ -31,6 +31,9 @@ public class NpcDragKill : MonoBehaviour,
     // Set by the city view: where an NPC let go of at this spot (its feet, in its parent's space) lands.
     // When empty it simply drops a little lower on the screen.
     public System.Func<NpcDragKill, Vector3, Vector3> Dropped;
+    // Set by the city view: called first when an NPC is let go of off any kill spot (its feet, in its parent's
+    // space). Returning true means the ground there kills it (water) and the city view takes it from here.
+    public System.Func<NpcDragKill, Vector3, bool> DroppedOnDeadlyGround;
 
     [Header("Rag doll")]
     [Tooltip("Arms and legs (pivot at the shoulder or hip) that dangle and flail while the NPC is held.")]
@@ -277,6 +280,13 @@ public class NpcDragKill : MonoBehaviour,
                 EnemyController.Instance.OnEnemyKilled(gameObject);
                 return;
             }
+        }
+
+        // Dropped somewhere that kills by itself, like water.
+        if (DroppedOnDeadlyGround != null)
+        {
+            transform.SetSiblingIndex(_pickupSiblingIndex);
+            if (DroppedOnDeadlyGround(this, transform.localPosition)) return;
         }
 
         // Dropped on regular ground: it falls to the ground right where it was let go, unharmed.

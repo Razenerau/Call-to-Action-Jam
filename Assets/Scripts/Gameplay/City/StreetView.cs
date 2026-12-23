@@ -30,16 +30,36 @@ public class StreetView : MonoBehaviour
         public float HumanSpeed = 1.3f;
         [Tooltip("At most this many humans of one district walk around at once.")]
         public int MaxHumansPerDistrict = 24;
-        [Tooltip("Size of the kill items (pigeons, trash cans, manholes, water). 1 = life size next to the humans.")]
-        public float KillItemSize = 1f;
+        [Tooltip("Size of the kill items (pigeons, trash cans, manholes). 1 = life size next to the humans.")]
+        public float KillItemScale = 1f;
         [Tooltip("Car lanes as kill spots. Off for now.")]
         public bool RoadKills = false;
+        [Tooltip("Humans dropped on a road stay there (and walk back to the pavement). Off: they're put on the nearest pavement.")]
+        public bool HumansOnRoads = true;
+        [Tooltip("A human dropped in the water drowns. (The old water puddle kill spots are gone.)")]
+        public bool WaterKills = true;
 
         [Header("Protests")]
         [Tooltip("Protests start next to a kill item, so there's always a way to kill the protesters close by.")]
         public bool ProtestNearKillItem = true;
-        [Tooltip("How far from that kill item the protesters stand, in meters.")]
-        public float ProtestDistance = 3f;
+        [Tooltip("How far from that kill item the protesters stand, in meters: somewhere between these two " +
+                 "(1 to 6 m is 3 to 20 feet).")]
+        public float ProtestDistanceMin = 1f;
+        public float ProtestDistanceMax = 6f;
+
+        [Header("Cars")]
+        [Tooltip("Tap a parked car and it drives off straight ahead until it hits something, then explodes. Anyone in its way dies.")]
+        public bool CarsDrive = true;
+        [Tooltip("Top speed in meters per second.")]
+        public float CarSpeed = 14f;
+        [Tooltip("Meters per second gained every second.")]
+        public float CarAcceleration = 9f;
+        [Tooltip("Humans within this many meters of the car's side die when it passes.")]
+        public float CarHitWidth = 1.2f;
+        [Tooltip("Humans within this many meters of the crash die in the explosion.")]
+        public float CarExplosionRadius = 4f;
+        [Tooltip("A car that hasn't hit anything after this many meters explodes anyway.")]
+        public float CarMaxDistance = 250f;
 
         [Header("Dragging humans")]
         [Tooltip("How much bigger a human gets while held.")]
@@ -50,7 +70,9 @@ public class StreetView : MonoBehaviour
         [Header("Gravestones and power-ups")]
         [Tooltip("Seconds after a kill before the gravestone drops.")]
         public float GraveDelay = 1.2f;
-        [Tooltip("Seconds a gravestone sits on the ground before it explodes.")]
+        [Tooltip("Gravestones explode only when tapped. Off: they explode by themselves.")]
+        public bool TapGravesToExplode = true;
+        [Tooltip("Seconds a gravestone shakes before it explodes (after the tap, or after landing).")]
         public float ExplodeDelay = 0.4f;
         [Tooltip("Humans within this many meters of an exploding gravestone die too.")]
         public float ExplosionRadius = 3f;
@@ -87,7 +109,7 @@ public class StreetView : MonoBehaviour
 
     // The kill items are drawn in canvas units for the clicker screen; at 0.55 they're life size
     // when the streets are at 48 units per meter, so they grow and shrink with the zoom.
-    private float KillZoneScale => 0.55f * Config.KillItemSize * UnitsPerMeter / 48f;
+    private float KillZoneScale => 0.55f * Config.KillItemScale * UnitsPerMeter / 48f;
 
     public static readonly string[] Slogans = { "NO AI!", "HUMANS FIRST", "STOP THE BOTS", "UNPLUG IT!", "MY DATA!", "AI OUT!" };
 
@@ -130,6 +152,7 @@ public class StreetView : MonoBehaviour
     [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
     [SerializeField] private RectTransform _viewport;
     [SerializeField] private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _graveLayer, _pickupLayer, _actorLayer, _canopyLayer, _fogLayer, _effectLayer;
+    [SerializeField] private RectTransform _carLayer;
     private readonly List<Image> _fog = new List<Image>();
 
     private class Chunk
@@ -206,6 +229,12 @@ public class StreetView : MonoBehaviour
         if (city.StreetSettings != null) view.Config = city.StreetSettings;
         view._viewport = viewport;
         if (view._world == null) view.BuildLayers();
+        if (view._carLayer == null)
+        {
+            // Parked cars, above the gravestones and below the people (made here when the scene doesn't have it).
+            view._carLayer = view.NewLayer("Cars");
+            view._carLayer.SetSiblingIndex(view._graveLayer.GetSiblingIndex() + 1);
+        }
         return view;
     }
 
@@ -263,7 +292,7 @@ public class StreetView : MonoBehaviour
         foreach (Image f in _fog) if (f != null) Destroy(f.gameObject);
         _fog.Clear();
         if (_player != null) Destroy(_player.gameObject);
-        foreach (RectTransform layer in new[] { _bloodLayer, _graveLayer, _pickupLayer, _effectLayer })
+        foreach (RectTransform layer in new[] { _bloodLayer, _graveLayer, _pickupLayer, _effectLayer, _carLayer })
             for (int i = layer.childCount - 1; i >= 0; i--)
             {
                 layer.GetChild(i).DOKill();
@@ -271,6 +300,9 @@ public class StreetView : MonoBehaviour
             }
         _graves.Clear();
         _pickups.Clear();
+        _cars.Clear();
+        _parkedCars.Clear();
+        _goneCars.Clear();
         _deathSpots.Clear();
         _chainOf.Clear();
     }
@@ -294,6 +326,7 @@ public class StreetView : MonoBehaviour
         SyncWalkers();
         MoveWalkers(dt);
         UpdatePickups(dt);
+        UpdateCars(dt);
         ShowDataDrain(dt);
         CullGraves();
         SortPeople();
@@ -403,7 +436,7 @@ public class StreetView : MonoBehaviour
         int px = StreetPainter.ChunkPixels;
         _paintBuffer ??= new uint[px * px];
         _colorBuffer ??= new Color32[px * px];
-        StreetPainter.PaintChunk(_map, cx, cy, _paintBuffer);
+        StreetPainter.PaintChunk(_map, cx, cy, _paintBuffer, skipCars: Config.CarsDrive);
         for (int i = 0; i < _paintBuffer.Length; i++)
         {
             uint c = _paintBuffer[i];
@@ -437,7 +470,7 @@ public class StreetView : MonoBehaviour
             foreach (int i in spots)
             {
                 StreetSpot spot = _map.Spots[i];
-                if (!RoadKills && spot.Type == CityMapGenerator.KillVehicle) continue;
+                if (!SpotUsed(spot)) continue;
                 KillZone zone = KillZone.Create(_zoneLayer, (KillZoneType)spot.Type, Vector2.zero);
                 zone.Group = 1;
                 var zr = (RectTransform)zone.transform;
@@ -451,8 +484,11 @@ public class StreetView : MonoBehaviour
                 zone.gameObject.SetActive(d.Unlocked && !d.IsGhostTown);
             }
 
-        // Tree crowns, drawn above the people.
+        // Tree crowns, drawn above the people. Parked cars you can tap.
         List<int> decor = _map.DecorInChunk[key];
+        if (decor != null && Config.CarsDrive)
+            foreach (int i in decor)
+                if (_map.Decor[i].Type == StreetDecorType.Car && !_goneCars.Contains(i)) chunk.Things.Add(MakeParkedCar(i).gameObject);
         if (decor != null)
             foreach (int i in decor)
             {
@@ -688,19 +724,19 @@ public class StreetView : MonoBehaviour
     {
         var spots = new List<StreetSpot>();
         foreach (StreetSpot spot in _map.Spots)
-            if (spot.District == district && (RoadKills || spot.Type != CityMapGenerator.KillVehicle)) spots.Add(spot);
+            if (spot.District == district && SpotUsed(spot)) spots.Add(spot);
         for (int i = spots.Count - 1; i > 0; i--)
         {
             int j = Random.Range(0, i + 1);
             (spots[i], spots[j]) = (spots[j], spots[i]);
         }
-        float distance = Mathf.Max(1.5f, Config.ProtestDistance);
+        float near = Mathf.Max(0.5f, Config.ProtestDistanceMin), far = Mathf.Max(near, Config.ProtestDistanceMax);
         foreach (StreetSpot spot in spots)
         {
             var at = new Vector2(spot.X, spot.Y);
             for (int attempt = 0; attempt < 40; attempt++)
             {
-                Vector2 p = at + Random.insideUnitCircle.normalized * Random.Range(distance * 0.8f, distance * 1.3f);
+                Vector2 p = at + Random.insideUnitCircle.normalized * Random.Range(near, far);
                 int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
                 if (_map.IsFootpath(x, y) && _map.IsWalkable(x, y) && _map.DistrictAt(p.x, p.y) == district) return p;
             }
@@ -779,7 +815,7 @@ public class StreetView : MonoBehaviour
         {
             int x = a.X * s + Random.Range(0, a.W * s), y = a.Y * s + Random.Range(0, a.H * s);
             StreetTile t = _map.Get(x, y);
-            if ((t != StreetTile.Sidewalk && t != StreetTile.Plaza) || !_map.IsWalkable(x, y)) continue;
+            if ((t != StreetTile.Sidewalk && t != StreetTile.Plaza && t != StreetTile.Sand) || !_map.IsWalkable(x, y)) continue;
             var w = new Walker
             {
                 Pos = new Vector2(x + 0.5f, y + 0.5f),
@@ -876,6 +912,7 @@ public class StreetView : MonoBehaviour
         drag.Killed = OnHumanKilled;
         drag.DeathEffects = OnDeathEffects;
         drag.Dropped = OnHumanDropped;
+        drag.DroppedOnDeadlyGround = OnHumanDroppedOnDeadlyGround;
         drag.Limbs = w.ArmL != null ? new[] { w.LegL, w.LegR, w.ArmL, w.ArmR } : new[] { w.LegL, w.LegR };
         drag.Head = w.HeadGroup;
         drag.CursorSize = Config.CursorSize * u;
@@ -910,13 +947,14 @@ public class StreetView : MonoBehaviour
             {
                 w.Turn -= dt;
                 Vector2 next = w.Pos + w.Dir * HumanSpeed * dt;
-                if (w.Turn <= 0f || !CanWalk(next + w.Dir * 0.4f, a, s))
+                bool offPath = !_map.IsFootpath(Mathf.FloorToInt(w.Pos.x), Mathf.FloorToInt(w.Pos.y));
+                if (w.Turn <= 0f || !CanWalk(next + w.Dir * 0.4f, a, s, offPath))
                 {
                     w.Turn = Random.Range(2f, 7f);
                     if (Random.value < 0.25f) w.Pause = Random.Range(0.8f, 2.5f);
                     var options = new List<Vector2>(4);
                     foreach (Vector2 dir in Directions)
-                        if (CanWalk(w.Pos + dir * 1.2f, a, s)) options.Add(dir);
+                        if (CanWalk(w.Pos + dir * 1.2f, a, s, offPath)) options.Add(dir);
                     if (options.Count > 0) w.Dir = options[Random.Range(0, options.Count)];
                 }
                 else w.Pos = next;
@@ -936,11 +974,17 @@ public class StreetView : MonoBehaviour
         }
     }
 
-    private bool CanWalk(Vector2 p, CityRect a, int s)
+    // Humans keep to the pavement; one standing on the road (dropped there) may cross it to get back.
+    private bool CanWalk(Vector2 p, CityRect a, int s, bool offPath = false)
     {
         if (p.x < a.X * s || p.y < a.Y * s || p.x >= (a.X + a.W) * s || p.y >= (a.Y + a.H) * s) return false;
-        return _map.IsFootpath(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y));
+        int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+        return _map.IsFootpath(x, y) || (offPath && _map.IsWalkable(x, y));
     }
+
+    // Kill spots in use: no water puddles (the water itself kills), no car lanes unless Road Kills is on.
+    private bool SpotUsed(StreetSpot spot) =>
+        spot.Type != CityMapGenerator.KillWater && (RoadKills || spot.Type != CityMapGenerator.KillVehicle);
 
     // People lower on the screen are drawn in front.
     private void SortPeople()
@@ -1019,7 +1063,9 @@ public class StreetView : MonoBehaviour
         float s = StreetMap.MetersPerMapTile;
         target.x = Mathf.Clamp(target.x, a.X * s + 0.6f, (a.X + a.W) * s - 0.6f);
         target.y = Mathf.Clamp(target.y, a.Y * s + 0.6f, (a.Y + a.H) * s - 0.6f);
-        walker.Pos = NearestFootpath(target, walker.District, 12);
+        bool road = Config.HumansOnRoads && StreetMap.IsRoad(_map.Get(Mathf.FloorToInt(target.x), Mathf.FloorToInt(target.y)))
+                    && _map.IsWalkable(Mathf.FloorToInt(target.x), Mathf.FloorToInt(target.y));
+        walker.Pos = road ? target : NearestFootpath(target, walker.District, 12);
         walker.Pause = Random.Range(0.6f, 1.4f); // a little dazed
         return walker.Pos * UnitsPerMeter;
     }
@@ -1126,6 +1172,29 @@ public class StreetView : MonoBehaviour
             puff.DOScale(1.8f, 0.5f).SetTarget(grave);
             Image img = puff.GetComponent<Image>();
             img.DOFade(0f, 0.5f).SetTarget(grave).OnComplete(() => { if (img != null) Destroy(img.gameObject); });
+        }
+
+        // It waits for a tap, glowing a little red to show it's ready.
+        if (Config.TapGravesToExplode)
+        {
+            bool tapped = false;
+            Image hit = PlaceholderShapes.AddImage(grave, "Tap To Explode", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0f), new Vector2(1.6f, 2f) * u, Vector2.zero);
+            hit.rectTransform.anchorMin = hit.rectTransform.anchorMax = new Vector2(0.5f, 0f);
+            hit.rectTransform.anchoredPosition = new Vector2(0f, 0.8f * u);
+            hit.raycastTarget = true;
+            var button = hit.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.onClick.AddListener(() => tapped = true);
+            var glows = new List<Tween>();
+            foreach (Image part in stone.GetComponentsInChildren<Image>())
+                glows.Add(part.DOColor(Color.Lerp(part.color, new Color(1f, 0.4f, 0.3f), 0.45f), 0.7f).SetLoops(-1, LoopType.Yoyo).SetTarget(grave));
+            while (!tapped)
+            {
+                if (grave == null || _map == null) yield break;
+                yield return null;
+            }
+            foreach (Tween t in glows) t.Kill();
+            Destroy(hit.gameObject);
         }
 
         // It shakes, glows red and blows up.
@@ -1311,6 +1380,296 @@ public class StreetView : MonoBehaviour
             if (go.activeSelf != near) go.SetActive(near);
         }
     }
+
+    #region Water and cars
+
+    // Let go of over the water: the human drowns.
+    private bool OnHumanDroppedOnDeadlyGround(NpcDragKill npc, Vector3 feet)
+    {
+        if (!Config.WaterKills || _map == null) return false;
+        Vector2 at = (Vector2)feet / UnitsPerMeter + new Vector2(0f, -0.35f);
+        if (_map.Get(Mathf.FloorToInt(at.x), Mathf.FloorToInt(at.y)) != StreetTile.Water) return false;
+        Walker walker = _walkers.Find(w => w.Drag == npc);
+        if (walker == null || walker.Rect == null) return false;
+        Drown(npc, walker.Rect, at);
+        return true;
+    }
+
+    private void Drown(NpcDragKill npc, RectTransform rt, Vector2 at)
+    {
+        float u = UnitsPerMeter;
+        npc.BeginDeath();
+        _deathSpots[npc] = at;
+        SoundManager.PlaySound(SoundType.DEATH);
+        rt.DOKill();
+        rt.anchoredPosition = at * u;
+        rt.localRotation = Quaternion.identity;
+        rt.localScale = Vector3.one;
+
+        // A splash, rings on the water and bubbles while it sinks.
+        for (int i = 0; i < 3; i++)
+        {
+            Image ring = PlaceholderShapes.AddImage(_effectLayer, "Splash Ring", PlaceholderShapes.Ring, new Color(0.85f, 0.95f, 1f, 0.9f),
+                new Vector2(0.9f, 0.4f) * u, Vector2.zero);
+            RectTransform r = ring.rectTransform;
+            r.anchorMin = r.anchorMax = Vector2.zero;
+            r.anchoredPosition = (at + new Vector2(0f, 0.1f)) * u;
+            r.DOScale(2.6f, 1.1f).SetDelay(i * 0.3f).SetEase(Ease.OutQuad);
+            ring.DOFade(0f, 1.1f).SetDelay(i * 0.3f).OnComplete(() => { if (r != null) Destroy(r.gameObject); });
+        }
+        for (int i = 0; i < 6; i++)
+        {
+            Vector2 dir = Quaternion.Euler(0f, 0f, i * 60f + Random.Range(-20f, 20f)) * Vector2.up;
+            Image drop = PlaceholderShapes.AddImage(_effectLayer, "Splash", PlaceholderShapes.Circle, new Color(0.8f, 0.92f, 1f, 0.95f),
+                new Vector2(0.14f, 0.14f) * u, Vector2.zero);
+            RectTransform d = drop.rectTransform;
+            d.anchorMin = d.anchorMax = Vector2.zero;
+            d.anchoredPosition = (at + new Vector2(0f, 0.3f)) * u;
+            d.DOJumpAnchorPos((at + dir * Random.Range(0.5f, 1f)) * u, 0.6f * u, 1, 0.45f);
+            drop.DOFade(0f, 0.2f).SetDelay(0.3f).OnComplete(() => { if (d != null) Destroy(d.gameObject); });
+        }
+        rt.DOAnchorPosY((at.y - 0.9f) * u, 1.1f).SetEase(Ease.InQuad);
+        rt.DOScaleY(0.6f, 1.1f);
+        rt.DOShakeRotation(1.1f, new Vector3(0f, 0f, 25f), 12);
+        npc.Group.DOFade(0f, 0.9f).SetDelay(0.2f).OnComplete(() =>
+        {
+            if (npc != null) OnHumanKilled(npc);
+        });
+    }
+
+    private class Car
+    {
+        public RectTransform Rect;
+        public Vector2 Pos, Dir;
+        public float Speed, Driven;
+        public Chain Chain;
+        public int Kills;
+    }
+
+    private readonly List<Car> _cars = new List<Car>();                                  // driving
+    private readonly Dictionary<int, RectTransform> _parkedCars = new Dictionary<int, RectTransform>();
+    private readonly HashSet<int> _goneCars = new HashSet<int>();                         // driven off or blown up
+    private readonly Dictionary<int, Texture2D> _carTextures = new Dictionary<int, Texture2D>();
+
+    private RectTransform MakeParkedCar(int index)
+    {
+        StreetDecor d = _map.Decor[index];
+        float u = UnitsPerMeter;
+        RectTransform rt = NewRect(_carLayer, "Parked Car (tap to drive)");
+        rt.anchorMin = rt.anchorMax = Vector2.zero;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.anchoredPosition = new Vector2(d.X, d.Y) * u;
+        float size = StreetPainter.CarSpritePixels / (float)StreetPainter.PixelsPerMeter;
+        rt.sizeDelta = new Vector2(size, size) * u;
+        var image = rt.gameObject.AddComponent<RawImage>();
+        image.texture = CarTexture(d);
+        image.raycastTarget = false;
+
+        Image hit = PlaceholderShapes.AddImage(rt, "Tap To Drive", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0f),
+            (d.Vertical ? new Vector2(2.2f, 5f) : new Vector2(5f, 2.2f)) * u, Vector2.zero);
+        hit.raycastTarget = true;
+        var button = hit.gameObject.AddComponent<Button>();
+        button.transition = Selectable.Transition.None;
+        button.onClick.AddListener(() => StartCar(index));
+        _parkedCars[index] = rt;
+        return rt;
+    }
+
+    // Cars look the same for the same color and direction, so they share a picture.
+    private Texture2D CarTexture(StreetDecor d)
+    {
+        int key = (int)((uint)d.Seed % 64u) | (d.Vertical ? 1 << 8 : 0);
+        if (_carTextures.TryGetValue(key, out Texture2D tex) && tex != null) return tex;
+        int n = StreetPainter.CarSpritePixels;
+        var pixels = new uint[n * n];
+        StreetPainter.PaintCarSprite(d, pixels);
+        var colors = new Color32[n * n];
+        for (int i = 0; i < pixels.Length; i++)
+        {
+            uint c = pixels[i];
+            colors[i] = c == StreetPainter.Clear ? new Color32(0, 0, 0, 0) : new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255);
+        }
+        tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Car" };
+        tex.SetPixels32(colors);
+        tex.Apply(false);
+        _carTextures[key] = tex;
+        return tex;
+    }
+
+    private static void CarFootprint(StreetDecor d, out int bx, out int by, out int w, out int h)
+    {
+        w = d.Vertical ? 2 : 5;
+        h = d.Vertical ? 5 : 2;
+        bx = Mathf.RoundToInt(d.X - w * 0.5f);
+        by = Mathf.RoundToInt(d.Y - h * 0.5f);
+    }
+
+    private void FreeCarSpace(StreetDecor d)
+    {
+        CarFootprint(d, out int bx, out int by, out int w, out int h);
+        for (int y = by; y < by + h; y++)
+            for (int x = bx; x < bx + w; x++)
+                if (_map.InBounds(x, y)) _map.Blocked[y * _map.Size + x] = false;
+    }
+
+    // Takes a parked car off its spot: its object, and the space it blocked. Returns its object.
+    private RectTransform Unpark(int index)
+    {
+        _goneCars.Add(index);
+        FreeCarSpace(_map.Decor[index]);
+        if (!_parkedCars.TryGetValue(index, out RectTransform rt)) return null;
+        _parkedCars.Remove(index);
+        if (rt != null) foreach (Chunk c in _chunks.Values) c.Things.Remove(rt.gameObject);
+        return rt;
+    }
+
+    private void StartCar(int index)
+    {
+        if (_map == null || _goneCars.Contains(index)) return;
+        StreetDecor d = _map.Decor[index];
+        int district = _map.DistrictAt(d.X, d.Y);
+        if (district >= 0 && !_city.Model.Districts[district].Unlocked) return;
+        RectTransform rt = Unpark(index);
+        if (rt == null) return;
+        Button button = rt.GetComponentInChildren<Button>();
+        if (button != null) Destroy(button.gameObject);
+        var (fx, fy) = StreetPainter.CarForward(d);
+        var car = new Car { Rect = rt, Pos = new Vector2(d.X, d.Y), Dir = new Vector2(fx, fy), Chain = new Chain() };
+        car.Chain.Count = 0;
+        _cars.Add(car);
+        rt.DOShakeAnchorPos(0.25f, 0.08f * UnitsPerMeter, 30);
+        SoundManager.PlaySound(SoundType.UPGRADE, 0.6f, 0.6f);
+    }
+
+    private void UpdateCars(float dt)
+    {
+        if (_cars.Count == 0) return;
+        float u = UnitsPerMeter;
+        var hit = new List<Walker>();
+        for (int i = _cars.Count - 1; i >= 0; i--)
+        {
+            Car car = _cars[i];
+            if (car.Rect == null) { _cars.RemoveAt(i); continue; }
+            car.Speed = Mathf.Min(Config.CarSpeed, car.Speed + Config.CarAcceleration * dt);
+            float step = car.Speed * dt;
+            car.Pos += car.Dir * step;
+            car.Driven += step;
+            car.Rect.anchoredPosition = car.Pos * u;
+
+            // Anyone in its way is run over.
+            hit.Clear();
+            foreach (Walker w in _walkers)
+            {
+                if (w.Drag != null && w.Drag.IsBusy) continue;
+                Vector2 rel = w.Pos - car.Pos;
+                float along = Vector2.Dot(rel, car.Dir), side = Mathf.Abs(rel.x * car.Dir.y - rel.y * car.Dir.x);
+                if (along > -2.6f && along < 2.8f && side < Config.CarHitWidth) hit.Add(w);
+            }
+            foreach (Walker w in hit) RunOver(car, w);
+
+            // It drives on until it hits a building, the water, the edge of the city or another car.
+            Vector2 front = car.Pos + car.Dir * 2.6f;
+            int other = ParkedCarAt(front);
+            if (car.Driven > Config.CarMaxDistance || other >= 0 || Hard(front) ||
+                Hard(front + new Vector2(car.Dir.y, car.Dir.x) * 0.8f) || Hard(front - new Vector2(car.Dir.y, car.Dir.x) * 0.8f))
+            {
+                _cars.RemoveAt(i);
+                CarExplodes(car.Rect, front, car.Chain);
+                if (other >= 0)
+                {
+                    StreetDecor d = _map.Decor[other];
+                    CarExplodes(Unpark(other), new Vector2(d.X, d.Y), car.Chain);
+                }
+            }
+        }
+    }
+
+    private bool Hard(Vector2 p)
+    {
+        int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+        if (!_map.InBounds(x, y)) return true;
+        StreetTile t = _map.Get(x, y);
+        return t == StreetTile.Building || t == StreetTile.Water;
+    }
+
+    // The parked car standing on this spot, or -1.
+    private int ParkedCarAt(Vector2 p)
+    {
+        int cx = Mathf.FloorToInt(p.x / StreetMap.ChunkSize), cy = Mathf.FloorToInt(p.y / StreetMap.ChunkSize);
+        for (int ny = cy - 1; ny <= cy + 1; ny++)
+            for (int nx = cx - 1; nx <= cx + 1; nx++)
+            {
+                if (nx < 0 || ny < 0 || nx >= _map.Chunks || ny >= _map.Chunks) continue;
+                List<int> list = _map.DecorInChunk[_map.ChunkIndex(nx, ny)];
+                if (list == null) continue;
+                foreach (int i in list)
+                {
+                    StreetDecor d = _map.Decor[i];
+                    if (d.Type != StreetDecorType.Car || _goneCars.Contains(i)) continue;
+                    CarFootprint(d, out int bx, out int by, out int w, out int h);
+                    if (p.x >= bx && p.x < bx + w && p.y >= by && p.y < by + h) return i;
+                }
+            }
+        return -1;
+    }
+
+    private void RunOver(Car car, Walker w)
+    {
+        if (car.Kills > 0) car.Chain.Count++;
+        else car.Chain.Count = 1;
+        car.Kills++;
+        BlowAway(w, car.Pos - car.Dir * 1.5f, car.Chain);
+    }
+
+    // A crash: a big blast that kills anyone close, and a burnt patch left on the ground.
+    private void CarExplodes(RectTransform carRect, Vector2 at, Chain chain)
+    {
+        float u = UnitsPerMeter;
+        if (Config.ExplosionSound != null) SoundManager.PlayClip(Config.ExplosionSound, Config.ExplosionVolume);
+        else SoundManager.PlaySound(SoundType.DEATH);
+        if (Config.ChainExplosionSound != null) SoundManager.PlayClip(Config.ChainExplosionSound, Config.ChainExplosionVolume * 0.8f);
+
+        float radius = Config.CarExplosionRadius;
+        Image flash = PlaceholderShapes.AddImage(_effectLayer, "Car Blast", PlaceholderShapes.Circle, new Color(1f, 0.8f, 0.25f, 0.95f), new Vector2(1f, 1f), Vector2.zero);
+        RectTransform fr = flash.rectTransform;
+        fr.anchorMin = fr.anchorMax = Vector2.zero;
+        fr.anchoredPosition = at * u;
+        fr.DOScale(radius * 2f * u, 0.35f).SetEase(Ease.OutQuad);
+        flash.DOColor(new Color(0.9f, 0.2f, 0.05f, 0f), 0.5f).OnComplete(() => { if (fr != null) Destroy(fr.gameObject); });
+        for (int i = 0; i < 8; i++)
+        {
+            Vector2 dir = Quaternion.Euler(0f, 0f, i * 45f + Random.Range(-15f, 15f)) * Vector2.up;
+            Image bit = PlaceholderShapes.AddImage(_effectLayer, "Car Part", PlaceholderShapes.Square, new Color(0.2f, 0.2f, 0.22f), new Vector2(0.35f, 0.2f) * u, Vector2.zero);
+            RectTransform b = bit.rectTransform;
+            b.anchorMin = b.anchorMax = Vector2.zero;
+            b.anchoredPosition = at * u;
+            b.DOJumpAnchorPos((at + dir * Random.Range(2f, 4f)) * u, Random.Range(1f, 2f) * u, 1, 0.7f);
+            b.DORotate(new Vector3(0f, 0f, Random.Range(-720f, 720f)), 0.7f, RotateMode.FastBeyond360);
+            bit.DOFade(0f, 0.25f).SetDelay(0.6f).OnComplete(() => { if (b != null) Destroy(b.gameObject); });
+        }
+        Image burn = PlaceholderShapes.AddImage(_bloodLayer, "Burnt Patch", PlaceholderShapes.Circle, new Color(0.06f, 0.05f, 0.05f, 0.6f), new Vector2(3.2f, 2.2f) * u, Vector2.zero);
+        burn.rectTransform.anchorMin = burn.rectTransform.anchorMax = Vector2.zero;
+        burn.rectTransform.anchoredPosition = at * u;
+        if (carRect != null)
+        {
+            carRect.DOKill();
+            RawImage img = carRect.GetComponent<RawImage>();
+            if (img != null) img.DOColor(new Color(0.15f, 0.12f, 0.1f, 0f), 0.4f);
+            Destroy(carRect.gameObject, 0.45f);
+        }
+
+        float r2 = radius * radius;
+        var caught = new List<Walker>();
+        foreach (Walker w in _walkers)
+            if ((w.Pos - at).sqrMagnitude <= r2 && (w.Drag == null || !w.Drag.IsBusy)) caught.Add(w);
+        foreach (Walker w in caught)
+        {
+            chain.Count = Mathf.Max(1, chain.Count + (chain.Count > 0 ? 1 : 0));
+            BlowAway(w, at, chain);
+        }
+    }
+
+    #endregion
 
     // World position of a point in meters, and back.
     private Vector3 WorldAt(Vector2 meters) => _world.TransformPoint(meters * UnitsPerMeter);

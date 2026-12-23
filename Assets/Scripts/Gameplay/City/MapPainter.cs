@@ -42,6 +42,7 @@ public static class MapPainter
                     case StreetTile.Plaza: c = 0xD4C6A6; kind = Ground; break;
                     case StreetTile.Water: c = 0x4A86D0; kind = Water; break;
                     case StreetTile.Park: c = 0x5E9E4C; kind = Ground; break;
+                    case StreetTile.Sand: c = 0xE2CE96; kind = Ground; break;
                     case StreetTile.Building:
                         c = CityMapGenerator.Mix(s.BuildingColor[Math.Min(s.Id(x, y), s.BuildingColor.Count - 1)], 0xB9AE9C, 0.55);
                         kind = Building;

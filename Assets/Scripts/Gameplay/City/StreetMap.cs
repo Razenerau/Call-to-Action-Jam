@@ -12,7 +12,8 @@ public enum StreetTile : byte
     Water,
     Building,
     MarkH,     // road with a painted lane line running left-right
-    MarkV      // road with a painted lane line running up-down
+    MarkV,     // road with a painted lane line running up-down
+    Sand       // beach along the water
 }
 
 public enum StreetDecorType : byte
@@ -46,6 +47,7 @@ public struct StreetSpot
 public class StreetPalette
 {
     public uint Grass, Park, Road, Sidewalk, Plaza, Water;
+    public uint Sand = 0xE2CE96;
 }
 
 // The zoomed-in city: one tile per meter, roughly the scale of a classic top-down RPG.
@@ -92,7 +94,7 @@ public class StreetMap
     {
         if (!IsWalkable(x, y)) return false;
         var t = Get(x, y);
-        return t == StreetTile.Sidewalk || t == StreetTile.Plaza || t == StreetTile.Park || t == StreetTile.Grass;
+        return t == StreetTile.Sidewalk || t == StreetTile.Plaza || t == StreetTile.Park || t == StreetTile.Grass || t == StreetTile.Sand;
     }
 
     public int DistrictAt(float x, float y) =>
@@ -127,6 +129,7 @@ public static class StreetMapBuilder
         if (overview.Geometry != null) FromShapes(m, overview.Geometry, rng);
         else FromTiles(m, overview, rng);
 
+        AddBeaches(m);
         PlaceDetails(m, rng);
         IndexChunks(m);
         return m;
@@ -334,6 +337,47 @@ public static class StreetMapBuilder
     private static bool IsRoadIndex(StreetMap m, int i) => StreetMap.IsRoad((StreetTile)m.Ground[i]);
 
     // Steps (4-way) from the nearest source tile, through passable tiles, up to maxSteps (255 beyond).
+    // Sand along the water: open ground (grass, park, and paving away from the roads) within 5 to 10 meters
+    // of the water turns into beach. The width wanders smoothly along the shore. Uses no random numbers,
+    // so everything else in the city stays where it was.
+    public const int BeachMin = 5, BeachMax = 10;
+
+    private static void AddBeaches(StreetMap m)
+    {
+        bool anyWater = false;
+        for (int i = 0; i < m.Ground.Length && !anyWater; i++) anyWater = m.Ground[i] == (byte)StreetTile.Water;
+        if (!anyWater) return;
+
+        int size = m.Size;
+        byte[] fromWater = Distance(m, i => m.Ground[i] == (byte)StreetTile.Water,
+            i => m.Ground[i] != (byte)StreetTile.Building, BeachMax);
+        byte[] fromRoad = Distance(m, i => IsRoadIndex(m, i), i => true, 2);
+        for (int i = 0; i < m.Ground.Length; i++)
+        {
+            int d = fromWater[i];
+            if (d == 0 || d > BeachMax) continue;
+            var t = (StreetTile)m.Ground[i];
+            bool open = t == StreetTile.Grass || t == StreetTile.Park || (t == StreetTile.Sidewalk && fromRoad[i] > 2);
+            if (!open) continue;
+            int x = i % size, y = i / size;
+            float width = BeachMin + (BeachMax - BeachMin) * SmoothNoise(x / 12f, y / 12f);
+            if (d <= width) m.Ground[i] = (byte)StreetTile.Sand;
+        }
+    }
+
+    // 0..1, changing smoothly over a few meters (value noise from a hash).
+    private static float SmoothNoise(float x, float y)
+    {
+        int x0 = (int)Math.Floor(x), y0 = (int)Math.Floor(y);
+        float fx = x - x0, fy = y - y0;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        float H(int a, int b) => (StreetPainter.Hash(a, b, 41) & 1023) / 1023f;
+        float top = H(x0, y0) + (H(x0 + 1, y0) - H(x0, y0)) * fx;
+        float bottom = H(x0, y0 + 1) + (H(x0 + 1, y0 + 1) - H(x0, y0 + 1)) * fx;
+        return top + (bottom - top) * fy;
+    }
+
     private static byte[] Distance(StreetMap m, Func<int, bool> source, Func<int, bool> passable, int maxSteps)
     {
         int size = m.Size, n = size * size;

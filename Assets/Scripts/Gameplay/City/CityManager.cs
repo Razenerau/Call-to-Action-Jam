@@ -674,7 +674,7 @@ public class CityManager : MonoBehaviour
             for (int x = 0; x < street.Size; x++)
             {
                 StreetTile t = street.Get(x, y);
-                if ((t != StreetTile.Sidewalk && t != StreetTile.Plaza) || !street.IsWalkable(x, y)) continue;
+                if ((t != StreetTile.Sidewalk && t != StreetTile.Plaza && t != StreetTile.Sand) || !street.IsWalkable(x, y)) continue;
                 int d = street.DistrictAt(x, y);
                 if (d >= 0) room[d]++;
             }

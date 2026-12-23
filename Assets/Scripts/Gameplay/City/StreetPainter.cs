@@ -14,8 +14,9 @@ public static class StreetPainter
         0xC0392B, 0x2E86C1, 0xF1C40F, 0xECF0F1, 0x2C3E50, 0x27AE60, 0x8E44AD, 0x95A5A6, 0xE67E22
     };
 
-    // Fills `pixels` (ChunkPixels x ChunkPixels) with chunk (cx, cy).
-    public static void PaintChunk(StreetMap m, int cx, int cy, uint[] pixels)
+    // Fills `pixels` (ChunkPixels x ChunkPixels) with chunk (cx, cy). With skipCars the parked cars are
+    // left out (the street view draws them as objects you can tap, see PaintCarSprite).
+    public static void PaintChunk(StreetMap m, int cx, int cy, uint[] pixels, bool skipCars = false)
     {
         int x0 = cx * StreetMap.ChunkSize, y0 = cy * StreetMap.ChunkSize;
         for (int ty = 0; ty < StreetMap.ChunkSize; ty++)
@@ -30,7 +31,8 @@ public static class StreetPainter
                 if (nx < 0 || ny < 0 || nx >= m.Chunks || ny >= m.Chunks) continue;
                 var list = m.DecorInChunk[m.ChunkIndex(nx, ny)];
                 if (list == null) continue;
-                foreach (int i in list) PaintDecor(m.Decor[i], pixels, gx0, gy0);
+                foreach (int i in list)
+                    if (!skipCars || m.Decor[i].Type != StreetDecorType.Car) PaintDecor(m.Decor[i], pixels, gx0, gy0);
             }
     }
 
@@ -104,6 +106,11 @@ public static class StreetPainter
                         else c = Mix(pal.Water, 0xFFFFFF, 0.55);
                         break;
                     }
+                    case StreetTile.Sand:
+                        c = pal.Sand;
+                        if (h % 13 == 0) c = Mix(c, 0x8A6A3A, 0.25);       // pebbles
+                        else if (h % 7 == 0) c = Mix(c, 0xFFFFFF, 0.18);   // shine
+                        break;
                     default:
                         c = pal.Grass;
                         break;
@@ -255,6 +262,30 @@ public static class StreetPainter
                 break;
             }
         }
+    }
+
+    public const int CarSpritePixels = 40;   // 5 m square, the car in the middle
+    public const uint Clear = 0x01000000;    // pixels left see-through
+
+    // One parked car on its own: CarSpritePixels square, Clear around it, the car lying as it does on the street.
+    public static void PaintCarSprite(StreetDecor d, uint[] sprite)
+    {
+        var buffer = new uint[ChunkPixels * ChunkPixels];
+        for (int i = 0; i < buffer.Length; i++) buffer[i] = Clear;
+        int cx = ChunkPixels / 2, cy = ChunkPixels / 2;
+        PaintCar(d, buffer, 0, 0, cx, cy);
+        int o = ChunkPixels / 2 - CarSpritePixels / 2;
+        for (int y = 0; y < CarSpritePixels; y++)
+            for (int x = 0; x < CarSpritePixels; x++)
+                sprite[y * CarSpritePixels + x] = buffer[(y + o) * ChunkPixels + x + o];
+    }
+
+    // Which way a parked car faces (its headlights), as a direction on the map.
+    public static (int x, int y) CarForward(StreetDecor d)
+    {
+        bool flip = ((uint)d.Seed >> 4) % 2 == 0;
+        int f = flip ? -1 : 1;
+        return d.Vertical ? (0, f) : (f, 0);
     }
 
     private static void PaintCar(StreetDecor d, uint[] px, int gx0, int gy0, int cx, int cy)

@@ -73,6 +73,11 @@ public class CityView : MonoBehaviour
         [Range(0f, 1f)] public float AlertShare = 0.75f;
         [Tooltip("Seconds the uprising message stays (when everyone left protests at the end of a map).")]
         public float UprisingMessageSeconds = 12f;
+        [Tooltip("While humans protest, the footer City button pulses in size and blinks this color.")]
+        public bool CityButtonAlarm = true;
+        public Color CityButtonAlarmColor = new Color(0.95f, 0.1f, 0.1f, 0.85f);
+        [Tooltip("Blinks per second.")]
+        public float CityButtonBlinkSpeed = 2f;
         [Tooltip("At most this many \"!\" windows at once.")]
         public int MaxAlertWindows = 2;
         [Tooltip("Seconds between two \"!\" windows.")]
@@ -996,10 +1001,56 @@ public class CityView : MonoBehaviour
     }
 
     // The power-up timers (and the "tap the screen" hint, only once the city is open to the player).
+    // During a protest the City button pulses like Hack and Automate do, and blinks red.
+    private bool _cityButtonAlarm;
+    private Vector3 _cityButtonScale = Vector3.one;
+    private Image _cityButtonBlink;
+
+    private void UpdateCityButtonAlarm()
+    {
+        Button button = _city.CityButton;
+        if (button == null) return;
+        var rt = (RectTransform)button.transform;
+        bool alarm = Config.CityButtonAlarm && _city.CityAvailable && !IsOpen && _street != null && _street.ProtesterCount > 0;
+        if (!_cityButtonAlarm) _cityButtonScale = rt.localScale;   // follows any change made while it's still
+        if (alarm)
+        {
+            if (_cityButtonBlink == null)
+            {
+                // A red copy of the button's background, under its label.
+                var background = button.targetGraphic as Image;
+                _cityButtonBlink = PlaceholderShapes.AddImage(rt, "Protest Blink", background != null && background.sprite != null ? background.sprite : PlaceholderShapes.Square,
+                    Color.clear, Vector2.zero, Vector2.zero);
+                if (background != null) _cityButtonBlink.type = background.type;
+                RectTransform b = _cityButtonBlink.rectTransform;
+                b.anchorMin = Vector2.zero;
+                b.anchorMax = Vector2.one;
+                b.sizeDelta = Vector2.zero;
+                b.SetSiblingIndex(0);
+                _cityButtonBlink.raycastTarget = false;
+            }
+            _cityButtonAlarm = true;
+            float t = Time.unscaledTime;
+            float amount = GameManager.instance != null ? GameManager.instance.PulseAmount : 0.08f;
+            float speed = GameManager.instance != null ? GameManager.instance.PulseSpeed : 1.5f;
+            rt.localScale = _cityButtonScale * (1f + amount * 0.5f * (1f - Mathf.Cos(t * speed * 2f * Mathf.PI)));
+            Color c = Config.CityButtonAlarmColor;
+            c.a *= 0.5f * (1f - Mathf.Cos(t * Config.CityButtonBlinkSpeed * 2f * Mathf.PI));
+            _cityButtonBlink.color = c;
+        }
+        else if (_cityButtonAlarm)
+        {
+            _cityButtonAlarm = false;
+            rt.localScale = _cityButtonScale;
+            if (_cityButtonBlink != null) _cityButtonBlink.color = Color.clear;
+        }
+    }
+
     private void UpdateBannerAndBoosts()
     {
         // The City button looks switched off until the player buys Key Loggers.
         if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
+        UpdateCityButtonAlarm();
 
         bool any = false;
         float x = 0f;
