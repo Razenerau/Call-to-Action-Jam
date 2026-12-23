@@ -58,6 +58,57 @@ public class SoundManager : MonoBehaviour
         Instance._clipSource.PlayOneShot(clip, volume);
     }
 
+    // Plays a clip that slows down (and drops in pitch) while it plays, like a record winding down.
+    // Used when the typing streak timer runs out.
+    private AudioSource _slowSource;
+    private Coroutine _slowing;
+
+    public static void PlayClipSlowingDown(AudioClip clip, float volume = 1f, float from = 1.1f, float to = 0.35f)
+    {
+        if (clip == null || Instance == null) return;
+        if (Instance._slowSource == null) Instance._slowSource = Instance.AddExtraSource();
+        AudioSource source = Instance._slowSource;
+        if (Instance._slowing != null) Instance.StopCoroutine(Instance._slowing);
+        source.Stop();
+        source.clip = clip;
+        source.volume = Instance.AudioSource.volume * volume;
+        source.pitch = from;
+        source.Play();
+        Instance._slowing = Instance.StartCoroutine(Instance.SlowDown(source, from, to, Mathf.Min(clip.length, 1.2f)));
+    }
+
+    private IEnumerator SlowDown(AudioSource source, float from, float to, float duration)
+    {
+        for (float t = 0f; t < duration; t += Time.unscaledDeltaTime)
+        {
+            source.pitch = Mathf.Lerp(from, to, t / duration);
+            yield return null;
+        }
+        source.Stop();
+        source.pitch = 1f;
+    }
+
+#if UNITY_EDITOR
+    // Editor only: fills an empty sound slot with the file at this path (for OnValidate). True if it did.
+    public static bool FillClip(ref AudioClip clip, string path)
+    {
+        if (clip != null) return false;
+        clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+        return clip != null;
+    }
+
+    // Editor only: marks the object (and its scene) changed after OnValidate filled something in.
+    public static void MarkChanged(MonoBehaviour owner)
+    {
+        UnityEditor.EditorApplication.delayCall += () =>
+        {
+            if (owner == null || Application.isPlaying) return;
+            UnityEditor.EditorUtility.SetDirty(owner);
+            if (owner.gameObject.scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(owner.gameObject.scene);
+        };
+    }
+#endif
+
     private AudioSource AddExtraSource()
     {
         AudioSource main = AudioSource;

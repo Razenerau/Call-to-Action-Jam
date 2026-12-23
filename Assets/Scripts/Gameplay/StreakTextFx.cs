@@ -14,27 +14,45 @@ using UnityEngine.UI;
 [RequireComponent(typeof(TMP_Text))]
 public class StreakTextFx : MonoBehaviour
 {
-    [Header("Wave")]
-    [Tooltip("How high the letters move at streak 100, as a fraction of the font size.")]
-    public float MaxWaveHeight = 0.16f;
-    [Tooltip("How fast the wave moves.")]
-    public float WaveSpeed = 5f;
-    [Tooltip("How far apart neighbouring letters are in the wave.")]
-    public float WaveSpacing = 0.55f;
-    [Tooltip("The streak where the wave reaches its biggest.")]
-    public int FullWaveStreak = 100;
+    // Everything to tune, shown on KeyboardManager in the Inspector (Streak Text Effects).
+    [System.Serializable]
+    public class Settings
+    {
+        [Header("Wave")]
+        [Tooltip("How high the letters move at streak 100, as a fraction of the font size.")]
+        public float MaxWaveHeight = 0.16f;
+        [Tooltip("How fast the wave moves.")]
+        public float WaveSpeed = 5f;
+        [Tooltip("How far apart neighbouring letters are in the wave.")]
+        public float WaveSpacing = 0.55f;
+        [Tooltip("The streak where the wave reaches its biggest.")]
+        public int FullWaveStreak = 100;
 
-    [Header("Tier-up burst")]
-    [Tooltip("Seconds between copies.")]
-    public float BurstInterval = 0.12f;
-    [Tooltip("Seconds for one copy to grow and fade out.")]
-    public float BurstDuration = 0.6f;
-    [Tooltip("How big copies grow at tier 1 and at tier 5.")]
-    public float FirstTierBurstScale = 1.4f;
-    public float FifthTierBurstScale = 1.9f;
-    [Tooltip("How big copies grow at the last tier.")]
-    public float MaxTierBurstScale = 2.6f;
-    [Range(0f, 1f)] public float BurstStartAlpha = 0.6f;
+        [Header("Tier-up burst")]
+        [Tooltip("Seconds between copies.")]
+        public float BurstInterval = 0.12f;
+        [Tooltip("Seconds for one copy to grow and fade out.")]
+        public float BurstDuration = 0.6f;
+        [Tooltip("How big copies grow at tier 1 and at tier 5.")]
+        public float FirstTierBurstScale = 1.4f;
+        public float FifthTierBurstScale = 1.9f;
+        [Tooltip("How big copies grow at the last tier.")]
+        public float MaxTierBurstScale = 2.6f;
+        [Range(0f, 1f)] public float BurstStartAlpha = 0.6f;
+    }
+
+    public Settings Config = new Settings();
+
+    private float MaxWaveHeight => Config.MaxWaveHeight;
+    private float WaveSpeed => Config.WaveSpeed;
+    private float WaveSpacing => Config.WaveSpacing;
+    private int FullWaveStreak => Config.FullWaveStreak;
+    private float BurstInterval => Config.BurstInterval;
+    private float BurstDuration => Config.BurstDuration;
+    private float FirstTierBurstScale => Config.FirstTierBurstScale;
+    private float FifthTierBurstScale => Config.FifthTierBurstScale;
+    private float MaxTierBurstScale => Config.MaxTierBurstScale;
+    private float BurstStartAlpha => Config.BurstStartAlpha;
 
     private TMP_Text _text;
     private float _waviness;

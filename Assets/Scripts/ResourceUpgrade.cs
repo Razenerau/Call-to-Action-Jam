@@ -12,6 +12,7 @@ public abstract class ResourceUpgrade : ScriptableObject
     public bool isLast = false;
 
     public string Title;
+    public int Level = 0;
     public BigDouble OrignalUpgradeCost = 100;
     public BigDouble CurrentUpgradeCost = 100;
     public BigDouble CostIncreaseMultiplierPerPurchase = 0.05f; // Cost increases by 5% each purchase
@@ -22,6 +23,12 @@ public abstract class ResourceUpgrade : ScriptableObject
     
     // Abstract method: Every child class must define what actually happens when purchased
     public abstract void ApplyUpgrade();
+
+    // Buying it several times at once (Buy Max): child classes add it all up in one go.
+    public virtual void ApplyUpgrade(int times)
+    {
+        for (int i = 0; i < times; i++) ApplyUpgrade();
+    }
 
     // Runs automatically in the Unity Editor whenever values are changed in the Inspector
     private void OnValidate() {

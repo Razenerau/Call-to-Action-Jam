@@ -77,6 +77,36 @@ public class KillZone : MonoBehaviour
     private void OnDisable()
     {
         All.Remove(this);
+        LowerContainer();
+    }
+
+    // While a kill animates, the zone's container is drawn above the NPCs. Several kills can overlap, so the
+    // container keeps its first place and goes back there once the last of them is done (or stopped).
+    private static readonly System.Collections.Generic.Dictionary<Transform, (int index, int count)> Raised =
+        new System.Collections.Generic.Dictionary<Transform, (int, int)>();
+    private Transform _raisedContainer;
+
+    private void RaiseContainer()
+    {
+        Transform container = transform.parent;
+        if (container == null || _raisedContainer != null) return;
+        _raisedContainer = container;
+        if (Raised.TryGetValue(container, out var r)) Raised[container] = (r.index, r.count + 1);
+        else
+        {
+            Raised[container] = (container.GetSiblingIndex(), 1);
+            container.SetAsLastSibling();
+        }
+    }
+
+    private void LowerContainer()
+    {
+        Transform container = _raisedContainer;
+        _raisedContainer = null;
+        if (container == null || !Raised.TryGetValue(container, out var r)) return;
+        if (r.count > 1) { Raised[container] = (r.index, r.count - 1); return; }
+        Raised.Remove(container);
+        container.SetSiblingIndex(r.index);
     }
 
     private void Start()
@@ -160,7 +190,7 @@ public class KillZone : MonoBehaviour
 
     #endregion
 
-    #region Placeholder visuals
+    #region Visuals
 
     private void Build()
     {
@@ -178,44 +208,14 @@ public class KillZone : MonoBehaviour
         _visualGroup.interactable = false;
         _body = PlaceholderShapes.AddEmpty(_visual, "Body", Vector2.zero);
 
-        switch (Type)
-        {
-            case KillZoneType.Pigeon:
-                PlaceholderShapes.BuildPigeon(_body, "Pigeon", 70f, Vector2.zero);
-                _body.DOAnchorPosY(5f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
-                break;
-
-            case KillZoneType.TrashCan:
-                var can = new Color(0.45f, 0.55f, 0.65f);
-                PlaceholderShapes.AddImage(_body, "Can", PlaceholderShapes.Square, can, new Vector2(70, 90), new Vector2(0, -5));
-                for (int i = -1; i <= 1; i++)
-                {
-                    PlaceholderShapes.AddImage(_body, "Stripe", PlaceholderShapes.Square, PlaceholderShapes.Shade(can, 0.75f),
-                        new Vector2(6, 70), new Vector2(i * 18, -5));
-                }
-                _lid = PlaceholderShapes.AddEmpty(_body, "Lid Hinge", new Vector2(-42, 45));
-                PlaceholderShapes.AddImage(_lid, "Lid", PlaceholderShapes.Square, PlaceholderShapes.Shade(can, 0.85f),
-                    new Vector2(84, 14), new Vector2(42, 0));
-                break;
-
-            case KillZoneType.Manhole:
-                PlaceholderShapes.AddImage(_body, "Rim", PlaceholderShapes.Circle, new Color(0.35f, 0.35f, 0.38f), new Vector2(104, 104), Vector2.zero);
-                PlaceholderShapes.AddImage(_body, "Hole", PlaceholderShapes.Circle, new Color(0.08f, 0.08f, 0.1f), new Vector2(88, 88), Vector2.zero);
-                break;
-
-            case KillZoneType.Water:
-                PlaceholderShapes.AddImage(_body, "Water", PlaceholderShapes.Circle, new Color(0.2f, 0.5f, 0.9f, 0.95f), new Vector2(160, 110), Vector2.zero);
-                PlaceholderShapes.AddImage(_body, "Shine", PlaceholderShapes.Circle, new Color(0.6f, 0.85f, 1f, 0.8f), new Vector2(50, 14), new Vector2(-30, 25));
-                break;
-
-            case KillZoneType.Vehicle:
-                PlaceholderShapes.AddImage(_body, "Road", PlaceholderShapes.Square, new Color(0.2f, 0.2f, 0.22f), new Vector2(260, 70), Vector2.zero);
-                for (int i = -2; i <= 2; i++)
-                {
-                    PlaceholderShapes.AddImage(_body, "Line", PlaceholderShapes.Square, Color.white, new Vector2(24, 5), new Vector2(i * 50, 0));
-                }
-                break;
-        }
+        // The art is the prefab Art/Kill Item ... of this type (or the placeholder shapes).
+        KillItemArt art = ArtLibrary.Make(ArtLibrary.KillItems[(int)Type], _body, p => KillItemArt.Build(p, Type));
+        var artRect = (RectTransform)art.transform;
+        artRect.anchorMin = artRect.anchorMax = new Vector2(0.5f, 0.5f);
+        artRect.anchoredPosition = Vector2.zero;
+        _lid = art.Lid;
+        if (Type == KillZoneType.Pigeon)
+            _body.DOAnchorPosY(5f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetEase(Ease.InOutSine);
     }
 
     #endregion
@@ -233,9 +233,7 @@ public class KillZone : MonoBehaviour
     private IEnumerator KillRoutine(NpcDragKill npc)
     {
         // Draw the zone above the NPCs while it animates.
-        Transform container = transform.parent;
-        int containerIndex = container != null ? container.GetSiblingIndex() : 0;
-        if (container != null) container.SetAsLastSibling();
+        RaiseContainer();
 
         switch (Type)
         {
@@ -251,7 +249,7 @@ public class KillZone : MonoBehaviour
             case KillZoneType.Vehicle: yield return Vehicle(npc); break;
         }
 
-        if (container != null) container.SetSiblingIndex(containerIndex);
+        LowerContainer();
 
         if (npc != null)
         {
@@ -269,6 +267,9 @@ public class KillZone : MonoBehaviour
         if (npc != null && npc.DeathEffects != null) npc.DeathEffects(npc, worldPosition, blood);
         else if (EnemyController.Instance != null) EnemyController.Instance.PlayDeathEffects(worldPosition, blood);
     }
+
+    // Explosions here are made of pixels this big (in the zone's own units).
+    public static float PixelSize = 9f;
 
     private Vector3 NpcLocal(NpcDragKill npc) => transform.InverseTransformPoint(npc.WorldCenter);
 
@@ -308,10 +309,7 @@ public class KillZone : MonoBehaviour
         gun.rectTransform.localScale = Vector3.zero;
         yield return gun.rectTransform.DOScale(1f, 0.12f).WaitForCompletion();
 
-        Image flash = PlaceholderShapes.AddImage(transform, "Bang", PlaceholderShapes.Circle, new Color(1f, 0.95f, 0.6f), new Vector2(90, 90), npcLocal);
-        flash.rectTransform.localScale = Vector3.one * 0.2f;
-        flash.rectTransform.DOScale(1.5f, 0.25f);
-        flash.DOFade(0f, 0.3f);
+        PixelExplosion.Spawn(transform, npcLocal, new Vector2(0.5f, 0.5f), 45f, PixelSize, new Color(0.6f, 0.1f, 0.1f));
         Die(npc, npc.WorldCenter, true);
         _visual.DOPunchPosition(new Vector3(-12f * _visual.localScale.x, 0, 0), 0.2f);
         npc.transform.DORotate(new Vector3(0, 0, 90), 0.25f);
@@ -319,7 +317,6 @@ public class KillZone : MonoBehaviour
         yield return new WaitForSeconds(0.5f);
 
         Destroy(gun.gameObject);
-        Destroy(flash.gameObject);
         yield return _visual.DOLocalJump(Vector3.zero, 40f, 2, 0.35f).WaitForCompletion();
         _visual.localScale = Vector3.one;
     }
@@ -359,16 +356,13 @@ public class KillZone : MonoBehaviour
         yield return glow.DOFade(0.8f, 0.12f).SetLoops(6, LoopType.Yoyo).WaitForCompletion();
 
         Vector3 middle = (side + npcLocal) * 0.5f;
-        Image boom = PlaceholderShapes.AddImage(transform, "Boom", PlaceholderShapes.Circle, new Color(1f, 0.55f, 0.1f), new Vector2(80, 80), middle);
-        boom.rectTransform.DOScale(3f, 0.35f);
-        boom.DOFade(0f, 0.4f);
+        PixelExplosion.Spawn(transform, middle, new Vector2(0.5f, 0.5f), 110f, PixelSize, new Color(0.55f, 0.58f, 0.62f), new Color(0.35f, 0.6f, 0.45f));
         Die(npc, transform.TransformPoint(middle), true);
         _visualGroup.alpha = 0f;
         npc.Group.alpha = 0f;
         yield return new WaitForSeconds(0.4f);
 
         Destroy(glow.gameObject);
-        Destroy(boom.gameObject);
         yield return ResetVisual();
     }
 

@@ -51,6 +51,37 @@ public class GameManager : MonoBehaviour {
     // Bonus resources added to every manual click
     public BigDouble ResourcePerClickUpgrade; //{ get;  set; }
 
+    [Header("Saving")]
+    [Tooltip("Save progress (data, upgrades, city) and load it when the game starts. Untick to always start a new game. " +
+             "To wipe the save: AI Takeover > Delete saved progress.")]
+    public bool SaveProgress = true;
+    [Tooltip("Seconds between automatic saves (it also saves after each upgrade and when the game is closed).")]
+    public float AutosaveSeconds = 5f;
+
+    [Header("Hack and Automate buttons")]
+    [Tooltip("Hack and Automate grow and shrink while one of their upgrades is affordable, and go back to normal when none is.")]
+    public bool PulseUpgradeButtons = true;
+    [Tooltip("How much bigger they get at the top of each pulse (0.08 = 8%).")]
+    public float PulseAmount = 0.08f;
+    [Tooltip("Pulses per second.")]
+    public float PulseSpeed = 1.5f;
+    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton under MainGame are used.")]
+    public RectTransform HackButton, AutomateButton;
+    private Vector3 _hackScale, _automateScale;
+    private bool _hackPulsing, _automatePulsing;
+
+    // True once the saved game (if any) has been loaded, so saving can't overwrite it with a blank game.
+    public bool ProgressLoaded { get; private set; }
+
+    // How many times each upgrade was bought.
+    private readonly Dictionary<ResourceUpgrade, int> _timesBought = new Dictionary<ResourceUpgrade, int>();
+
+    // Fired after every upgrade purchase (the city opens when "Key Loggers" is bought, see CityManager).
+    public static event System.Action<ResourceUpgrade> UpgradeBought;
+
+    // The data counter at the top of the screen (shaken when protesters steal data).
+    public TextMeshProUGUI ResourceCountText => _resourceCountText;
+
     // Awake runs before Start when the scene loads
     private void Awake()
     {
@@ -72,6 +103,231 @@ public class GameManager : MonoBehaviour {
         _initializeUpgrades.Initialize(CodingUpgrades, _upgradeUIToSpawn, _codingUpgradeUIParent);
 
         _initializeUpgrades.Initialize(AIUpgrades, _upgradeUIToSpawn, _AIUpgradeUIParent);
+
+        LoadProgress();
+
+        KeepFooterVisible();
+
+        // The MENU button in the top left corner (title screen, volume, erase progress).
+        GameMenu.ApplySavedVolume();
+        if (ShowMenuButton)
+        {
+            Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
+            GameMenu.Create(canvas != null ? canvas.rootCanvas : null);
+        }
+    }
+
+    #region Saving
+
+    public int TimesBought(ResourceUpgrade upgrade) =>
+        upgrade != null && _timesBought.TryGetValue(upgrade, out int n) ? n : 0;
+
+    // Every upgrade with a name that stays the same when upgrades are added or moved around.
+    public IEnumerable<(string id, ResourceUpgrade upgrade)> AllUpgrades()
+    {
+        var seen = new HashSet<string>();
+        foreach (var (list, upgrades) in new[] { ("Code", CodingUpgrades), ("AI", AIUpgrades) })
+        {
+            if (upgrades == null) continue;
+            foreach (ResourceUpgrade upgrade in upgrades)
+            {
+                if (upgrade == null) continue;
+                string id = $"{list}:{upgrade.Title}";
+                for (int n = 2; !seen.Add(id); n++) id = $"{list}:{upgrade.Title}#{n}";
+                yield return (id, upgrade);
+            }
+        }
+    }
+
+    [Tooltip("While the game is closed, the automation upgrades keep mining: the time away times the data per second " +
+             "is added when a saved game is loaded.")]
+    public bool EarnWhileAway = true;
+    [Tooltip("The MENU button in the top left corner: back to the title screen, volume, erase progress.")]
+    public bool ShowMenuButton = true;
+    [Tooltip("At most this many hours away count (0 = no limit).")]
+    public float MaxHoursAway = 0f;
+    // What the automations mined while the game was closed (shown in a "Welcome back" message).
+    public double SecondsAway { get; private set; }
+    public BigDouble EarnedWhileAway { get; private set; }
+
+    private void LoadProgress()
+    {
+        SaveGame.Reload();
+        if (SaveProgress && SaveGame.Loaded != null)
+        {
+            SaveData data = SaveGame.Loaded;
+            CurrentResourceCount = SaveGame.Join(data.DataM, data.DataE);
+            TotalResourceCount = SaveGame.Join(data.TotalM, data.TotalE);
+            ResourcePerClickUpgrade = SaveGame.Join(data.PerClickM, data.PerClickE);
+            BigDouble perSecond = SaveGame.Join(data.PerSecondM, data.PerSecondE);
+
+            var saved = new Dictionary<string, UpgradeSave>();
+            foreach (UpgradeSave u in data.Upgrades) saved[u.Id] = u;
+            foreach (var (id, upgrade) in AllUpgrades())
+            {
+                if (!saved.TryGetValue(id, out UpgradeSave u)) continue;
+                _timesBought[upgrade] = u.Bought;
+                upgrade.Level = u.Bought;
+                if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
+            }
+            foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
+            {
+                if (parent == null) continue;
+                foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
+                {
+                    if (button.ResourceUpgrade == null) continue;
+                    if (button.UpgradeButtonText != null)
+                        button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost, false);
+                    if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
+                }
+            }
+
+            // All the passive income bought so far, from one timer.
+            if (perSecond > 0 && ResourcePerSecondObjectToSpawn != null)
+            {
+                GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
+                timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = perSecond;
+            }
+            CurrentResourcePerSecond = perSecond;
+
+            // The automations kept mining while the game was closed.
+            if (EarnWhileAway && perSecond > 0 && System.DateTime.TryParse(data.SavedAt, null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out System.DateTime savedAt))
+            {
+                double seconds = (System.DateTime.UtcNow - savedAt.ToUniversalTime()).TotalSeconds;
+                if (MaxHoursAway > 0f) seconds = System.Math.Min(seconds, MaxHoursAway * 3600.0);
+                if (seconds > 1.0)
+                {
+                    BigDouble earned = perSecond * seconds;
+                    CurrentResourceCount += earned;
+                    TotalResourceCount += earned;
+                    SecondsAway = seconds;
+                    EarnedWhileAway = earned;
+                }
+            }
+            UpdateResourceUI();
+            UpdateResourcePerSecond();
+        }
+        ProgressLoaded = true;
+
+        if (SaveProgress)
+        {
+            var runner = new GameObject("Save (runtime)").AddComponent<SaveGameRunner>();
+            runner.transform.SetParent(RuntimeObjects.Root, false);
+            runner.Interval = Mathf.Max(1f, AutosaveSeconds);
+        }
+    }
+
+    [ContextMenu("Delete saved progress")]
+    private void DeleteSavedProgress() => SaveGame.Delete();
+
+    #endregion
+
+    private bool _countersFitted;
+
+    private void Update()
+    {
+        if (!_countersFitted)
+        {
+            // Once the canvas has its size: the data counters may not run past the edge of the screen.
+            _countersFitted = true;
+            KeepInsideCanvas(_resourceCountText);
+            KeepInsideCanvas(_resourcePerSecondCountText);
+        }
+        if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
+        if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
+        bool automateOpen = _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
+        Pulse(HackButton, hackOpen ? null : CodingUpgrades, ref _hackScale, ref _hackPulsing);
+        Pulse(AutomateButton, automateOpen ? null : AIUpgrades, ref _automateScale, ref _automatePulsing);
+        // The button of the open screen reads "Return" in red (see FooterButtonLook).
+        if (HackButton != null) FooterButtonLook.On(HackButton).SetReturning(hackOpen);
+        if (AutomateButton != null) FooterButtonLook.On(AutomateButton).SetReturning(automateOpen);
+        // One screen at a time: opening an upgrade screen puts the city away.
+        if ((hackOpen || automateOpen) && CityManager.Instance != null && CityManager.Instance.IsOpen)
+            CityManager.Instance.View.Close();
+    }
+
+    // The footer buttons (Hack, City, Automate) sit in MainGame, which is switched off while an upgrade
+    // screen is open. So that they can still be pressed to close it, they're moved into a "Footer" object of
+    // their own next to MainGame, laid out exactly as before.
+    private void KeepFooterVisible()
+    {
+        if (MainGameCanvas == null) return;
+        var mainGame = MainGameCanvas.transform as RectTransform;
+        if (mainGame == null || mainGame.parent == null) return;
+        RectTransform hack = FindFooterButton("CodeUpgradeScreenButton");
+        RectTransform automate = FindFooterButton("AIUpgradeScreenButton");
+        RectTransform city = FindFooterButton("CityScreenButton");
+        if (hack == null && automate == null && city == null) return;
+
+        Transform existing = mainGame.parent.Find("Footer");
+        RectTransform footer = existing as RectTransform;
+        if (footer == null)
+        {
+            footer = new GameObject("Footer", typeof(RectTransform)).GetComponent<RectTransform>();
+            footer.SetParent(mainGame.parent, false);
+            footer.anchorMin = mainGame.anchorMin;
+            footer.anchorMax = mainGame.anchorMax;
+            footer.pivot = mainGame.pivot;
+            footer.offsetMin = mainGame.offsetMin;
+            footer.offsetMax = mainGame.offsetMax;
+            footer.localScale = mainGame.localScale;
+            footer.SetSiblingIndex(mainGame.GetSiblingIndex() + 1);
+        }
+        foreach (RectTransform button in new[] { hack, city, automate })
+            if (button != null) button.SetParent(footer, false);
+        HackButton = hack != null ? hack : HackButton;
+        AutomateButton = automate != null ? automate : AutomateButton;
+    }
+
+    // Closes the upgrade screens (when the city opens).
+    public void CloseUpgradeScreens()
+    {
+        bool open = (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
+        if (open) OnResumeClicked();
+    }
+
+    private RectTransform FindFooterButton(string name)
+    {
+        if (MainGameCanvas == null) return null;
+        foreach (Transform child in MainGameCanvas.transform)
+            if (child.name.Trim() == name) return child as RectTransform;
+        return null;
+    }
+
+    // While one of the button's upgrades is affordable it pulses around its normal size; otherwise it is
+    // put back to exactly its normal size. (The buttons' old Animator is switched off so it can't leave them big.)
+    private void Pulse(RectTransform button, ResourceUpgrade[] upgrades, ref Vector3 normal, ref bool pulsing)
+    {
+        bool affordable = false;
+        if (PulseUpgradeButtons && upgrades != null)
+            foreach (ResourceUpgrade u in upgrades)
+                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost) { affordable = true; break; }
+        PulseButton(button, affordable, ref normal, ref pulsing);
+    }
+
+    // The footer buttons' pulse, the same for Hack, Automate and City (during a protest): it grows by Pulse
+    // Amount and back, Pulse Speed times a second, all in step. When it stops, the button is put back to its
+    // normal size.
+    public void PulseButton(RectTransform button, bool on, ref Vector3 normal, ref bool pulsing)
+    {
+        if (button == null) return;
+        var animator = button.GetComponent<Animator>();
+        if (animator != null && animator.enabled) animator.enabled = false;
+
+        if (!pulsing) normal = button.localScale; // follows any change made while it's still
+        if (on)
+        {
+            pulsing = true;
+            float k = 1f + PulseAmount * 0.5f * (1f - Mathf.Cos(Time.unscaledTime * PulseSpeed * 2f * Mathf.PI));
+            button.localScale = normal * k;
+        }
+        else if (pulsing)
+        {
+            pulsing = false;
+            button.localScale = normal;
+        }
     }
 
     #region Click Actions and Animations
@@ -112,11 +368,17 @@ public class GameManager : MonoBehaviour {
     #endregion
 
     #region Update View 
+
+    // Shows the current data count again (after it went down, for example).
+    public void RefreshResourceUI() {
+        UpdateResourceUI();
+    }
     
     // Updates screen text with current total resources
     private void UpdateResourceUI() {
         //_resourceCountText.text = CurrentResourceCount.ToString
         _resourceCountText.text = Adding.FormatBytesTitle(CurrentResourceCount);
+        
 
         if (!SceneTimer.timerIsRunning) return;
         _endScreenDataText.text = Adding.FormatBytesTitle(TotalResourceCount);
@@ -127,6 +389,38 @@ public class GameManager : MonoBehaviour {
         _resourcePerSecondCountText.text = Adding.FormatBytes(CurrentResourcePerSecond) + "/s";
     }
     
+    // When a text's box (with its margins) reaches past the left or right edge of its canvas, the margin on
+    // that side is pulled in so it ends padding units inside the edge. Auto-sized text then shrinks to fit
+    // instead of being cut off. Texts that already fit are left as they are.
+    public static void KeepInsideCanvas(TMP_Text text, float padding = 12f)
+    {
+        if (text == null || text.canvas == null) return;
+        var screen = (RectTransform)text.canvas.rootCanvas.transform;
+        RectTransform rt = text.rectTransform;
+        Rect box = rt.rect;
+        Vector4 margin = text.margin;
+        float yMid = box.center.y;
+        float left = screen.InverseTransformPoint(rt.TransformPoint(new Vector3(box.xMin + margin.x, yMid))).x;
+        float right = screen.InverseTransformPoint(rt.TransformPoint(new Vector3(box.xMax - margin.z, yMid))).x;
+        float width = box.width - margin.x - margin.z;
+        if (Mathf.Abs(width) < 0.01f) return;
+        // How many screen units one unit of the text's own box is (negative when it's flipped).
+        float scale = (right - left) / width;
+        if (Mathf.Abs(scale) < 0.0001f) return;
+        Rect edges = screen.rect;
+        float overRight = Mathf.Max(left, right) - (edges.xMax - padding);
+        float overLeft = (edges.xMin + padding) - Mathf.Min(left, right);
+        if (overRight > 0f)
+        {
+            if (scale > 0f) margin.z += overRight / scale; else margin.x += overRight / -scale;
+        }
+        if (overLeft > 0f)
+        {
+            if (scale > 0f) margin.x += overLeft / scale; else margin.z += overLeft / -scale;
+        }
+        text.margin = margin;
+    }
+
     #endregion
 
     #region Navigation Buttons
@@ -135,15 +429,29 @@ public class GameManager : MonoBehaviour {
     public void OnCodeUpgradeClicked() {
         if (!SceneTimer.timerIsRunning) return;
 
-        MainGameCanvas.SetActive(false);
-        _codeUpgradeCanvas.SetActive(true);
+        // Pressing the button again closes the screen (the button reads "Return" while it's open).
+        if (!_codeUpgradeCanvas.activeSelf)
+        {
+            MainGameCanvas.SetActive(false);
+            _AIUpgradeCanvas.SetActive(false);
+            _codeUpgradeCanvas.SetActive(true);
+        }
+        else
+            OnResumeClicked();
+        
     }
     public void OnAIUpgradeClicked()
     {
         if (!SceneTimer.timerIsRunning) return;
 
-        MainGameCanvas.SetActive(false);
-        _AIUpgradeCanvas.SetActive(true);
+        if(!_AIUpgradeCanvas.activeSelf)
+        {
+            MainGameCanvas.SetActive(false);
+            _codeUpgradeCanvas.SetActive(false);
+            _AIUpgradeCanvas.SetActive(true);
+        }
+        else
+            OnResumeClicked();
     }
 
     // Returns to the main gameplay screen
@@ -186,37 +494,49 @@ public class GameManager : MonoBehaviour {
     // Called when player attempts to buy an upgrade
     public void OnUpgradeButtonClick(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
     {
-        
-
-        // Check if player has enough resources
-        if (CurrentResourceCount >= upgrade.CurrentUpgradeCost - 0.001f)
-        {
-            // Execute the specific upgrade effect
-            upgrade.ApplyUpgrade();
-
-            // Deduct cost and update main resource text
-            CurrentResourceCount -= upgrade.CurrentUpgradeCost;
-            UpdateResourceUI();
-
-            // Increase the cost for the next purchase (exponential scaling)
-            upgrade.CurrentUpgradeCost = upgrade.CurrentUpgradeCost * (1 + upgrade.CostIncreaseMultiplierPerPurchase);
-
-            // Update cost text on the button
-            buttonRef.UpgradeButtonText.text =  Adding.FormatBytes(upgrade.CurrentUpgradeCost);
-        }
+        Buy(upgrade, buttonRef, 1);
     }
 
+    // Buys as many as the player can afford, in one go: one sound, one update of the texts.
     public void OnBuyMaxButton(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
     {
-        int index = 0;
+        Buy(upgrade, buttonRef, MaxBuyAtOnce);
+    }
 
-        while (CurrentResourceCount >= upgrade.CurrentUpgradeCost - 0.001f)
+    [Tooltip("Buy Max buys at most this many at once.")]
+    public int MaxBuyAtOnce = 10000;
+
+    // Buys the upgrade up to `most` times, as many as the player can afford. Returns how many were bought.
+    private int Buy(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef, int most)
+    {
+        // Count what fits first, using only numbers (each one costs more than the one before).
+        BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
+        BigDouble cost = upgrade.CurrentUpgradeCost, total = 0, left = CurrentResourceCount;
+        int count = 0;
+        while (count < most && left >= cost - 0.001f)
         {
-            OnUpgradeButtonClick(upgrade, buttonRef);
-            index++;
-
-            if (index >= 10000) return;
+            left -= cost;
+            total += cost;
+            cost *= growth;
+            count++;
         }
+        if (count == 0) return 0;
+
+        // Then buy them all at once.
+        upgrade.ApplyUpgrade(count);
+        _timesBought[upgrade] = TimesBought(upgrade) + count;
+        CurrentResourceCount -= total;
+        upgrade.CurrentUpgradeCost = cost;
+        UpdateResourceUI();
+
+        if (buttonRef != null)
+        {
+            buttonRef.UpgradeButtonText.text = Adding.FormatBytes(upgrade.CurrentUpgradeCost);
+            if (buttonRef.UpgradeButtonLevelText != null) buttonRef.UpgradeButtonLevelText.text = "Lvl: " + upgrade.Level;
+        }
+        SoundManager.PlaySound(SoundType.UPGRADE);
+        UpgradeBought?.Invoke(upgrade);
+        return count;
     }
 
     #endregion

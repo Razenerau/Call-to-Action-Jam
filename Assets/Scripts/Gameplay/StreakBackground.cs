@@ -15,6 +15,8 @@ using UnityEngine.UI;
 //   tier 6 (100 keys) - rainbow Mandelbrot set, zooming into its mini copy forever (a seamless loop)
 // Every change of screen (losing the streak too) pixelates the monitor screen, flashes it white
 // and fades into the next screen. Turn UseTransition off to switch straight away.
+// The layers can sit in the scene (AI Takeover > Place script-made objects in the scene); if they aren't
+// there, they're made the first time they're needed. The pictures on them are always made in code.
 public class StreakBackground : MonoBehaviour
 {
     // Where the desktop sits inside the Background sprite (IMG_3285, 134 x 226 px), as fractions.
@@ -24,67 +26,94 @@ public class StreakBackground : MonoBehaviour
     [Tooltip("Font for the falling 1s and 0s. Leave empty to use TextMeshPro's default font.")]
     public TMP_FontAsset Font;
 
-    [Header("Transition between streak screens")]
-    [Tooltip("Pixelate the monitor screen, flash it white, then fade into the next streak screen.")]
-    public bool UseTransition = true;
-    [Tooltip("Seconds for the screen to go from sharp to fully pixelated.")]
-    public float PixelateTime = 0.35f;
-    [Tooltip("How many big pixels fit across the monitor screen when it is fully pixelated.")]
-    public int MinPixelsAcross = 12;
-    [Tooltip("Seconds the screen stays fully white.")]
-    public float FlashHoldTime = 0.06f;
-    [Tooltip("Seconds for the white to fade out into the next screen.")]
-    public float FadeTime = 0.45f;
-    [Tooltip("Tick this if the frozen screen shows upside down during the transition.")]
-    public bool FlipCapture;
+    // Everything to tune, shown on KeyboardManager in the Inspector (Streak Background Effects).
+    [System.Serializable]
+    public class Settings
+    {
+        [Header("Transition between streak screens")]
+        [Tooltip("Pixelate the monitor screen, flash it white, then fade into the next streak screen.")]
+        public bool UseTransition = true;
+        [Tooltip("Seconds for the screen to go from sharp to fully pixelated.")]
+        public float PixelateTime = 0.35f;
+        [Tooltip("How many big pixels fit across the monitor screen when it is fully pixelated.")]
+        public int MinPixelsAcross = 12;
+        [Tooltip("Seconds the screen stays fully white.")]
+        public float FlashHoldTime = 0.06f;
+        [Tooltip("Seconds for the white to fade out into the next screen.")]
+        public float FadeTime = 0.45f;
+        [Tooltip("Tick this if the frozen screen shows upside down during the transition.")]
+        public bool FlipCapture;
 
-    [Header("Tier-up frame burst")]
-    [Tooltip("Seconds between frames.")]
-    public float FrameBurstInterval = 0.12f;
-    [Tooltip("Seconds for one frame to grow and fade out.")]
-    public float FrameBurstDuration = 0.6f;
-    [Tooltip("How big frames grow at tier 1 and at tier 5, compared to the monitor screen.")]
-    public float FirstTierFrameScale = 1.08f;
-    public float FifthTierFrameScale = 1.2f;
-    [Tooltip("How big frames grow at the last tier. Its frames are also rainbow colored.")]
-    public float MaxTierFrameScale = 1.35f;
-    [Tooltip("Frame line thickness, in canvas units.")]
-    public float FrameThickness = 6f;
-    [Range(0f, 1f)] public float FrameStartAlpha = 0.9f;
+        [Header("Tier-up frame burst")]
+        [Tooltip("Seconds between frames.")]
+        public float FrameBurstInterval = 0.12f;
+        [Tooltip("Seconds for one frame to grow and fade out.")]
+        public float FrameBurstDuration = 0.6f;
+        [Tooltip("How big frames grow at tier 1 and at tier 5, compared to the monitor screen.")]
+        public float FirstTierFrameScale = 1.08f;
+        public float FifthTierFrameScale = 1.2f;
+        [Tooltip("How big frames grow at the last tier. Its frames are also rainbow colored.")]
+        public float MaxTierFrameScale = 1.35f;
+        [Tooltip("Frame line thickness, in canvas units.")]
+        public float FrameThickness = 6f;
+        [Range(0f, 1f)] public float FrameStartAlpha = 0.9f;
 
-    [Header("Mandelbrot (last tier)")]
-    [Tooltip("Where the whole Mandelbrot shape sits on the monitor (0-1 across, 0-1 up). It's on the left by default, clear of the letter window.")]
-    public Vector2 FractalFocus = new Vector2(0.03f, 0.5f);
-    [Tooltip("How much of the set fits across the monitor at the start of each loop. Smaller shows a bigger shape.")]
-    public float FractalStartWidth = 10f;
-    [Tooltip("Seconds for one loop, from the whole shape to the mini copy that looks just like it.")]
-    public float FractalLoopSeconds = 8f;
+        [Header("Mandelbrot (last tier)")]
+        [Tooltip("Where the whole Mandelbrot shape sits on the monitor (0-1 across, 0-1 up). It's on the left by default, clear of the letter window.")]
+        public Vector2 FractalFocus = new Vector2(0.03f, 0.5f);
+        [Tooltip("How much of the set fits across the monitor at the start of each loop. Smaller shows a bigger shape.")]
+        public float FractalStartWidth = 10f;
+        [Tooltip("Seconds for one loop, from the whole shape to the mini copy that looks just like it.")]
+        public float FractalLoopSeconds = 8f;
 
-    [Header("Matrix 1s and 0s")]
-    [Tooltip("How many times per second each column flips one of its 1s and 0s. 0 turns flipping off.")]
-    public float MatrixFlipsPerSecond = 4f;
+        [Header("Matrix 1s and 0s")]
+        [Tooltip("How many times per second each column flips one of its 1s and 0s. 0 turns flipping off.")]
+        public float MatrixFlipsPerSecond = 4f;
+    }
+
+    [System.NonSerialized] public Settings Config = new Settings();   // KeyboardManager's Streak Background Effects
+
+    private bool UseTransition => Config.UseTransition;
+    private float PixelateTime => Config.PixelateTime;
+    private int MinPixelsAcross => Config.MinPixelsAcross;
+    private float FlashHoldTime => Config.FlashHoldTime;
+    private float FadeTime => Config.FadeTime;
+    private bool FlipCapture => Config.FlipCapture;
+    private float FrameBurstInterval => Config.FrameBurstInterval;
+    private float FrameBurstDuration => Config.FrameBurstDuration;
+    private float FirstTierFrameScale => Config.FirstTierFrameScale;
+    private float FifthTierFrameScale => Config.FifthTierFrameScale;
+    private float MaxTierFrameScale => Config.MaxTierFrameScale;
+    private float FrameThickness => Config.FrameThickness;
+    private float FrameStartAlpha => Config.FrameStartAlpha;
+    private Vector2 FractalFocus => Config.FractalFocus;
+    private float FractalStartWidth => Config.FractalStartWidth;
+    private float FractalLoopSeconds => Config.FractalLoopSeconds;
+    private float MatrixFlipsPerSecond => Config.MatrixFlipsPerSecond;
 
     // The streak screen that is showing now.
     public int Tier { get; private set; } = -1;
 
     private int _targetTier = -1;
     private bool _transitioning;
-    private GameObject _overlayCanvas;
-    private RectTransform _overlay;
-    private RawImage _overlayPixels;
-    private Image _overlayWhite;
+    private bool _ready;              // pictures made and everything hidden
     private RenderTexture _capture;
     private RenderTexture _pixelated;
 
-    private Image _background;
-    private RawImage _wallpaper;      // copy of the desktop part of the background sprite
-    private RawImage _gradient;
-    private Image _matrixBack;
-    private RawImage _fractal;
-    private RectTransform _pigeons;
-    private RectTransform _matrix;
-    private readonly List<RectTransform> _pigeonList = new List<RectTransform>();
-    private readonly List<TextMeshProUGUI> _matrixColumns = new List<TextMeshProUGUI>();
+    [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private GameObject _overlayCanvas;
+    [SerializeField] private RectTransform _overlay;
+    [SerializeField] private RawImage _overlayPixels;
+    [SerializeField] private Image _overlayWhite;
+    [SerializeField] private Image _background;
+    [SerializeField] private RawImage _wallpaper;      // copy of the desktop part of the background sprite
+    [SerializeField] private RawImage _gradient;
+    [SerializeField] private Image _matrixBack;
+    [SerializeField] private RawImage _fractal;
+    [SerializeField] private RectTransform _pigeons;
+    [SerializeField] private RectTransform _matrix;
+    [SerializeField] private List<RectTransform> _pigeonList = new List<RectTransform>();
+    [SerializeField] private List<TextMeshProUGUI> _matrixColumns = new List<TextMeshProUGUI>();
     private readonly List<float> _matrixSpeeds = new List<float>();
     private readonly List<char[]> _matrixBits = new List<char[]>();
     private readonly List<float> _matrixFlipTimers = new List<float>();
@@ -111,7 +140,7 @@ public class StreakBackground : MonoBehaviour
     // Creates the layer as the first child of the Background image so the window, keys and NPCs stay on top.
     public static StreakBackground Create(Image background)
     {
-        var go = new GameObject("Streak Background (placeholder)", typeof(RectTransform));
+        var go = new GameObject("Streak Background", typeof(RectTransform));
         go.transform.SetParent(background.transform, false);
         go.transform.SetAsFirstSibling();
         var rt = (RectTransform)go.transform;
@@ -124,6 +153,28 @@ public class StreakBackground : MonoBehaviour
         var layer = go.AddComponent<StreakBackground>();
         layer._background = background;
         return layer;
+    }
+
+#if UNITY_EDITOR
+    // In the editor, not playing: makes the layers and the transition's canvas in the scene.
+    public static StreakBackground PlaceInScene(Image background, TMP_FontAsset font)
+    {
+        StreakBackground layer = Create(background);
+        layer.Font = font;
+        layer.BuildLayers();
+        layer.HideLayers();
+        layer.EnsureOverlay();
+        layer._overlayCanvas.transform.SetParent(null, false);
+        UnityEditor.EditorUtility.SetDirty(layer);
+        return layer;
+    }
+#endif
+
+    // Layers left switched on in the scene (to look at them) are hidden until their tier is reached.
+    private void Awake()
+    {
+        if (_wallpaper != null) EnsureBuilt();
+        if (_overlay != null) _overlay.gameObject.SetActive(false);
     }
 
     public void SetTier(int tier)
@@ -208,7 +259,8 @@ public class StreakBackground : MonoBehaviour
     private void EnsureOverlayCanvas()
     {
         if (_overlayCanvas != null) return;
-        _overlayCanvas = new GameObject("Streak Effects (placeholder)", typeof(RectTransform));
+        _overlayCanvas = new GameObject("Streak Effects", typeof(RectTransform));
+        if (Application.isPlaying) _overlayCanvas.transform.SetParent(RuntimeObjects.Root, false);
         var canvas = _overlayCanvas.AddComponent<Canvas>();
         canvas.renderMode = RenderMode.ScreenSpaceOverlay;
         canvas.sortingOrder = 1000;
@@ -404,31 +456,29 @@ public class StreakBackground : MonoBehaviour
 
     private void EnsureBuilt()
     {
-        if (_wallpaper != null) return;
-        var rt = (RectTransform)transform;
+        if (_ready) return;
+        _ready = true;
+        if (_wallpaper == null) BuildLayers();
+        MakePictures();
+        HideLayers();
+    }
 
+    private void HideLayers()
+    {
+        _wallpaper.gameObject.SetActive(false);
+        _pigeons.gameObject.SetActive(false);
+        _gradient.gameObject.SetActive(false);
+        _matrixBack.gameObject.SetActive(false);
+        _matrix.gameObject.SetActive(false);
+        _fractal.gameObject.SetActive(false);
+    }
+
+    // The objects for every tier, without the pictures that only exist while playing.
+    private void BuildLayers()
+    {
         // Tiers 1-3: the desktop part of the existing background sprite, animated.
         _wallpaper = AddRaw("Animated Wallpaper");
-        Sprite sprite = _background != null ? _background.sprite : null;
-        Rect r = default;
-        bool hasRect = false;
-        if (sprite != null)
-        {
-            try { r = sprite.textureRect; hasRect = true; }
-            catch (System.Exception) { /* tightly packed sprite: no simple rect, skip the animated wallpaper */ }
-        }
-        if (hasRect)
-        {
-            Texture tex = sprite.texture;
-            float w = r.width / 134f, h = r.height / 226f; // texels per sprite pixel
-            _wallpaperUv = new Rect(
-                (r.x + 5f * w) / tex.width,
-                (r.y + (226f - 120f) * h) / tex.height,
-                124f * w / tex.width,
-                81f * h / tex.height);
-            _wallpaper.texture = tex;
-            _wallpaper.uvRect = _wallpaperUv;
-        }
+        SetWallpaper();
 
         // Tier 3: dancing pigeons.
         _pigeons = PlaceholderShapes.AddEmpty(transform, "Dancing Pigeons", Vector2.zero);
@@ -442,23 +492,7 @@ public class StreakBackground : MonoBehaviour
         }
 
         // Tier 4: moving rainbow gradient.
-        // The hue goes round the color wheel exactly once across the texture, both ways,
-        // so the texture tiles into itself with no visible seam where it repeats.
-        const int g = GradientSize;
-        _gradientTexture = new Texture2D(g, g, TextureFormat.RGBA32, false)
-        {
-            wrapMode = TextureWrapMode.Repeat,
-            filterMode = FilterMode.Bilinear,
-            name = "Rainbow Gradient"
-        };
-        var gradientPixels = new Color[g * g];
-        for (int y = 0; y < g; y++)
-            for (int x = 0; x < g; x++)
-                gradientPixels[y * g + x] = Color.HSVToRGB(((x + y) / (float)g) % 1f, 0.85f, 1f);
-        _gradientTexture.SetPixels(gradientPixels);
-        _gradientTexture.Apply();
         _gradient = AddRaw("Rainbow Gradient");
-        _gradient.texture = _gradientTexture;
 
         // Tier 5: rainbow 1s and 0s.
         _matrixBack = PlaceholderShapes.AddImage(transform, "Matrix Back", PlaceholderShapes.Square, Color.black, Vector2.zero, Vector2.zero);
@@ -480,16 +514,69 @@ public class StreakBackground : MonoBehaviour
             text.alignment = TextAlignmentOptions.Top;
             text.raycastTarget = false;
             text.enableWordWrapping = false;
+            _matrixColumns.Add(text);
+        }
+
+        // Tier 6: Mandelbrot zoom.
+        _fractal = AddRaw("Mandelbrot");
+    }
+
+    private void SetWallpaper()
+    {
+        Sprite sprite = _background != null ? _background.sprite : null;
+        Rect r = default;
+        bool hasRect = false;
+        if (sprite != null)
+        {
+            try { r = sprite.textureRect; hasRect = true; }
+            catch (System.Exception) { /* tightly packed sprite: no simple rect, skip the animated wallpaper */ }
+        }
+        if (hasRect)
+        {
+            Texture tex = sprite.texture;
+            float w = r.width / 134f, h = r.height / 226f; // texels per sprite pixel
+            _wallpaperUv = new Rect(
+                (r.x + 5f * w) / tex.width,
+                (r.y + (226f - 120f) * h) / tex.height,
+                124f * w / tex.width,
+                81f * h / tex.height);
+            _wallpaper.texture = tex;
+            _wallpaper.uvRect = _wallpaperUv;
+        }
+    }
+
+    // The pictures and the falling 1s and 0s, made in code each time the game starts.
+    private void MakePictures()
+    {
+        SetWallpaper();
+
+        // The hue goes round the color wheel exactly once across the texture, both ways,
+        // so the texture tiles into itself with no visible seam where it repeats.
+        const int g = GradientSize;
+        _gradientTexture = new Texture2D(g, g, TextureFormat.RGBA32, false)
+        {
+            wrapMode = TextureWrapMode.Repeat,
+            filterMode = FilterMode.Bilinear,
+            name = "Rainbow Gradient"
+        };
+        var gradientPixels = new Color[g * g];
+        for (int y = 0; y < g; y++)
+            for (int x = 0; x < g; x++)
+                gradientPixels[y * g + x] = Color.HSVToRGB(((x + y) / (float)g) % 1f, 0.85f, 1f);
+        _gradientTexture.SetPixels(gradientPixels);
+        _gradientTexture.Apply();
+        _gradient.texture = _gradientTexture;
+
+        foreach (TextMeshProUGUI text in _matrixColumns)
+        {
             char[] bits = RandomBits(MatrixRows);
             text.text = new string(bits);
             _matrixBits.Add(bits);
             _matrixFlipTimers.Add(NextFlipDelay());
-            crt.anchoredPosition = new Vector2(0, Random.Range(-900f, 0f));
-            _matrixColumns.Add(text);
+            text.rectTransform.anchoredPosition = new Vector2(0, Random.Range(-900f, 0f));
             _matrixSpeeds.Add(Random.Range(120f, 320f));
         }
 
-        // Tier 6: Mandelbrot zoom.
         _fractalTexture = new Texture2D(FractalWidth, FractalHeight, TextureFormat.RGBA32, false)
         {
             wrapMode = TextureWrapMode.Clamp,
@@ -497,15 +584,7 @@ public class StreakBackground : MonoBehaviour
             name = "Mandelbrot"
         };
         _fractalPixels = new Color32[FractalWidth * FractalHeight];
-        _fractal = AddRaw("Mandelbrot");
         _fractal.texture = _fractalTexture;
-
-        _wallpaper.gameObject.SetActive(false);
-        _pigeons.gameObject.SetActive(false);
-        _gradient.gameObject.SetActive(false);
-        _matrixBack.gameObject.SetActive(false);
-        _matrix.gameObject.SetActive(false);
-        _fractal.gameObject.SetActive(false);
     }
 
     private RawImage AddRaw(string name)
@@ -539,6 +618,26 @@ public class StreakBackground : MonoBehaviour
     private float NextFlipDelay()
     {
         return MatrixFlipsPerSecond > 0f ? Random.Range(0.3f, 1.7f) / MatrixFlipsPerSecond : 1f;
+    }
+
+    // True while the clicker screen is showing (not an upgrade screen, not the city phone).
+    public static bool ClickerVisible
+    {
+        get
+        {
+            GameManager game = GameManager.instance;
+            if (game != null && game.MainGameCanvas != null && !game.MainGameCanvas.activeInHierarchy) return false;
+            return CityManager.Instance == null || !CityManager.Instance.IsOpen;
+        }
+    }
+
+    // The flashes and frame bursts are drawn on their own canvas above everything, so they're hidden
+    // while an upgrade screen (or the city) is open: they belong to the laptop screen only.
+    private void LateUpdate()
+    {
+        if (_overlayCanvas == null) return;
+        bool show = ClickerVisible;
+        if (_overlayCanvas.activeSelf != show) _overlayCanvas.SetActive(show);
     }
 
     private void Update()

@@ -12,6 +12,17 @@ public static class PlaceholderShapes
     private static Sprite _circle;
     private static Sprite _ring;
     private static Sprite _triangle;
+    private static Sprite _rounded;
+
+    // A square with round corners that stretches without bending them (Image.Type.Sliced).
+    // Image.pixelsPerUnitMultiplier sets the corner size: corners are RoundedCorner / multiplier units.
+    public const float RoundedCorner = 24f;
+    public static Sprite RoundedSquare => _rounded ??= Make((x, y) =>
+    {
+        float r = RoundedCorner / Size;
+        float dx = Mathf.Max(r - x, 0f, x - (1f - r)), dy = Mathf.Max(r - y, 0f, y - (1f - r));
+        return Edge(r - Mathf.Sqrt(dx * dx + dy * dy));
+    }, RoundedCorner);
 
     public static Sprite Square => _square ??= Make((x, y) => 1f);
 
@@ -28,10 +39,33 @@ public static class PlaceholderShapes
     public static Sprite Triangle => _triangle ??= Make((x, y) =>
         Edge(Mathf.Min(x, 0.5f * (1f - x) - Mathf.Abs(y - 0.5f))));
 
+    // A blocky pixel-art circle (16 pixels across, no soft edge, sharp when stretched), for craters and scorch marks.
+    private static Sprite _pixelCircle;
+    public static Sprite PixelCircle
+    {
+        get
+        {
+            if (_pixelCircle != null) return _pixelCircle;
+            const int n = 16;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Pixel Circle" };
+            var pixels = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = x + 0.5f - n * 0.5f, dy = y + 0.5f - n * 0.5f;
+                    pixels[y * n + x] = new Color32(255, 255, 255, (byte)(dx * dx + dy * dy <= n * n * 0.25f ? 255 : 0));
+                }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            _pixelCircle = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+            return _pixelCircle;
+        }
+    }
+
     // Soft edge, roughly one texel wide.
     private static float Edge(float signedDistance) => Mathf.Clamp01(signedDistance * Size + 0.5f);
 
-    private static Sprite Make(Func<float, float, float> alpha)
+    private static Sprite Make(Func<float, float, float> alpha, float border = 0f)
     {
         var tex = new Texture2D(Size, Size, TextureFormat.RGBA32, false)
         {
@@ -50,7 +84,7 @@ public static class PlaceholderShapes
         }
         tex.SetPixels32(pixels);
         tex.Apply();
-        return Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f);
+        return Sprite.Create(tex, new Rect(0, 0, Size, Size), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect, Vector4.one * border);
     }
 
     // Adds a UI Image child with the given shape. Placeholder images never block clicks.

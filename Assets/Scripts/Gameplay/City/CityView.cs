@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using BreakInfinity;
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
@@ -11,31 +12,142 @@ using UnityEngine.UI;
 // You walk the streets up close (StreetView) as a pigeon. The round minimap in the corner shows the area
 // around you and any protests; tap it for the big map, which you drag around and where you tap a pigeon in
 // an unlocked district to teleport there. Locked areas only show as fading outlines (MapPainter).
-// On the clicker screen a "PROTEST DETECTED" banner shows while humans are stealing data, and a row of
-// timers shows the active power-ups. All art is placeholder shapes made in code.
+// News pops up like ads: a window at a random spot with a bar on top that runs down until it closes
+// (ShowAd). While humans protest, small "!" windows keep popping up over the clicker screen, and every
+// second of stealing shakes the data counter and drops a red "-amount" under it. A row of timers shows the
+// active power-ups. All art is placeholder shapes made in code.
+//
+// The fixed objects (phone, minimap, map, controller, popup...) can sit in the scene, so they can be moved,
+// restyled and switched on or off in the Inspector: AI Takeover > Place script-made objects in the scene.
+// The ones in the scene are used as they are; if they aren't there, they're made when the game starts.
 public class CityView : MonoBehaviour
 {
-    public const float MinimapSize = 250f;         // canvas units across the round minimap
-    public const float MinimapRadius = 80f;        // meters from the pigeon to the edge of the minimap
-    public const float BigMapScale = 1.6f;         // canvas units per meter on the big map
+    // Everything to tune, shown on CityManager in the Inspector (City View) and changeable while playing.
+    [System.Serializable]
+    public class Settings
+    {
+        [Header("Map")]
+        [Tooltip("Size of the pigeon (teleport) buttons on the big map.")]
+        public float PigeonIconSize = 84f;
+        [Tooltip("Size of the protest markers on the big map.")]
+        public float ProtestMarkerSize = 54f;
+        [Tooltip("Size of the protest markers on the round minimap.")]
+        public float MinimapMarkerSize = 28f;
+        [Tooltip("Size of your own marker on the big map.")]
+        public float PlayerMarkerSize = 34f;
+        [Tooltip("Canvas units across the round minimap. Not used while the Minimap is in the scene: resize its Mask there.")]
+        public float MinimapSize = 250f;
+        [Tooltip("Meters from the pigeon to the edge of the minimap.")]
+        public float MinimapRadius = 80f;
+        [Tooltip("Canvas units per meter on the big map (takes effect in the next city).")]
+        public float BigMapScale = 1.6f;
+
+        [Header("Phone")]
+        [Tooltip("Share of the phone screen used by the joystick and buttons at the bottom. Not used while the phone is in the scene: resize City View and City Controller there.")]
+        [Range(0.15f, 0.5f)] public float ControllerShare = 0.27f;
+        [Tooltip("Not used while the phone is in the scene: resize the Joystick there.")]
+        public float JoystickSize = 280f;
+        [Tooltip("Seconds the phone takes to slide up, and back down.")]
+        public float OpenSeconds = 0.38f;
+        public float CloseSeconds = 0.3f;
+        [Tooltip("How dark the game behind the phone gets.")]
+        [Range(0f, 1f)] public float BackgroundDim = 0.65f;
+
+        [Header("Notifications")]
+        [Tooltip("The background color of the notification windows and messages (its see-through-ness is set below).")]
+        public Color WindowColor = new Color(0.04f, 0.04f, 0.07f, 1f);
+        [Tooltip("How solid the notification windows are: 0 = see-through, 1 = solid. The uprising and \"Welcome back\" " +
+                 "windows are always solid and stay until tapped.")]
+        [Range(0f, 1f)] public float NotificationOpacity = 0.8f;
+        [Tooltip("Off: tapping a notification just closes it. On: it also takes you to the city.")]
+        public bool TapOpensCity = false;
+        [Tooltip("A window when the city opens (Key Loggers) and when a new area unlocks.")]
+        public bool UnlockNotifications = true;
+        [Tooltip("A window when a protest starts while you're on the clicker screen.")]
+        public bool ProtestNotifications = true;
+        [Tooltip("While data is stolen: the counter shakes and a red \"-amount\" falls out of it.")]
+        public bool StolenDataEffects = true;
+
+        [Header("\"!\" alert windows")]
+        public bool ProtestAlerts = true;
+        [Tooltip("They only show once a protest has gone on this many seconds without you stopping it...")]
+        public float AlertAfterSeconds = 300f;
+        [Tooltip("...and at least this share of the humans left in the open areas are protesting.")]
+        [Range(0f, 1f)] public float AlertShare = 0.75f;
+        [Tooltip("While humans protest, the footer City button pulses in size and blinks this color.")]
+        public bool CityButtonAlarm = true;
+        [Tooltip("The BACK button next to MAP on the phone. Off: the footer City button closes the city instead.")]
+        public bool ShowBackButton = false;
+        public Color CityButtonAlarmColor = new Color(0.95f, 0.1f, 0.1f, 0.85f);
+        [Tooltip("Blinks per second.")]
+        public float CityButtonBlinkSpeed = 2f;
+        [Tooltip("At most this many \"!\" windows at once.")]
+        public int MaxAlertWindows = 2;
+        [Tooltip("Seconds between two \"!\" windows.")]
+        public float AlertInterval = 3f;
+    }
+
+    [System.NonSerialized] public Settings Config = new Settings();   // CityManager's View Settings
+
+    private float MinimapSize => _minimapMask != null ? _minimapMask.rect.width : Config.MinimapSize;
+    private float MinimapRadius => Config.MinimapRadius;
+    private float BigMapScale => Config.BigMapScale;
+    private float ControllerShare => Config.ControllerShare;
+    private Color WindowBack => WindowBackground(false);
+    private Color WindowBackground(bool solid)
+    {
+        Color c = Config.WindowColor;
+        c.a = solid ? 1f : Mathf.Clamp01(Config.NotificationOpacity);
+        return c;
+    }
 
     public bool IsOpen { get; private set; }
     public bool IsMapOpen => _bigMap != null && _bigMap.gameObject.activeSelf;
     public Canvas Canvas => _canvas;
     public TMP_FontAsset Font => _font;
     public StreetView Street => _street;
+    public RectTransform UiRoot => _uiRoot;
+    public CityPicker Picker => _picker;   // null when it isn't in the scene
 
     private CityManager _city;
     private Canvas _canvas;
     private RectTransform _background;
-    private RectTransform _monitorArea;   // follows the laptop screen
     private TMP_FontAsset _font;
+    private bool _placed;                 // the objects below were in the scene already
+    private CanvasGroup _cityButtonGroup;
 
-    private RectTransform _root;          // the city view, laid over the monitor
-    private StreetView _street;
-    private RectTransform _bigMap;        // full map panel
-    private ScrollRect _bigMapScroll;
-    private RectTransform _map;           // the map itself, inside the panel (dragged around)
+    [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private RectTransform _monitorArea;   // follows the laptop screen
+    [SerializeField] private RectTransform _uiRoot;        // "City UI": everything below, right above MainGame
+    [SerializeField] private RectTransform _phoneHolder;   // dims the game behind the phone and catches taps
+    [SerializeField] private Image _phoneDim;
+    [SerializeField] private RectTransform _phone;         // the in-game phone the city view is shown on, full screen
+    [SerializeField] private Image _phoneWake;             // the screen's black "waking up" cover
+    [SerializeField] private RectTransform _root;          // the city view, on the top part of the phone screen
+    [SerializeField] private StreetView _street;
+    [SerializeField] private RectTransform _bigMap;        // full map panel
+    [SerializeField] private ScrollRect _bigMapScroll;
+    [SerializeField] private RectTransform _map;           // the map itself, inside the panel (dragged around)
+    [SerializeField] private TextMeshProUGUI _header;
+    [SerializeField] private TextMeshProUGUI _credit;
+    [SerializeField] private RectTransform _minimap;
+    [SerializeField] private RectTransform _minimapMask;
+    [SerializeField] private RawImage _minimapImage;
+    [SerializeField] private RectTransform _minimapMarkers;
+    [SerializeField] private RectTransform _adLayer;
+    [SerializeField] private RectTransform _boostBar;
+    [SerializeField] private List<Image> _boostBacks = new List<Image>();   // one per power-up, in the order of Boosts.Names
+    [SerializeField] private List<TextMeshProUGUI> _boostTexts = new List<TextMeshProUGUI>();
+    [SerializeField] private RectTransform _controller;
+    [SerializeField] private VirtualJoystick _stick;
+    [SerializeField] private RectTransform _popup;
+    [SerializeField] private TextMeshProUGUI _popupText, _popupButtonText;
+    [SerializeField] private TextMeshProUGUI _toast;
+    [SerializeField] private RectTransform _toastBox;
+    [SerializeField] private CanvasGroup _toastGroup;
+    [SerializeField] private Button _mapButton, _backButton, _minimapButton, _closeMapButton, _popupButton;
+    [SerializeField] private CityPicker _picker;
+
     private RectTransform _labelLayer, _pigeonLayer, _markerLayer;
     private RectTransform _mapPlayer;
     private Texture2D _mapTexture;
@@ -43,29 +155,16 @@ public class CityView : MonoBehaviour
     private uint[] _mapPixels;
     private Color32[] _mapColors;
     private string _mapState;             // which districts were unlocked/empty when the map was last painted
-    private TextMeshProUGUI _header;
-    private TextMeshProUGUI _credit;
-
-    private RectTransform _minimap;
-    private RawImage _minimapImage;
-    private RectTransform _minimapMarkers;
 
     private readonly List<Vector2> _protesters = new List<Vector2>();
     private readonly List<RectTransform> _miniDots = new List<RectTransform>();
     private readonly List<RectTransform> _bigDots = new List<RectTransform>();
 
-    private RectTransform _banner;
-    private TextMeshProUGUI _bannerText;
-    private RectTransform _boostBar;
-    private readonly List<(Image back, TextMeshProUGUI text)> _boostPills = new List<(Image, TextMeshProUGUI)>();
-
-    private RectTransform _controller;
-    private VirtualJoystick _stick;
-    private readonly List<RectTransform> _keys = new List<RectTransform>();
-
-    private RectTransform _popup;
-    private TextMeshProUGUI _popupText, _popupButtonText;
-    private TextMeshProUGUI _toast;
+    private readonly List<RectTransform> _alerts = new List<RectTransform>();
+    private float _alertTimer;
+    private BigDouble _stolenSinceShake;
+    private float _stealTimer;
+    private readonly List<RectTransform> _keys = new List<RectTransform>();   // the laptop keys (notifications stay above them)
 
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
     private readonly List<Image> _labelBacks = new List<Image>();
@@ -75,11 +174,37 @@ public class CityView : MonoBehaviour
 
     #region Setup
 
+    // Gets the city view going: with the objects from the scene, or new ones when they aren't there.
     public static CityView Create(CityManager city)
     {
-        Canvas canvas = null;
-        if (KeyboardManager.Instance != null && KeyboardManager.Instance.ScreenLetter != null)
-            canvas = KeyboardManager.Instance.ScreenLetter.canvas;
+        CityView view = Prepare(city, KeyboardManager.Instance);
+        if (view == null) return null;
+        view._placed = view._uiRoot != null;
+        if (!view._placed) view.BuildObjects();
+        view.enabled = true;
+        view.Connect();
+        return view;
+    }
+
+#if UNITY_EDITOR
+    // In the editor, not playing: makes the objects in the scene, if they aren't there yet. City.Host has to be
+    // an object in the scene. True when something was made.
+    public static bool PlaceInScene(CityManager city, KeyboardManager keyboard)
+    {
+        CityView view = Prepare(city, keyboard);
+        if (view == null || view._uiRoot != null) return false;
+        view.BuildObjects();
+        view._picker = CityPicker.Build(view._uiRoot, view._font);
+        view._picker.gameObject.SetActive(false);
+        UnityEditor.EditorUtility.SetDirty(view);
+        return true;
+    }
+#endif
+
+    private static CityView Prepare(CityManager city, KeyboardManager keyboard)
+    {
+        TextMeshProUGUI letter = keyboard != null ? keyboard.ScreenLetter : null;
+        Canvas canvas = letter != null ? letter.canvas : null;
         if (canvas == null) canvas = FindObjectOfType<Canvas>();
         if (canvas == null) return null;
         canvas = canvas.rootCanvas;
@@ -91,17 +216,19 @@ public class CityView : MonoBehaviour
             return null;
         }
 
-        var view = city.gameObject.AddComponent<CityView>();
+        // On the city's runner, so it keeps updating while the upgrade menus are open.
+        var view = city.Host.GetComponent<CityView>();
+        if (view == null) view = city.Host.AddComponent<CityView>();
         view._city = city;
+        if (city.ViewSettings != null) view.Config = city.ViewSettings;
         view._canvas = canvas;
         view._background = background;
-        if (KeyboardManager.Instance != null && KeyboardManager.Instance.ScreenLetter != null)
-            view._font = KeyboardManager.Instance.ScreenLetter.font;
-        view.Build();
+        if (letter != null) view._font = letter.font;
         return view;
     }
 
-    private void Build()
+    // Makes the objects. Nothing here may depend on the game running: it's also used to put them in the scene.
+    private void BuildObjects()
     {
         // An invisible rect that matches the laptop screen.
         _monitorArea = PlaceholderShapes.AddEmpty(_background, "Monitor Area", Vector2.zero);
@@ -109,21 +236,26 @@ public class CityView : MonoBehaviour
         _monitorArea.anchorMax = StreakBackground.DesktopMax;
         _monitorArea.offsetMin = _monitorArea.offsetMax = Vector2.zero;
 
-        BuildOpenButton();
+        if (_city.CityButton == null) _city.CityButton = MakeCityButton();
 
+        // All the city's UI in one object, right above MainGame and below the upgrade screens, so the
+        // upgrade screens cover it (power-ups, notifications) like the rest of the clicker screen.
         Transform mainGame = _canvas.transform.Find("MainGame");
-        int index = mainGame != null ? mainGame.GetSiblingIndex() + 1 : _canvas.transform.childCount;
+        _uiRoot = NewRect(_canvas.transform, "City UI");
+        Stretch(_uiRoot);
+        _uiRoot.SetSiblingIndex(mainGame != null ? mainGame.GetSiblingIndex() + 1 : _canvas.transform.childCount - 1);
 
-        // The city view itself, drawn over the monitor (above the letter window and NPCs).
-        _root = NewRect(_canvas.transform, "City View (placeholder)");
-        _root.SetSiblingIndex(index);
+        // The city view lives on an in-game phone that fills the screen (see "NPC: City view screen").
+        RectTransform screen = BuildPhone();
+        _root = NewRect(screen, "City View");
+        _root.anchorMin = new Vector2(0f, ControllerShare);
+        _root.anchorMax = Vector2.one;
+        _root.offsetMin = _root.offsetMax = Vector2.zero;
         var back = _root.gameObject.AddComponent<Image>();
         back.color = new Color(0.05f, 0.05f, 0.07f, 1f);
         _root.gameObject.AddComponent<RectMask2D>();
 
         _street = StreetView.Create(_city, _root);
-        _street.Toast = ShowToast;
-        _street.Font = _font;
 
         _header = NewText(_root, "Header", 30, TextAlignmentOptions.Top);
         _header.rectTransform.anchorMin = new Vector2(0f, 1f);
@@ -149,59 +281,305 @@ public class CityView : MonoBehaviour
 
         BuildMinimap();
         BuildBigMap();
-        BuildController(index + 1);
+        BuildController(screen);
+        _phoneWake.transform.SetAsLastSibling();
         BuildBannerAndBoosts();
         BuildPopupAndToast();
 
-        _root.gameObject.SetActive(false);
-        _controller.gameObject.SetActive(false);
-
-        if (_city.Map != null) BuildCity();
+        _phoneHolder.gameObject.SetActive(false);
     }
 
-    private void BuildOpenButton()
+    // Hooks the objects up to the game: buttons, events, and everything that starts out hidden.
+    // (So it doesn't matter if something was left switched on in the scene to look at it.)
+    private void Connect()
     {
-        // Covers the monitor under everything else, so taps on NPCs and the letter window still go to them.
-        var open = PlaceholderShapes.AddImage(_background, "Open City View", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0f), Vector2.zero, Vector2.zero);
-        open.raycastTarget = true;
-        open.rectTransform.anchorMin = StreakBackground.DesktopMin;
-        open.rectTransform.anchorMax = StreakBackground.DesktopMax;
-        open.rectTransform.offsetMin = open.rectTransform.offsetMax = Vector2.zero;
-        open.gameObject.AddComponent<Button>().onClick.AddListener(Open);
+        if (_placed) _street = StreetView.Create(_city, _root);
+        _street.Toast = ShowToast;
+        _street.Font = _font;
 
-        TextMeshProUGUI hint = NewText(open.transform, "Hint", 22, TextAlignmentOptions.BottomLeft);
-        hint.text = "tap the screen: city view";
-        hint.color = new Color(1f, 1f, 1f, 0.55f);
-        hint.rectTransform.anchorMin = Vector2.zero;
-        hint.rectTransform.anchorMax = new Vector2(1f, 0f);
-        hint.rectTransform.pivot = Vector2.zero;
-        hint.rectTransform.sizeDelta = new Vector2(-20f, 40f);
-        hint.rectTransform.anchoredPosition = new Vector2(10f, 6f);
-    }
+        Button cityButton = _city.CityButton;
+        // Opens the city, and closes it again (it reads "Return" while the city is open).
+        OnClick(cityButton, ToggleCity);
+        if (cityButton != null) FooterButtonLook.On(cityButton);
+        if (_backButton != null && !Config.ShowBackButton) _backButton.gameObject.SetActive(false);
+        if (cityButton != null)
+        {
+            _cityButtonGroup = cityButton.GetComponent<CanvasGroup>();
+            if (_cityButtonGroup == null) _cityButtonGroup = cityButton.gameObject.AddComponent<CanvasGroup>();
+            if (_placed && _city.ArrangeFooterButtons) FitFooter((RectTransform)cityButton.transform);
+        }
+        OnClick(_mapButton, ToggleMap);
+        OnClick(_backButton, Close);
+        OnClick(_minimapButton, OpenMap);
+        OnClick(_closeMapButton, CloseMap);
+        OnClick(_popupButton, () =>
+        {
+            _popup.gameObject.SetActive(false);
+            _city.MoveToNextCity();
+        });
 
-    private void BuildController(int siblingIndex)
-    {
         if (KeyboardManager.Instance != null)
         {
             foreach (GameObject key in KeyboardManager.Instance.KeyList)
                 if (key != null && key.transform is RectTransform rt) _keys.Add(rt);
         }
+        EnemyController.ProtestStarted += OnProtestStarted;
+        EnemyController.DataStolen += OnDataStolen;
+        Boosts.Started += OnBoostStarted;
 
-        _controller = NewRect(_canvas.transform, "City Controller (placeholder)");
-        _controller.SetSiblingIndex(siblingIndex);
+        _phoneHolder.gameObject.SetActive(false);
+        _bigMap.gameObject.SetActive(false);
+        _popup.gameObject.SetActive(false);
+        foreach (Image back in _boostBacks) if (back != null) back.gameObject.SetActive(false);
+        _toastGroup.alpha = 0f;
+
+        BuildProgressBars();
+        if (_city.Map != null) BuildCity();
+    }
+
+    // Progress bars: one at the top of the city for the area you're in, filling as its humans die, and a big
+    // one for the whole neighborhood on the full map. Made here, so they're there with scene-placed objects too.
+    private RectTransform _areaBar, _cityBar;
+    private Image _areaFill, _cityFill;
+    private TextMeshProUGUI _areaText, _cityText;
+
+    private void BuildProgressBars()
+    {
+        if (_areaBar == null && _root != null)
+        {
+            _areaBar = MakeBar(_root, "Area Progress", 34f, out _areaFill, out _areaText);
+            _areaBar.anchorMin = new Vector2(0.06f, 1f);
+            _areaBar.anchorMax = new Vector2(0.94f, 1f);
+            _areaBar.pivot = new Vector2(0.5f, 1f);
+            _areaBar.anchoredPosition = new Vector2(0f, -66f);
+            if (_bigMap != null) _areaBar.SetSiblingIndex(_bigMap.GetSiblingIndex()); // under the full map
+        }
+        if (_cityBar == null && _bigMap != null)
+        {
+            // Room for it under the map.
+            var viewport = _bigMap.Find("Viewport") as RectTransform;
+            if (viewport != null) viewport.offsetMin = new Vector2(viewport.offsetMin.x, 80f);
+            _cityBar = MakeBar(_bigMap, "Neighborhood Progress", 54f, out _cityFill, out _cityText);
+            _cityBar.anchorMin = new Vector2(0.03f, 0f);
+            _cityBar.anchorMax = new Vector2(0.97f, 0f);
+            _cityBar.pivot = new Vector2(0.5f, 0f);
+            _cityBar.anchoredPosition = new Vector2(0f, 14f);
+        }
+    }
+
+    private RectTransform MakeBar(Transform parent, string name, float height, out Image fill, out TextMeshProUGUI text)
+    {
+        Image back = PlaceholderShapes.AddImage(parent, name, PlaceholderShapes.Square, new Color(0.05f, 0.05f, 0.08f, 0.85f), Vector2.zero, Vector2.zero);
+        RectTransform rt = back.rectTransform;
+        rt.sizeDelta = new Vector2(0f, height);
+        AddBorder(rt, new Color(1f, 1f, 1f, 0.6f), 3f);
+        fill = PlaceholderShapes.AddImage(rt, "Fill", PlaceholderShapes.Square, new Color(0.85f, 0.15f, 0.15f, 0.95f), Vector2.zero, Vector2.zero);
+        RectTransform f = fill.rectTransform;
+        f.anchorMin = Vector2.zero;
+        f.anchorMax = new Vector2(0f, 1f);
+        f.pivot = new Vector2(0f, 0.5f);
+        f.offsetMin = new Vector2(3f, 3f);
+        f.offsetMax = new Vector2(-3f, -3f);
+        text = NewText(rt, "Text", height * 0.62f, TextAlignmentOptions.Center);
+        Stretch(text.rectTransform);
+        return rt;
+    }
+
+    private static void SetBar(Image fill, int done, int total)
+    {
+        if (fill == null) return;
+        float k = total > 0 ? Mathf.Clamp01(done / (float)total) : 0f;
+        RectTransform f = fill.rectTransform;
+        f.anchorMax = new Vector2(k, 1f);
+    }
+
+    private void UpdateProgressBars()
+    {
+        CityModel model = _city.Model;
+        if (model == null) return;
+        int here = _street != null ? _street.PlayerDistrict : -1;
+        if (_areaBar != null)
+        {
+            bool show = here >= 0 && here < model.Districts.Count && model.Districts[here].Population > 0;
+            if (_areaBar.gameObject.activeSelf != show) _areaBar.gameObject.SetActive(show);
+            if (show)
+            {
+                CityDistrict d = model.Districts[here];
+                int killed = d.Population - d.Alive;
+                SetBar(_areaFill, killed, d.Population);
+                _areaText.text = d.Alive == 0 ? $"{d.Name}: cleared" : $"{d.Name}: {killed} / {d.Population} humans";
+            }
+        }
+        if (_cityBar != null && IsMapOpen)
+        {
+            int population = 0, alive = 0;
+            foreach (CityDistrict d in model.Districts) { population += d.Population; alive += d.Alive; }
+            SetBar(_cityFill, population - alive, population);
+            _cityText.text = $"{model.CityName}: {population - alive} / {population} humans";
+        }
+    }
+
+    private static void OnClick(Button button, UnityEngine.Events.UnityAction action)
+    {
+        if (button != null) button.onClick.AddListener(action);
+    }
+
+    // The "City" button in the footer, in a row with Hack and Automate (see "NPC: City view screen").
+    // CityManager's City Button slot can hold a button made in the scene instead; then it's only hooked up.
+    private Button MakeCityButton()
+    {
+        Transform mainGame = _canvas.transform.Find("MainGame");
+        RectTransform hack = FindChild(mainGame, "CodeUpgradeScreenButton");
+        RectTransform automate = FindChild(mainGame, "AIUpgradeScreenButton");
+        if (hack == null)
+        {
+            // GameManager may already have moved the footer out of MainGame (see KeepFooterVisible).
+            Transform footer = _canvas.transform.Find("Footer");
+            hack = FindChild(footer, "CodeUpgradeScreenButton");
+            automate = FindChild(footer, "AIUpgradeScreenButton");
+        }
+        if (hack == null)
+        {
+            Debug.LogWarning("City view: no CodeUpgradeScreenButton under MainGame to copy, so there is no City button. Put a button in CityManager's City Button slot.");
+            return null;
+        }
+        GameObject copy = Instantiate(hack.gameObject, hack.parent, false);
+        copy.name = "CityScreenButton";
+        copy.transform.SetSiblingIndex(hack.GetSiblingIndex() + 1);
+        var animator = copy.GetComponent<Animator>();   // the Hack button's old pulse
+        if (animator != null)
+        {
+            if (Application.isPlaying) Destroy(animator); else DestroyImmediate(animator);
+        }
+        var button = copy.GetComponent<Button>();
+        if (button == null) button = copy.AddComponent<Button>();
+        button.onClick = new Button.ButtonClickedEvent(); // drops the copied "open the Hack menu"
+        TextMeshProUGUI label = copy.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (label != null) label.text = "City";
+        if (_city.ArrangeFooterButtons) ArrangeFooter(hack, (RectTransform)copy.transform, automate);
+        return button;
+    }
+
+    // Buttons placed in the scene stay where they are, unless the row is wider than this screen.
+    private void FitFooter(RectTransform city)
+    {
+        RectTransform hack = FindChild(city.parent, "CodeUpgradeScreenButton");
+        RectTransform automate = FindChild(city.parent, "AIUpgradeScreenButton");
+        if (hack == null || automate == null) return;
+        float edge = ((RectTransform)_canvas.transform).rect.width * 0.5f;
+        foreach (RectTransform button in new[] { hack, city, automate })
+            if (Mathf.Abs(button.anchoredPosition.x) + button.rect.width * Mathf.Abs(button.localScale.x) * 0.5f > edge)
+            {
+                ArrangeFooter(hack, city, automate);
+                return;
+            }
+    }
+
+    private static RectTransform FindChild(Transform parent, string name)
+    {
+        if (parent == null) return null;
+        foreach (Transform child in parent)
+            if (child.name.Trim() == name) return child as RectTransform;
+        return null;
+    }
+
+    // Hack | City | Automate, the same size, evenly across the bottom of the screen.
+    private void ArrangeFooter(RectTransform hack, RectTransform city, RectTransform automate)
+    {
+        float width = ((RectTransform)_canvas.transform).rect.width;
+        const float margin = 24f, gap = 18f;
+        float scale = Mathf.Abs(hack.localScale.x);
+        float buttonWidth = hack.rect.width * scale;
+        float fit = (width - 2f * margin - 2f * gap) / 3f;
+        if (buttonWidth > fit) scale *= fit / buttonWidth;
+        buttonWidth = hack.rect.width * scale;
+        float step = buttonWidth + gap;
+        RectTransform[] row = { hack, city, automate };
+        for (int i = 0; i < row.Length; i++)
+        {
+            if (row[i] == null) continue;
+            row[i].localScale = new Vector3(Mathf.Sign(row[i].localScale.x) * scale, scale, row[i].localScale.z);
+            row[i].anchoredPosition = new Vector2((i - 1) * step, hack.anchoredPosition.y);
+        }
+    }
+
+    // A phone held up in front of the laptop: dark body with round corners, a speaker slot on top
+    // and a home bar under the screen. Returns the screen.
+    private RectTransform BuildPhone()
+    {
+        _phoneHolder = NewRect(_uiRoot, "City Phone");
+        Stretch(_phoneHolder);
+        _phoneDim = _phoneHolder.gameObject.AddComponent<Image>();
+        _phoneDim.color = new Color(0f, 0f, 0f, Config.BackgroundDim);
+        _phoneDim.raycastTarget = true; // the game behind the phone can't be tapped
+
+        // A light rim, with the dark body inside it.
+        Image body = PlaceholderShapes.AddImage(_phoneHolder, "Phone", PlaceholderShapes.RoundedSquare, new Color(0.32f, 0.33f, 0.38f, 1f), Vector2.zero, Vector2.zero);
+        body.type = Image.Type.Sliced;
+        body.pixelsPerUnitMultiplier = PlaceholderShapes.RoundedCorner / 70f;
+        body.raycastTarget = true;
+        _phone = body.rectTransform;
+        _phone.anchorMin = Vector2.zero;
+        _phone.anchorMax = Vector2.one;
+        _phone.offsetMin = new Vector2(24f, 24f);
+        _phone.offsetMax = new Vector2(-24f, -24f);
+
+        Image inner = PlaceholderShapes.AddImage(_phone, "Body", PlaceholderShapes.RoundedSquare, new Color(0.07f, 0.07f, 0.09f, 1f), Vector2.zero, Vector2.zero);
+        inner.type = Image.Type.Sliced;
+        inner.pixelsPerUnitMultiplier = PlaceholderShapes.RoundedCorner / 65f;
+        Stretch(inner.rectTransform);
+        inner.rectTransform.offsetMin = new Vector2(5f, 5f);
+        inner.rectTransform.offsetMax = new Vector2(-5f, -5f);
+
+        Image speaker = PlaceholderShapes.AddImage(_phone, "Speaker", PlaceholderShapes.RoundedSquare, new Color(0.2f, 0.2f, 0.24f), new Vector2(160f, 14f), Vector2.zero);
+        speaker.type = Image.Type.Sliced;
+        speaker.pixelsPerUnitMultiplier = PlaceholderShapes.RoundedCorner / 7f;
+        speaker.rectTransform.anchorMin = speaker.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+        speaker.rectTransform.anchoredPosition = new Vector2(0f, -32f);
+        Image camera = PlaceholderShapes.AddImage(_phone, "Camera", PlaceholderShapes.Circle, new Color(0.15f, 0.17f, 0.25f), new Vector2(18f, 18f), Vector2.zero);
+        camera.rectTransform.anchorMin = camera.rectTransform.anchorMax = new Vector2(0.5f, 1f);
+        camera.rectTransform.anchoredPosition = new Vector2(115f, -32f);
+
+        Image home = PlaceholderShapes.AddImage(_phone, "Home Bar", PlaceholderShapes.RoundedSquare, new Color(1f, 1f, 1f, 0.35f), new Vector2(220f, 10f), Vector2.zero);
+        home.type = Image.Type.Sliced;
+        home.pixelsPerUnitMultiplier = PlaceholderShapes.RoundedCorner / 5f;
+        home.rectTransform.anchorMin = home.rectTransform.anchorMax = new Vector2(0.5f, 0f);
+        home.rectTransform.anchoredPosition = new Vector2(0f, 24f);
+
+        RectTransform screen = NewRect(_phone, "Screen");
+        screen.anchorMin = Vector2.zero;
+        screen.anchorMax = Vector2.one;
+        screen.offsetMin = new Vector2(22f, 50f);
+        screen.offsetMax = new Vector2(-22f, -60f);
+        var screenBack = screen.gameObject.AddComponent<Image>();
+        screenBack.color = Color.black;
+        screen.gameObject.AddComponent<RectMask2D>();
+
+        _phoneWake = PlaceholderShapes.AddImage(screen, "Wake", PlaceholderShapes.Square, Color.black, Vector2.zero, Vector2.zero);
+        Stretch(_phoneWake.rectTransform);
+        return screen;
+    }
+
+    private void BuildController(RectTransform screen)
+    {
+        // The joystick and buttons on the bottom of the phone screen.
+        _controller = NewRect(screen, "City Controller");
+        _controller.anchorMin = Vector2.zero;
+        _controller.anchorMax = new Vector2(1f, ControllerShare);
+        _controller.offsetMin = _controller.offsetMax = Vector2.zero;
         var panel = _controller.gameObject.AddComponent<Image>();
         panel.sprite = PlaceholderShapes.Square;
-        panel.color = new Color(0.12f, 0.12f, 0.15f, 0.97f);
-        panel.raycastTarget = true; // keeps the keys from being pressed while the city view is open
+        panel.color = new Color(0.12f, 0.12f, 0.15f, 1f);
+        panel.raycastTarget = true;
 
-        _stick = VirtualJoystick.Create(_controller, Vector2.zero, 300f);
+        _stick = VirtualJoystick.Create(_controller, Vector2.zero, Config.JoystickSize);
         var stickRect = (RectTransform)_stick.transform;
-        stickRect.anchorMin = stickRect.anchorMax = new Vector2(0.25f, 0.5f);
+        stickRect.anchorMin = stickRect.anchorMax = new Vector2(0.24f, 0.5f);
 
         Image mapButton = PlaceholderShapes.AddImage(_controller, "Map Button", PlaceholderShapes.Square, new Color(0.25f, 0.5f, 0.8f), new Vector2(200f, 140f), Vector2.zero);
         mapButton.raycastTarget = true;
         mapButton.rectTransform.anchorMin = mapButton.rectTransform.anchorMax = new Vector2(0.62f, 0.5f);
-        mapButton.gameObject.AddComponent<Button>().onClick.AddListener(ToggleMap);
+        _mapButton = mapButton.gameObject.AddComponent<Button>();
         TextMeshProUGUI mapText = NewText(mapButton.transform, "Text", 44, TextAlignmentOptions.Center);
         mapText.text = "MAP";
         Stretch(mapText.rectTransform);
@@ -209,7 +587,7 @@ public class CityView : MonoBehaviour
         Image backButton = PlaceholderShapes.AddImage(_controller, "Back Button", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(200f, 140f), Vector2.zero);
         backButton.raycastTarget = true;
         backButton.rectTransform.anchorMin = backButton.rectTransform.anchorMax = new Vector2(0.85f, 0.5f);
-        backButton.gameObject.AddComponent<Button>().onClick.AddListener(Close);
+        _backButton = backButton.gameObject.AddComponent<Button>();
         TextMeshProUGUI backText = NewText(backButton.transform, "Text", 44, TextAlignmentOptions.Center);
         backText.text = "BACK";
         Stretch(backText.rectTransform);
@@ -218,7 +596,7 @@ public class CityView : MonoBehaviour
     private void BuildPopupAndToast()
     {
         // "No humans left" prompt: dims the whole game so the only thing left to do is move on.
-        _popup = NewRect(_canvas.transform, "No Humans Left (placeholder)");
+        _popup = NewRect(_uiRoot, "No Humans Left");
         Stretch(_popup);
         var dim = _popup.gameObject.AddComponent<Image>();
         dim.color = new Color(0f, 0f, 0f, 0.7f);
@@ -233,21 +611,27 @@ public class CityView : MonoBehaviour
         text.rectTransform.offsetMax = new Vector2(-30f, -20f);
         Image button = PlaceholderShapes.AddImage(box.transform, "Move On", PlaceholderShapes.Square, new Color(0.2f, 0.65f, 0.3f), new Vector2(500f, 110f), new Vector2(0f, -120f));
         button.raycastTarget = true;
-        button.gameObject.AddComponent<Button>().onClick.AddListener(() =>
-        {
-            _popup.gameObject.SetActive(false);
-            _city.MoveToNextCity();
-        });
+        _popupButton = button.gameObject.AddComponent<Button>();
         TextMeshProUGUI buttonText = NewText(button.transform, "Text", 38, TextAlignmentOptions.Center);
         buttonText.text = "Next city";
         _popupButtonText = buttonText;
         Stretch(buttonText.rectTransform);
         _popup.gameObject.SetActive(false);
 
-        _toast = NewText(_canvas.transform, "City Toast (placeholder)", 36, TextAlignmentOptions.Center);
-        _toast.rectTransform.sizeDelta = new Vector2(900f, 60f);
-        _toast.color = new Color(1f, 0.92f, 0.3f, 0f);
-        _toast.raycastTarget = false;
+        // Short messages, on the same see-through box as the other notifications.
+        Image toastBox = PlaceholderShapes.AddImage(_uiRoot, "City Toast", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
+        toastBox.raycastTarget = false;
+        AddBorder(toastBox.rectTransform, new Color(1f, 0.92f, 0.3f, 0.8f), 3f);
+        _toastBox = toastBox.rectTransform;
+        _toastGroup = toastBox.gameObject.AddComponent<CanvasGroup>();
+        _toastGroup.alpha = 0f;
+        _toastGroup.blocksRaycasts = false;
+        _toastGroup.interactable = false;
+        _toast = NewText(_toastBox, "Text", 36, TextAlignmentOptions.Center);
+        Stretch(_toast.rectTransform);
+        _toast.rectTransform.offsetMin = new Vector2(20f, 8f);
+        _toast.rectTransform.offsetMax = new Vector2(-20f, -8f);
+        _toast.color = new Color(1f, 0.92f, 0.3f, 1f);
     }
 
     private void BuildMinimap()
@@ -259,10 +643,11 @@ public class CityView : MonoBehaviour
         _minimap = frame.rectTransform;
         _minimap.anchorMin = _minimap.anchorMax = _minimap.pivot = new Vector2(1f, 1f);
         _minimap.anchoredPosition = new Vector2(-12f, -72f);
-        frame.gameObject.AddComponent<Button>().onClick.AddListener(OpenMap);
+        _minimapButton = frame.gameObject.AddComponent<Button>();
 
         Image mask = PlaceholderShapes.AddImage(_minimap, "Mask", PlaceholderShapes.Circle, new Color(0.08f, 0.09f, 0.11f, 1f), new Vector2(MinimapSize, MinimapSize), Vector2.zero);
         mask.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+        _minimapMask = mask.rectTransform;
 
         RectTransform inner = NewRect(mask.transform, "Map");
         Stretch(inner);
@@ -328,7 +713,7 @@ public class CityView : MonoBehaviour
         close.raycastTarget = true;
         close.rectTransform.anchorMin = close.rectTransform.anchorMax = close.rectTransform.pivot = new Vector2(1f, 1f);
         close.rectTransform.anchoredPosition = new Vector2(-6f, -4f);
-        close.gameObject.AddComponent<Button>().onClick.AddListener(CloseMap);
+        _closeMapButton = close.gameObject.AddComponent<Button>();
         TextMeshProUGUI x = NewText(close.transform, "X", 36, TextAlignmentOptions.Center);
         x.text = "X";
         Stretch(x.rectTransform);
@@ -336,23 +721,13 @@ public class CityView : MonoBehaviour
         _bigMap.gameObject.SetActive(false);
     }
 
-    // The "PROTEST DETECTED" banner over the laptop screen, and the power-up timers.
+    // The layer the ads and "!" windows pop up on, and the power-up timers.
     private void BuildBannerAndBoosts()
     {
-        Image banner = PlaceholderShapes.AddImage(_canvas.transform, "Protest Banner (placeholder)", PlaceholderShapes.Square, new Color(0.8f, 0.08f, 0.1f, 0.92f), new Vector2(700f, 120f), Vector2.zero);
-        banner.raycastTarget = true;
-        banner.gameObject.AddComponent<Button>().onClick.AddListener(Open);
-        _banner = banner.rectTransform;
-        PlaceholderShapes.AddImage(_banner, "Border", PlaceholderShapes.Ring, new Color(1f, 0.9f, 0.3f, 0f), Vector2.zero, Vector2.zero);
-        _bannerText = NewText(_banner, "Text", 40, TextAlignmentOptions.Center);
-        Stretch(_bannerText.rectTransform);
-        _bannerText.rectTransform.offsetMin = new Vector2(16f, 6f);
-        _bannerText.rectTransform.offsetMax = new Vector2(-16f, -6f);
-        banner.DOFade(0.6f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetTarget(_banner);
-        _banner.gameObject.SetActive(false);
-        EnemyController.ProtestStarted += OnProtestStarted;
+        _adLayer = NewRect(_uiRoot, "Notifications");
+        Stretch(_adLayer);
 
-        _boostBar = NewRect(_canvas.transform, "Power-ups (placeholder)");
+        _boostBar = NewRect(_uiRoot, "Power-ups");
         _boostBar.sizeDelta = new Vector2(700f, 54f);
         for (int i = 0; i < Boosts.Names.Length; i++)
         {
@@ -362,27 +737,32 @@ public class CityView : MonoBehaviour
             text.color = new Color(0.08f, 0.08f, 0.1f);
             Stretch(text.rectTransform);
             back.gameObject.SetActive(false);
-            _boostPills.Add((back, text));
+            _boostBacks.Add(back);
+            _boostTexts.Add(text);
         }
-        Boosts.Started += _ => PunchBoostBar();
     }
+
+    private void OnBoostStarted(BoostType type) => PunchBoostBar();
 
     private void OnDestroy()
     {
         EnemyController.ProtestStarted -= OnProtestStarted;
+        EnemyController.DataStolen -= OnDataStolen;
+        Boosts.Started -= OnBoostStarted;
     }
 
     private void OnProtestStarted()
     {
-        if (_banner == null) return;
-        _banner.DOKill(true);
-        _banner.localScale = Vector3.one;
-        _banner.DOPunchScale(Vector3.one * 0.12f, 0.4f, 8).SetTarget(_banner);
-        Image back = _banner.GetComponent<Image>();
-        back.DOKill();
-        back.color = new Color(0.8f, 0.08f, 0.1f, 0.92f);
-        back.DOFade(0.6f, 0.45f).SetLoops(-1, LoopType.Yoyo).SetTarget(_banner);
-        if (IsOpen) ShowToast("Protest detected! Check the map");
+        if (_city == null || _city.UprisingActive) return;
+        if (IsOpen)
+        {
+            ShowToast("Protest detected! Check the map");
+            return;
+        }
+        if (!Config.ProtestNotifications) return;
+        int protests = _street != null ? _street.ProtesterCount : 1;
+        string who = protests == 1 ? "1 human is" : $"{protests} humans are";
+        ShowAd("PROTEST DETECTED", $"{who} stealing your data.\n{(Config.TapOpensCity ? "Tap here" : "Open City")} to stop them!", new Color(0.85f, 0.12f, 0.12f), 6f, _city.OpenCity);
     }
 
     private void PunchBoostBar()
@@ -450,18 +830,20 @@ public class CityView : MonoBehaviour
         foreach (StreetSpot spot in street.Spots)
         {
             if (spot.Type != CityMapGenerator.KillPigeon) continue;
-            Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.95f), new Vector2(52f, 52f), Vector2.zero);
+            float icon = Config.PigeonIconSize;
+            Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.95f), new Vector2(icon, icon), Vector2.zero);
             button.raycastTarget = true;
             button.rectTransform.anchorMin = button.rectTransform.anchorMax = Vector2.zero;
             button.rectTransform.anchoredPosition = new Vector2(spot.X, spot.Y) * k;
-            PlaceholderShapes.BuildPigeon(button.transform, "Icon", 30f, new Vector2(-2f, 0f));
+            PlaceholderShapes.BuildPigeon(button.transform, "Icon", icon * 0.58f, new Vector2(-icon * 0.04f, 0f));
             StreetSpot target = spot;
             button.gameObject.AddComponent<Button>().onClick.AddListener(() => OnPigeonTapped(target));
             _pigeons.Add((button, spot.District));
         }
 
-        Image marker = PlaceholderShapes.AddImage(_markerLayer, "You", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f), new Vector2(26f, 26f), Vector2.zero);
-        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(32f, 32f), Vector2.zero);
+        float you = Config.PlayerMarkerSize;
+        Image marker = PlaceholderShapes.AddImage(_markerLayer, "You", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f), new Vector2(you, you), Vector2.zero);
+        PlaceholderShapes.AddImage(marker.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(you + 6f, you + 6f), Vector2.zero);
         marker.rectTransform.anchorMin = marker.rectTransform.anchorMax = Vector2.zero;
         _mapPlayer = marker.rectTransform;
 
@@ -478,15 +860,28 @@ public class CityView : MonoBehaviour
 
     public void Open()
     {
-        if (IsOpen || !SceneTimer.timerIsRunning || _city.Model == null || _city.Map == null) return;
+        if (IsOpen || !SceneTimer.timerIsRunning || _city.Model == null || _city.Map == null || !_city.CityAvailable) return;
         IsOpen = true;
-        _root.gameObject.SetActive(true);
-        _controller.gameObject.SetActive(true);
-        FitToScreen();
+        _phoneHolder.SetAsLastSibling();
+        _phoneHolder.gameObject.SetActive(true);
+        Canvas.ForceUpdateCanvases();
         _bigMap.gameObject.SetActive(false);
+        AnimatePhone(true);
         _street.ShowNow();
         _dirty = true;
         RefreshDistricts();
+        ClearAlerts();
+    }
+
+    private void ToggleCity()
+    {
+        if (IsOpen)
+        {
+            Close();
+            return;
+        }
+        if (GameManager.instance != null && _city.CityAvailable) GameManager.instance.CloseUpgradeScreens();
+        _city.OpenCity();
     }
 
     public void Close()
@@ -494,8 +889,39 @@ public class CityView : MonoBehaviour
         if (!IsOpen) return;
         KillZone.SetAllHighlighted(false, 1);
         IsOpen = false;
-        _root.gameObject.SetActive(false);
-        _controller.gameObject.SetActive(false);
+        AnimatePhone(false);
+    }
+
+    // Taking the phone out: it slides up from below, turning straight, and the screen lights up.
+    // Putting it away: it slides back down.
+    private void AnimatePhone(bool open)
+    {
+        DOTween.Kill(_phoneHolder);
+        float height = ((RectTransform)_canvas.transform).rect.height;
+        if (open)
+        {
+            _phone.anchoredPosition = new Vector2(0f, -height);
+            _phone.localRotation = Quaternion.Euler(0f, 0f, -7f);
+            _phoneDim.color = new Color(0f, 0f, 0f, 0f);
+            _phoneWake.color = Color.black;
+            _phoneWake.raycastTarget = false;
+            DOTween.Sequence()
+                .Append(_phone.DOAnchorPos(Vector2.zero, Config.OpenSeconds).SetEase(Ease.OutCubic))
+                .Join(_phone.DOLocalRotate(Vector3.zero, Config.OpenSeconds * 1.1f).SetEase(Ease.OutBack))
+                .Join(_phoneDim.DOFade(Config.BackgroundDim, Config.OpenSeconds * 0.8f))
+                .Append(_phoneWake.DOFade(0f, 0.22f))
+                .SetTarget(_phoneHolder);
+        }
+        else
+        {
+            DOTween.Sequence()
+                .Append(_phoneWake.DOFade(1f, 0.08f))
+                .Append(_phone.DOAnchorPos(new Vector2(0f, -height), Config.CloseSeconds).SetEase(Ease.InCubic))
+                .Join(_phone.DOLocalRotate(new Vector3(0f, 0f, 6f), Config.CloseSeconds))
+                .Join(_phoneDim.DOFade(0f, Config.CloseSeconds))
+                .OnComplete(() => { if (!IsOpen) _phoneHolder.gameObject.SetActive(false); })
+                .SetTarget(_phoneHolder);
+        }
     }
 
     public void ToggleMap()
@@ -524,7 +950,8 @@ public class CityView : MonoBehaviour
         CityDistrict district = _city.Model.Districts[spot.District];
         if (!district.Unlocked)
         {
-            ShowToast($"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
+            ShowToast(district.UnlockAt <= MinedSoFar() ? $"{district.Name} opens soon"
+                                                        : $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
             return;
         }
         CloseMap();
@@ -557,10 +984,12 @@ public class CityView : MonoBehaviour
         float half = MinimapSize * 0.5f;
         for (int i = 0; i < _protesters.Count; i++)
         {
-            if (i >= _miniDots.Count) _miniDots.Add(MakeProtestDot(_minimapMarkers, 18f));
+            if (i >= _miniDots.Count) _miniDots.Add(MakeProtestDot(_minimapMarkers, 1f));
+            _miniDots[i].sizeDelta = Vector2.one * Config.MinimapMarkerSize;
             Vector2 offset = (_protesters[i] - p) / r * half;
-            bool outside = offset.magnitude > half - 10f;
-            if (outside) offset = offset.normalized * (half - 10f);
+            float edge = half - Config.MinimapMarkerSize * 0.5f;
+            bool outside = offset.magnitude > edge;
+            if (outside) offset = offset.normalized * edge;
             _miniDots[i].gameObject.SetActive(true);
             _miniDots[i].anchoredPosition = offset;
             _miniDots[i].localScale = Vector3.one * (outside ? 0.8f : pulse * 1.1f);
@@ -571,7 +1000,8 @@ public class CityView : MonoBehaviour
         if (_mapPlayer != null) _mapPlayer.anchoredPosition = p * BigMapScale;
         for (int i = 0; i < _protesters.Count; i++)
         {
-            if (i >= _bigDots.Count) _bigDots.Add(MakeProtestDot(_markerLayer, 30f));
+            if (i >= _bigDots.Count) _bigDots.Add(MakeProtestDot(_markerLayer, 1f));
+            _bigDots[i].sizeDelta = Vector2.one * Config.ProtestMarkerSize;
             _bigDots[i].gameObject.SetActive(true);
             _bigDots[i].anchoredPosition = _protesters[i] * BigMapScale;
             _bigDots[i].localScale = Vector3.one * pulse;
@@ -580,13 +1010,20 @@ public class CityView : MonoBehaviour
         if (_mapPlayer != null) _mapPlayer.SetAsLastSibling();
     }
 
+    // A red dot with a white ring and "!" that all follow the dot's size (set from the settings each frame).
     private RectTransform MakeProtestDot(RectTransform parent, float size)
     {
         Image dot = PlaceholderShapes.AddImage(parent, "Protest", PlaceholderShapes.Circle, new Color(1f, 0.15f, 0.12f), new Vector2(size, size), Vector2.zero);
-        PlaceholderShapes.AddImage(dot.transform, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(size + 4f, size + 4f), Vector2.zero);
-        TextMeshProUGUI mark = NewText(dot.transform, "!", size * 0.8f, TextAlignmentOptions.Center);
+        Image ring = PlaceholderShapes.AddImage(dot.transform, "Ring", PlaceholderShapes.Ring, Color.white, Vector2.zero, Vector2.zero);
+        Stretch(ring.rectTransform);
+        ring.rectTransform.offsetMin = new Vector2(-3f, -3f);
+        ring.rectTransform.offsetMax = new Vector2(3f, 3f);
+        TextMeshProUGUI mark = NewText(dot.transform, "!", 40f, TextAlignmentOptions.Center);
         mark.text = "!";
         mark.fontStyle = FontStyles.Bold;
+        mark.enableAutoSizing = true;
+        mark.fontSizeMin = 4f;
+        mark.fontSizeMax = 200f;
         Stretch(mark.rectTransform);
         if (parent == _markerLayer) dot.rectTransform.anchorMin = dot.rectTransform.anchorMax = Vector2.zero;
         return dot.rectTransform;
@@ -603,55 +1040,19 @@ public class CityView : MonoBehaviour
 
     public void ShowToast(string message)
     {
-        _toast.transform.SetAsLastSibling();
-        MatchWorldRect(_toast.rectTransform, _monitorArea, keepSize: true);
-        _toast.rectTransform.anchoredPosition += new Vector2(0f, 120f);
+        _toastBox.SetAsLastSibling();
         _toast.text = message;
-        _toast.DOKill();
-        _toast.alpha = 0f;
+        Vector2 fit = _toast.GetPreferredValues(message, 860f, 0f);
+        _toastBox.sizeDelta = new Vector2(Mathf.Clamp(fit.x + 48f, 300f, 900f), Mathf.Clamp(fit.y + 24f, 70f, 200f));
+        MatchWorldRect(_toastBox, IsOpen ? _root : _monitorArea, keepSize: true);
+        _toastBox.anchoredPosition += new Vector2(0f, 120f);
+        DOTween.Kill(_toastGroup);
+        _toastGroup.alpha = 0f;
         DOTween.Sequence()
-            .Append(_toast.DOFade(1f, 0.25f))
+            .Append(_toastGroup.DOFade(1f, 0.25f))
             .AppendInterval(2.2f)
-            .Append(_toast.DOFade(0f, 0.6f))
-            .SetTarget(_toast);
-    }
-
-    // Lays the city view over the monitor and the controller over the keys.
-    private void FitToScreen()
-    {
-        MatchWorldRect(_root, _monitorArea, keepSize: false);
-
-        if (_keys.Count > 0)
-        {
-            Vector2 min = new Vector2(float.MaxValue, float.MaxValue), max = new Vector2(float.MinValue, float.MinValue);
-            var corners = new Vector3[4];
-            var parent = (RectTransform)_controller.parent;
-            foreach (RectTransform key in _keys)
-            {
-                key.GetWorldCorners(corners);
-                foreach (Vector3 c in corners)
-                {
-                    Vector2 p = parent.InverseTransformPoint(c);
-                    min = Vector2.Min(min, p);
-                    max = Vector2.Max(max, p);
-                }
-            }
-            Rect canvasRect = parent.rect;
-            min.x = canvasRect.xMin + 20f;
-            max.x = canvasRect.xMax - 20f;
-            min.y -= 20f;
-            max.y += 20f;
-            _controller.anchorMin = _controller.anchorMax = new Vector2(0.5f, 0.5f);
-            _controller.pivot = new Vector2(0.5f, 0.5f);
-            _controller.sizeDelta = max - min;
-            _controller.anchoredPosition = (min + max) * 0.5f - canvasRect.center;
-        }
-        else
-        {
-            _controller.anchorMin = new Vector2(0f, 0f);
-            _controller.anchorMax = new Vector2(1f, 0.35f);
-            _controller.offsetMin = _controller.offsetMax = Vector2.zero;
-        }
+            .Append(_toastGroup.DOFade(0f, 0.6f))
+            .SetTarget(_toastGroup);
     }
 
     private static void MatchWorldRect(RectTransform rt, RectTransform target, bool keepSize)
@@ -673,7 +1074,12 @@ public class CityView : MonoBehaviour
 
     private void Update()
     {
+        // A City View added to an object by hand does nothing: CityManager makes the one that's used.
+        if (_city == null) { enabled = false; return; }
         UpdateBannerAndBoosts();
+        ShowWelcomeBack();
+        UpdateAlerts(Time.deltaTime);
+        UpdateStealFeedback(Time.deltaTime);
         if (!IsOpen) return;
 
         if (Input.GetKeyDown(KeyCode.Escape))
@@ -699,32 +1105,89 @@ public class CityView : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (IsOpen) FitToScreen();
+        if (_city == null) return;
         if (_dirty && _city.Model != null) RefreshDistricts();
+        if (!_placed && _root != null && !Mathf.Approximately(_root.anchorMin.y, ControllerShare))
+        {
+            _root.anchorMin = new Vector2(0f, ControllerShare);
+            _controller.anchorMax = new Vector2(1f, ControllerShare);
+        }
     }
 
-    // The protest banner shows on the clicker screen while anyone is protesting; tap it to go and stop them.
+    // The power-up timers (and the "tap the screen" hint, only once the city is open to the player).
+    // Once, after a saved game is loaded: what the automations mined while the game was closed.
+    // Protesters don't steal until that window has been shown and closed (EnemyController.FixedTick).
+    private bool _welcomeShown;
+    private RectTransform _welcomeWindow;
+
+    public bool HoldsStealing => !_welcomeShown || _welcomeWindow != null;
+
+    private void ShowWelcomeBack()
+    {
+        if (_welcomeShown || !SceneTimer.timerIsRunning || GameManager.instance == null) return;
+        _welcomeShown = true;
+        GameManager game = GameManager.instance;
+        if (game.EarnedWhileAway <= 0) return;
+        System.TimeSpan away = System.TimeSpan.FromSeconds(game.SecondsAway);
+        string time = away.TotalDays >= 1 ? $"{(int)away.TotalDays} d {away.Hours} h"
+                    : away.TotalHours >= 1 ? $"{(int)away.TotalHours} h {away.Minutes} min"
+                    : away.TotalMinutes >= 1 ? $"{(int)away.TotalMinutes} min" : $"{(int)away.TotalSeconds} s";
+        _welcomeWindow = ShowAd("WELCOME BACK", $"You were away for {time}.\nYour automations mined {Adding.FormatBytesTitle(game.EarnedWhileAway)}.",
+            new Color(0.25f, 0.55f, 0.95f), 0f, null);
+        if (_welcomeWindow != null) _welcomeWindow.GetComponent<Button>().onClick.AddListener(() => _welcomeWindow = null);
+    }
+
+    // During a protest the City button pulses exactly like Hack and Automate do (GameManager.PulseButton, with
+    // the GameManager's Pulse Amount and Pulse Speed), and blinks red.
+    private bool _cityButtonAlarm;
+    private Vector3 _cityButtonScale = Vector3.one;
+    private Image _cityButtonBlink;
+
+    private void UpdateCityButtonAlarm()
+    {
+        Button button = _city.CityButton;
+        if (button == null) return;
+        var rt = (RectTransform)button.transform;
+        bool alarm = Config.CityButtonAlarm && _city.CityAvailable && !IsOpen && _street != null && _street.ProtesterCount > 0;
+        if (GameManager.instance != null) GameManager.instance.PulseButton(rt, alarm, ref _cityButtonScale, ref _cityButtonAlarm);
+        if (alarm)
+        {
+            if (_cityButtonBlink == null)
+            {
+                // A red copy of the button's background, under its label.
+                var background = button.targetGraphic as Image;
+                _cityButtonBlink = PlaceholderShapes.AddImage(rt, "Protest Blink", background != null && background.sprite != null ? background.sprite : PlaceholderShapes.Square,
+                    Color.clear, Vector2.zero, Vector2.zero);
+                if (background != null) _cityButtonBlink.type = background.type;
+                RectTransform b = _cityButtonBlink.rectTransform;
+                b.anchorMin = Vector2.zero;
+                b.anchorMax = Vector2.one;
+                b.sizeDelta = Vector2.zero;
+                b.SetSiblingIndex(0);
+                _cityButtonBlink.raycastTarget = false;
+            }
+            Color c = Config.CityButtonAlarmColor;
+            c.a *= 0.5f * (1f - Mathf.Cos(Time.unscaledTime * Config.CityButtonBlinkSpeed * 2f * Mathf.PI));
+            _cityButtonBlink.color = c;
+        }
+        else if (_cityButtonBlink != null && _cityButtonBlink.color.a != 0f) _cityButtonBlink.color = Color.clear;
+    }
+
     private void UpdateBannerAndBoosts()
     {
-        int protests = _city.Model != null && _street != null ? _street.ProtesterCount : 0;
-        bool show = protests > 0 && !IsOpen && SceneTimer.timerIsRunning;
-        if (show != _banner.gameObject.activeSelf) _banner.gameObject.SetActive(show);
-        if (show)
-        {
-            PlaceOnMonitor(_banner, new Vector2(0.5f, 1f), new Vector2(0f, -80f));
-            _banner.sizeDelta = new Vector2(Mathf.Min(760f, _monitorArea.rect.width - 40f), 130f);
-            _banner.SetAsLastSibling();
-            string who = protests == 1 ? "1 human is" : $"{protests} humans are";
-            _bannerText.text = $"<size=120%><b>PROTEST DETECTED</b></size>\n{who} stealing your data. Tap to stop them";
-        }
+        // The City button looks switched off until the player buys Key Loggers.
+        if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
+        UpdateCityButtonAlarm();
+        if (_city.CityButton != null) FooterButtonLook.On(_city.CityButton).SetReturning(IsOpen);
 
         bool any = false;
         float x = 0f;
-        for (int i = 0; i < _boostPills.Count; i++)
+        for (int i = 0; i < _boostBacks.Count; i++)
         {
             var type = (BoostType)i;
             bool on = Boosts.IsActive(type);
-            var (back, text) = _boostPills[i];
+            Image back = _boostBacks[i];
+            TextMeshProUGUI text = _boostTexts[i];
             if (back.gameObject.activeSelf != on) back.gameObject.SetActive(on);
             if (!on) continue;
             any = true;
@@ -741,11 +1204,12 @@ public class CityView : MonoBehaviour
         if (_boostBar.gameObject.activeSelf != any) _boostBar.gameObject.SetActive(any);
     }
 
-    // Puts rt (pivot at its left/top/...) at a spot on the laptop screen: where is 0..1 across the screen.
+    // Puts rt (pivot at its left/top/...) at a spot on the laptop screen (or the phone, while it's open):
+    // where is 0..1 across the screen.
     private void PlaceOnMonitor(RectTransform rt, Vector2 where, Vector2 offset)
     {
         var corners = new Vector3[4];
-        _monitorArea.GetWorldCorners(corners);
+        (IsOpen ? _root : _monitorArea).GetWorldCorners(corners);
         var parent = (RectTransform)rt.parent;
         Vector2 a = parent.InverseTransformPoint(corners[0]);
         Vector2 b = parent.InverseTransformPoint(corners[2]);
@@ -801,7 +1265,9 @@ public class CityView : MonoBehaviour
             }
             else if (NextToUnlocked(d, unlocked))
             {
-                label.text = $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(System.Math.Max(0, district.UnlockAt - MinedSoFar()))} more</size>";
+                double left = district.UnlockAt - MinedSoFar();
+                // Already paid for but waiting its turn (areas open one at a time).
+                label.text = left > 0 ? $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(left)} more</size>" : "Locked\n<size=75%>opening soon</size>";
                 label.color = new Color(1f, 1f, 1f, 0.45f);
             }
             else label.text = "";
@@ -836,16 +1302,371 @@ public class CityView : MonoBehaviour
         if (_header == null || model == null) return;
         int total = 0;
         foreach (CityDistrict district in model.Districts) total += district.Alive;
-        int here = _street.PlayerDistrict;
-        string place = here >= 0 && here < model.Districts.Count ? $"   |   {model.Districts[here].Name}: {model.Districts[here].Alive}" : "";
         int protests = _street.ProtesterCount;
         string alarm = protests > 0 ? $"   <color=#FF5544>PROTEST: {protests}</color>" : "";
-        _header.text = $"{model.CityName}: {total} humans left{place}{alarm}";
+        // The area you're in has its own progress bar under this (see UpdateProgressBars).
+        _header.text = $"{model.CityName}: {total} humans left{alarm}";
+        KeepHeaderClearOfMenu();
+        UpdateProgressBars();
+    }
+
+    // The MENU button sits over the top corner of the screen, wherever it was put in the scene. When it
+    // covers the header, the header's text moves over (a margin on that side) so the city name shows in full.
+    // Only measured once the phone has stopped moving.
+    private GameMenu _menu;
+
+    private void KeepHeaderClearOfMenu()
+    {
+        if (DOTween.IsTweening(_phoneHolder)) return;
+        if (_menu == null) _menu = FindObjectOfType<GameMenu>();
+        RectTransform button = _menu != null ? _menu.MenuButton : null;
+        float left = 0f, right = 0f;
+        if (button != null && button.gameObject.activeInHierarchy)
+        {
+            RectTransform header = _header.rectTransform;
+            Rect area = header.rect;
+            var corners = new Vector3[4];
+            button.GetWorldCorners(corners);
+            float xMin = float.MaxValue, xMax = float.MinValue, yMin = float.MaxValue, yMax = float.MinValue;
+            foreach (Vector3 corner in corners)
+            {
+                Vector3 p = header.InverseTransformPoint(corner);
+                xMin = Mathf.Min(xMin, p.x); xMax = Mathf.Max(xMax, p.x);
+                yMin = Mathf.Min(yMin, p.y); yMax = Mathf.Max(yMax, p.y);
+            }
+            const float gap = 12f;
+            bool overlaps = xMax > area.xMin && xMin < area.xMax && yMax > area.yMin && yMin < area.yMax;
+            if (overlaps)
+            {
+                if (xMin + xMax < area.xMin + area.xMax) left = xMax - area.xMin + gap;
+                else right = area.xMax - xMin + gap;
+            }
+        }
+        Vector4 margin = _header.margin;
+        if (Mathf.Abs(margin.x - left) > 1f || Mathf.Abs(margin.z - right) > 1f)
+            _header.margin = new Vector4(left, margin.y, right, margin.w);
+    }
+
+    #endregion
+
+    #region Ads, alerts and the data counter
+
+    // News pops up like an ad: a window at a random spot over the game, with a bar on top that runs down
+    // until it closes. Tapping it runs onTap (if any) and closes it. With a lifetime of 0 it is solid and
+    // stays until tapped, in the middle of the screen.
+    public RectTransform ShowAd(string title, string message, Color color, float lifetime, System.Action onTap)
+    {
+        if (_adLayer == null) return null;
+        Vector2 size = new Vector2(640f, 280f);
+        bool stays = lifetime <= 0f;
+        RectTransform ad = MakeWindow("Ad: " + title, title, size, color, lifetime, 30f, out RectTransform body, solid: stays);
+        TextMeshProUGUI text = NewText(body, "Message", 36, TextAlignmentOptions.Center);
+        text.text = message;
+        Stretch(text.rectTransform);
+        text.rectTransform.offsetMin = new Vector2(24f, 14f);
+        text.rectTransform.offsetMax = new Vector2(-24f, -10f);
+        ad.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            if (Config.TapOpensCity) onTap?.Invoke();
+            CloseWindow(ad);
+        });
+        if (stays) ad.anchoredPosition = new Vector2(0f, _adLayer.rect.height * 0.08f);
+        else PlaceRandomly(ad, size);
+        return ad;
+    }
+
+    // The end of a map: everyone left protests. A bigger message in the middle of the screen with a special
+    // frame: a thick gold frame and a red one around it, flashing, and the window shakes as it appears.
+    // It's solid and stays until it's tapped.
+    public void ShowUprising(int humans)
+    {
+        if (_adLayer == null) return;
+        Vector2 size = new Vector2(780f, 380f);
+        RectTransform window = MakeWindow("Uprising", "UPRISING", size, new Color(0.8f, 0.05f, 0.08f), 0f, 36f, out RectTransform body, solid: true);
+        TextMeshProUGUI text = NewText(body, "Message", 40, TextAlignmentOptions.Center);
+        text.text = $"<b>All {humans} humans left are protesting!</b>\n<size=80%>Open City and stop them before they take all your data.</size>";
+        Stretch(text.rectTransform);
+        text.rectTransform.offsetMin = new Vector2(30f, 20f);
+        text.rectTransform.offsetMax = new Vector2(-30f, -14f);
+
+        Color gold = new Color(1f, 0.82f, 0.2f), red = new Color(1f, 0.1f, 0.1f);
+        RectTransform goldFrame = AddBorder(window, gold, 10f);
+        RectTransform outside = NewRect(window, "Outer Edge");
+        outside.anchorMin = Vector2.zero;
+        outside.anchorMax = Vector2.one;
+        outside.offsetMin = new Vector2(-10f, -10f);
+        outside.offsetMax = new Vector2(10f, 10f);
+        RectTransform redFrame = AddBorder(outside, red, 5f);
+        foreach (Image edge in goldFrame.GetComponentsInChildren<Image>())
+            edge.DOColor(Color.white, 0.3f).SetLoops(-1, LoopType.Yoyo).SetTarget(window);
+        foreach (Image edge in redFrame.GetComponentsInChildren<Image>())
+            edge.DOColor(new Color(0.35f, 0f, 0f), 0.3f).SetLoops(-1, LoopType.Yoyo).SetTarget(window);
+        window.DOShakeAnchorPos(0.6f, 18f, 25).SetDelay(0.25f).SetTarget(window);
+
+        window.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            if (Config.TapOpensCity) _city.OpenCity();
+            CloseWindow(window);
+        });
+        window.anchoredPosition = new Vector2(0f, _adLayer.rect.height * 0.08f);
+    }
+
+    // Small "!" windows keep popping up over the clicker screen while anyone is protesting.
+    private void UpdateAlerts(float dt)
+    {
+        _alerts.RemoveAll(a => a == null);
+        bool show = Config.ProtestAlerts && !IsOpen && SceneTimer.timerIsRunning && _city.CityAvailable && AlertsDue();
+        if (!show)
+        {
+            _alertTimer = 0.4f;
+            return;
+        }
+        _alertTimer -= dt;
+        if (_alertTimer > 0f || _alerts.Count >= Mathf.Max(1, Config.MaxAlertWindows)) return;
+        _alertTimer = Config.AlertInterval * Random.Range(0.8f, 1.25f);
+
+        Vector2 size = new Vector2(170f, 150f);
+        RectTransform alert = MakeWindow("Protest Alert", "", size, new Color(0.9f, 0.15f, 0.12f), Random.Range(2.5f, 3.8f), 22f, out RectTransform body);
+        TextMeshProUGUI mark = NewText(body, "!", 96, TextAlignmentOptions.Center);
+        mark.text = "!";
+        mark.fontStyle = FontStyles.Bold;
+        mark.color = new Color(1f, 0.85f, 0.2f);
+        Stretch(mark.rectTransform);
+        mark.rectTransform.DOScale(1.15f, 0.3f).SetLoops(-1, LoopType.Yoyo).SetTarget(alert);
+        alert.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            CloseWindow(alert);
+            if (Config.TapOpensCity) _city.OpenCity();
+        });
+        PlaceRandomly(alert, size);
+        _alerts.Add(alert);
+    }
+
+    // A protest has gone on for AlertAfterSeconds without being stopped, and most of the humans left in the
+    // open areas (AlertShare) are protesting.
+    private bool AlertsDue()
+    {
+        if (_city.Model == null || _street == null) return false;
+        int protesters = _street.ProtesterCount;
+        if (protesters > 0 && _city.UprisingActive) return true;
+        if (protesters == 0 || _street.OldestProtestSeconds < Config.AlertAfterSeconds) return false;
+        int alive = 0;
+        foreach (CityDistrict d in _city.Model.Districts) if (d.Unlocked) alive += d.Alive;
+        return alive > 0 && protesters >= Config.AlertShare * alive;
+    }
+
+    private void ClearAlerts()
+    {
+        // CloseWindow takes each one off the list, so go through a copy.
+        foreach (RectTransform alert in _alerts.ToArray()) CloseWindow(alert);
+        _alerts.Clear();
+    }
+
+    // A window: a dark box (as solid as Notification Opacity) with a colored title bar and, on top, a bar that
+    // runs down over `lifetime` seconds before the window closes by itself. With a lifetime of 0 there's no
+    // bar and the window stays until it's tapped. Solid windows ignore Notification Opacity.
+    private RectTransform MakeWindow(string name, string title, Vector2 size, Color color, float lifetime, float titleSize, out RectTransform body, bool solid = false)
+    {
+        _adLayer.SetAsLastSibling();
+        Image back = PlaceholderShapes.AddImage(_adLayer, name, PlaceholderShapes.Square, WindowBackground(solid), size, Vector2.zero);
+        back.raycastTarget = true;
+        RectTransform window = back.rectTransform;
+        window.anchorMin = window.anchorMax = new Vector2(0.5f, 0.5f);
+        back.gameObject.AddComponent<Button>().transition = Selectable.Transition.None;
+        var group = back.gameObject.AddComponent<CanvasGroup>();
+
+        bool timed = lifetime > 0f;
+        float lifeHeight = timed ? 10f : 0f;
+        float barHeight = titleSize + 18f;
+        float barAlpha = solid ? 1f : Mathf.Lerp(0.75f, 1f, Config.NotificationOpacity);
+        Image bar = PlaceholderShapes.AddImage(window, "Title Bar", PlaceholderShapes.Square, new Color(color.r, color.g, color.b, barAlpha), Vector2.zero, Vector2.zero);
+        bar.rectTransform.anchorMin = new Vector2(0f, 1f);
+        bar.rectTransform.anchorMax = new Vector2(1f, 1f);
+        bar.rectTransform.pivot = new Vector2(0.5f, 1f);
+        bar.rectTransform.sizeDelta = new Vector2(0f, barHeight);
+        bar.rectTransform.anchoredPosition = new Vector2(0f, -lifeHeight);
+        if (!string.IsNullOrEmpty(title))
+        {
+            TextMeshProUGUI titleText = NewText(bar.transform, "Title", titleSize, TextAlignmentOptions.Left);
+            titleText.text = $"<b>{title}</b>";
+            Stretch(titleText.rectTransform);
+            titleText.rectTransform.offsetMin = new Vector2(16f, 0f);
+            titleText.rectTransform.offsetMax = new Vector2(-60f, 0f);
+        }
+        TextMeshProUGUI x = NewText(bar.transform, "X", titleSize, TextAlignmentOptions.Right);
+        x.text = "x";
+        Stretch(x.rectTransform);
+        x.rectTransform.offsetMax = new Vector2(-12f, 0f);
+
+        // The lifetime bar: full when the window appears, empty when it goes.
+        if (timed)
+        {
+            Image track = PlaceholderShapes.AddImage(window, "Lifetime", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.6f), Vector2.zero, Vector2.zero);
+            track.rectTransform.anchorMin = new Vector2(0f, 1f);
+            track.rectTransform.anchorMax = new Vector2(1f, 1f);
+            track.rectTransform.pivot = new Vector2(0.5f, 1f);
+            track.rectTransform.sizeDelta = new Vector2(0f, lifeHeight);
+            Image fill = PlaceholderShapes.AddImage(track.transform, "Fill", PlaceholderShapes.Square, new Color(1f, 0.95f, 0.5f), Vector2.zero, Vector2.zero);
+            fill.rectTransform.anchorMin = Vector2.zero;
+            fill.rectTransform.anchorMax = Vector2.one;
+            fill.rectTransform.pivot = new Vector2(0f, 0.5f);
+            fill.rectTransform.offsetMin = fill.rectTransform.offsetMax = Vector2.zero;
+            fill.rectTransform.DOScaleX(0f, lifetime).SetEase(Ease.Linear).SetTarget(window).OnComplete(() => CloseWindow(window));
+        }
+
+        body = NewRect(window, "Body");
+        body.anchorMin = Vector2.zero;
+        body.anchorMax = Vector2.one;
+        body.offsetMin = Vector2.zero;
+        body.offsetMax = new Vector2(0f, -(lifeHeight + barHeight));
+        AddBorder(window, new Color(color.r, color.g, color.b, 0.9f), 3f);
+
+        // Pops in.
+        window.localScale = Vector3.one * 0.4f;
+        group.alpha = 0f;
+        window.DOScale(1f, 0.25f).SetEase(Ease.OutBack).SetTarget(window);
+        group.DOFade(1f, 0.12f).SetTarget(window);
+        return window;
+    }
+
+    private void CloseWindow(RectTransform window)
+    {
+        if (window == null) return;
+        var group = window.GetComponent<CanvasGroup>();
+        if (group != null)
+        {
+            if (!group.blocksRaycasts) return; // already closing
+            group.blocksRaycasts = false;
+        }
+        DOTween.Kill(window);
+        if (group != null) group.DOFade(0f, 0.15f);
+        window.DOScale(0.7f, 0.15f).OnComplete(() => { if (window != null) Destroy(window.gameObject); });
+        _alerts.Remove(window);
+    }
+
+    // Somewhere over the game above the keyboard, trying not to cover the other windows.
+    private void PlaceRandomly(RectTransform window, Vector2 size)
+    {
+        Rect area = _adLayer.rect;
+        float bottom = area.yMin + area.height * 0.35f;
+        if (_keys.Count > 0)
+        {
+            float top = float.MinValue;
+            var corners = new Vector3[4];
+            foreach (RectTransform key in _keys)
+            {
+                if (key == null) continue;
+                key.GetWorldCorners(corners);
+                top = Mathf.Max(top, _adLayer.InverseTransformPoint(corners[1]).y);
+            }
+            if (top > float.MinValue) bottom = top + 10f;
+        }
+        float xMin = area.xMin + size.x * 0.5f + 20f, xMax = area.xMax - size.x * 0.5f - 20f;
+        float yMin = bottom + size.y * 0.5f, yMax = area.yMax - size.y * 0.5f - 30f;
+        if (xMax < xMin) xMin = xMax = area.center.x;
+        if (yMax < yMin) yMin = yMax = (area.center.y + area.yMax) * 0.5f;
+
+        Vector2 best = new Vector2(Random.Range(xMin, xMax), Random.Range(yMin, yMax));
+        float bestOverlap = float.MaxValue;
+        for (int attempt = 0; attempt < 10 && bestOverlap > 0f; attempt++)
+        {
+            Vector2 p = new Vector2(Random.Range(xMin, xMax), Random.Range(yMin, yMax));
+            var r = new Rect(p - size * 0.5f, size);
+            float overlap = 0f;
+            for (int i = 0; i < _adLayer.childCount; i++)
+            {
+                var other = _adLayer.GetChild(i) as RectTransform;
+                if (other == null || other == window) continue;
+                var o = new Rect(other.anchoredPosition - other.sizeDelta * 0.5f, other.sizeDelta);
+                float w = Mathf.Min(r.xMax, o.xMax) - Mathf.Max(r.xMin, o.xMin), h = Mathf.Min(r.yMax, o.yMax) - Mathf.Max(r.yMin, o.yMin);
+                if (w > 0f && h > 0f) overlap += w * h;
+            }
+            if (overlap < bestOverlap) { bestOverlap = overlap; best = p; }
+        }
+        window.anchoredPosition = best;
+    }
+
+    private void OnDataStolen(BigDouble amount)
+    {
+        _stolenSinceShake += amount;
+    }
+
+    // Once a second while data is being stolen: the counter shakes and a red "-amount" drops out of it.
+    private void UpdateStealFeedback(float dt)
+    {
+        _stealTimer -= dt;
+        if (_stealTimer > 0f || _stolenSinceShake <= 0) return;
+        _stealTimer = 1f;
+        BigDouble amount = _stolenSinceShake;
+        _stolenSinceShake = 0;
+        if (!Config.StolenDataEffects) return;
+
+        TextMeshProUGUI counter = GameManager.instance != null ? GameManager.instance.ResourceCountText : null;
+        if (counter == null || !counter.gameObject.activeInHierarchy) return;
+        RectTransform rt = counter.rectTransform;
+        DOTween.Kill(rt, true);
+        Vector2 home = rt.anchoredPosition;
+        Color color = counter.color;
+        rt.DOShakeAnchorPos(0.35f, new Vector2(16f, 7f), 30).SetTarget(rt);
+        counter.color = Color.Lerp(color, new Color(1f, 0.2f, 0.2f, color.a), 0.8f);
+        counter.DOColor(color, 0.4f).SetTarget(rt);
+
+        // On the notifications layer, on top of everything, and upright: the counter sits under mirrored
+        // parents in the scene, so a copy made next to it came out backwards and behind other things.
+        if (_adLayer == null) return;
+        _adLayer.SetAsLastSibling();
+        var corners = new Vector3[4];
+        rt.GetWorldCorners(corners);
+        Vector2 a = _adLayer.InverseTransformPoint(corners[0]), b = _adLayer.InverseTransformPoint(corners[2]);
+        Vector2 center = (a + b) * 0.5f, extent = new Vector2(Mathf.Abs(b.x - a.x), Mathf.Abs(b.y - a.y));
+        var go = new GameObject("Stolen Data", typeof(RectTransform));
+        var drop = go.AddComponent<TextMeshProUGUI>();
+        RectTransform d = drop.rectTransform;
+        d.SetParent(_adLayer, false);
+        d.localRotation = Quaternion.identity;
+        d.localScale = Vector3.one;
+        d.anchorMin = d.anchorMax = d.pivot = new Vector2(0.5f, 0.5f);
+        d.sizeDelta = new Vector2(Mathf.Max(extent.x, 300f), extent.y);
+        Vector2 layerCenter = _adLayer.rect.center;
+        d.anchoredPosition = center - layerCenter + new Vector2(0f, -extent.y * 0.8f);
+        float scale = rt.rect.height > 0f ? extent.y / rt.rect.height : 1f;
+        drop.font = counter.font;
+        drop.fontSize = counter.fontSize * scale * 0.6f;
+        drop.enableAutoSizing = false;
+        drop.alignment = TextAlignmentOptions.Center;
+        drop.raycastTarget = false;
+        drop.color = new Color(1f, 0.25f, 0.2f);
+        drop.text = "-" + Adding.FormatBytes(amount);
+        d.DOAnchorPosY(d.anchoredPosition.y - 120f, 1.1f).SetEase(Ease.OutQuad);
+        drop.DOFade(0f, 0.5f).SetDelay(0.6f).OnComplete(() => { if (go != null) Destroy(go); });
     }
 
     #endregion
 
     #region Helpers
+
+    // A thin frame of four bars just outside the box. (Unity's Outline effect can't be used for this: it draws
+    // four solid copies of the whole box behind it, so a see-through box stops being see-through.)
+    private static RectTransform AddBorder(RectTransform box, Color color, float thickness)
+    {
+        var frame = NewRect(box, "Border");
+        frame.anchorMin = Vector2.zero;
+        frame.anchorMax = Vector2.one;
+        frame.offsetMin = frame.offsetMax = Vector2.zero;
+        for (int side = 0; side < 4; side++)
+        {
+            Image bar = PlaceholderShapes.AddImage(frame, "Edge", PlaceholderShapes.Square, color, Vector2.zero, Vector2.zero);
+            RectTransform r = bar.rectTransform;
+            bool horizontal = side < 2;
+            float edge = side % 2 == 0 ? 0f : 1f;
+            r.anchorMin = horizontal ? new Vector2(0f, edge) : new Vector2(edge, 0f);
+            r.anchorMax = horizontal ? new Vector2(1f, edge) : new Vector2(edge, 1f);
+            r.pivot = horizontal ? new Vector2(0.5f, 1f - edge) : new Vector2(1f - edge, 0.5f);
+            r.anchoredPosition = Vector2.zero;
+            r.sizeDelta = horizontal ? new Vector2(thickness * 2f, thickness) : new Vector2(thickness, 0f);
+        }
+        return frame;
+    }
 
     private RectTransform NewLayer(string name)
     {

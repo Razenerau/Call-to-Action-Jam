@@ -16,6 +16,8 @@ public class SceneTimer : MonoBehaviour
     [Header("UI Reference (Optional)")]
     [SerializeField] private TextMeshProUGUI timerText; // Assign a TextMeshPro UI element in Inspector
     public TextMeshProUGUI CountdownText;
+    [Tooltip("No 3, 2, 1 when the game carries on from a saved game.")]
+    [SerializeField] private bool skipCountdownWhenContinuing = true;
 
     // True once the start countdown has finished and the player can play.
     // (Name kept so the existing scripts and scene don't need rewiring.)
@@ -39,6 +41,11 @@ public class SceneTimer : MonoBehaviour
         yield return new WaitForEndOfFrame();
         // Wait for the player to pick a city (see CityManager).
         while (CityManager.Instance != null && !CityManager.Instance.IsReady) yield return null;
+        if (skipCountdownWhenContinuing && SaveGame.Enabled && SaveGame.Loaded != null)
+        {
+            timerIsRunning = true;
+            yield break;
+        }
         string temp = CountdownText.text;
         CountdownText.text = "3";
         yield return new WaitForSeconds(1);
