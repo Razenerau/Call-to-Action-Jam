@@ -1190,11 +1190,17 @@ MonoBehaviour:
   floatingTextPrefab: {fileID: 5376762366803414805, guid: 36e9dd598f65d3d4b970b87b887b1e5d, type: 3}
   FloatingTextObject: {fileID: 974391699}
   StreakText: {fileID: 1913444202}
-  StreakColor: {r: 0.22, g: 1, b: 0, a: 1}
+  StreakColor: {r: 1, g: 1, b: 1, a: 1}
   StreakLostColor: {r: 1, g: 0.25, b: 0.25, a: 1}
   MinCorrectPitch: 1
   MaxCorrectPitch: 2
   StreakBackground: {fileID: 0}
+  TierUpSound: {fileID: 8300000, guid: 8bd662d190ade034eba63f65d0f49737, type: 3}
+  MaxTierUpSound: {fileID: 8300000, guid: 8bd662d190ade034eba63f65d0f49737, type: 3}
+  TierUpVolume: 1
+  FirstTierPitch: 0.75
+  FifthTierPitch: 1.15
+  MaxTierPitch: 1.25
 --- !u!114 &103685968
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1771,8 +1777,8 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: 7f15b919bea98734ba8d3120844c9b22, type: 3}
-  m_Type: 0
+  m_Sprite: {fileID: 21300000, guid: daa6fee48d7b8ab44b235a29e3529fe4, type: 3}
+  m_Type: 1
   m_PreserveAspect: 0
   m_FillCenter: 1
   m_FillMethod: 4
@@ -8243,6 +8249,8 @@ GameObject:
   - component: {fileID: 2025101119}
   - component: {fileID: 2025101121}
   - component: {fileID: 2025101122}
+  - component: {fileID: 2025101124}
+  - component: {fileID: 2025101123}
   m_Layer: 5
   m_Name: Enemies
   m_TagString: Untagged
@@ -8329,14 +8337,50 @@ MonoBehaviour:
   KillRefundMultiplier: 1.1
   _clickToKillEnabled: 0
   RefundTextColor: {r: 0.22, g: 1, b: 0, a: 1}
-  CreateDefaultKillZones: 1
-  DefaultKillZones:
-  - Type: 1
-    Position: {x: 414.6, y: 20.34}
-  - Type: 4
-    Position: {x: -344, y: 20}
-  - Type: 0
-    Position: {x: -324, y: 730}
+  SpawnInterval: 3
+  StealPerSecond: 0.02
+  MaxProtesters: 10
+  KillRewardSeconds: 3
+--- !u!114 &2025101123
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2025101118}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 5751059546414c889d3d2dfaff646a8f, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!114 &2025101124
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2025101118}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: e92f755354684bd18b9692809cbfb3fe, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  Campaign: 1
+  AskForCity: 1
+  FirstUnlockAt: 300
+  UnlockGrowth: 1.8
+  NeighborhoodGrowth: 2.5
+  MinPopulation: 6
+  MaxPopulation: 26
+  MinFootpath: 300
+  GeocodeUrl: https://nominatim.openstreetmap.org/search
+  OverpassUrls:
+  - https://overpass-api.de/api/interpreter
+  - https://overpass.kumi.systems/api/interpreter
+  - https://overpass.private.coffee/api/interpreter
+  - https://maps.mail.ru/osm/tools/overpass/api/interpreter
+  DownloadTimeout: 90
+  DownloadRounds: 2
 --- !u!1 &2082098149
 GameObject:
   m_ObjectHideFlags: 0
