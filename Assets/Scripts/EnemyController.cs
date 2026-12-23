@@ -40,8 +40,10 @@ public class EnemyController : MonoBehaviour
     [Tooltip("The clock to the next protest only runs while fewer protests are going on than the city allows " +
              "(1 at first, more as areas unlock: CityManager's Areas Per Extra Protest).")]
     public bool WaitForProtestToEnd = true;
-    [Tooltip("At most this share of the player's data can be stolen per second, however many protest (the uprising at the end).")]
-    [Range(0f, 1f)] public float MaxStolenSharePerSecond = 0.25f;
+    [Tooltip("At most this share of the player's data can be stolen per second by everyone protesting together.")]
+    [Range(0f, 1f)] public float ProtestMaxStolenSharePerSecond = 0.25f;
+    [Tooltip("The same cap during the uprising at the end, when every human left protests at once.")]
+    [Range(0f, 1f)] public float UprisingMaxStolenSharePerSecond = 0.02f;
     [Tooltip("Old rolls only: seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
@@ -308,9 +310,11 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
-        // Each protester steals StealPerSecond of the data, but all of them together no more than MaxStolenSharePerSecond.
+        // Each protester steals StealPerSecond of the data, but all of them together no more than the cap
+        // (a lower one during the uprising).
         int protesters = Mathf.Max(1, street.ProtesterCount);
-        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, MaxStolenSharePerSecond / protesters);
+        float cap = city.UprisingActive ? UprisingMaxStolenSharePerSecond : ProtestMaxStolenSharePerSecond;
+        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, cap / protesters);
         BigDouble stolenPerEnemy = EachEnemyRate * dt;
         int stealing = street.Steal(stolenPerEnemy);
         ReductionRate = stolenPerEnemy * stealing;

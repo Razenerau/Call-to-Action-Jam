@@ -31,6 +31,7 @@ public class SaveData
     public int Stage;                                    // campaign neighborhood
     public string CityName;
     public int MapSeed, StreetSeed;                      // so the neighborhood is laid out the same way again (0: not saved)
+    public bool UprisingDone;                            // the uprising here has already been dealt with
     public List<DistrictSave> Districts = new List<DistrictSave>();
 }
 
@@ -139,6 +140,7 @@ public static class SaveGame
                 data.CityName = last.CityName;
                 data.MapSeed = last.MapSeed;
                 data.StreetSeed = last.StreetSeed;
+                data.UprisingDone = last.UprisingDone;
                 data.Districts = last.Districts;
             }
             else if (city.InCampaign)
@@ -151,6 +153,7 @@ public static class SaveGame
                     data.CityName = city.Model.CityName;
                     data.MapSeed = city.MapSeed;
                     data.StreetSeed = city.StreetSeed;
+                    data.UprisingDone = city.UprisingDone;
                     foreach (CityDistrict d in city.Model.Districts)
                         data.Districts.Add(new DistrictSave { Name = d.Name, UnlockAt = d.UnlockAt, Population = d.Population, Alive = d.Alive, Unlocked = d.Unlocked });
                 }

@@ -251,6 +251,7 @@ public class CityManager : MonoBehaviour
         if (joined <= 0)
         {
             UprisingActive = false;
+            UprisingDone = true;
             yield break;
         }
         View.ShowUprising(joined);
@@ -274,6 +275,8 @@ public class CityManager : MonoBehaviour
 
     // Everyone left is protesting (the whole map is open).
     public bool UprisingActive { get; private set; }
+    // The uprising here is over (every protester dealt with). Saved, so it doesn't start again after a restart.
+    public bool UprisingDone { get; private set; }
     private bool _uprisingStarted;
 
     // How many humans protest together now: grows with every unlocked area, from ProtestSizeFirstArea
@@ -324,11 +327,12 @@ public class CityManager : MonoBehaviour
     // A seed: the saved one while a saved neighborhood is being put back, otherwise a new one.
     private int SeedFor(int saved) => _restore != null && saved != 0 && _restore.Stage == Stage ? saved : Random.Range(1, int.MaxValue);
 
-    private void RestoreDistricts()
+    // True if the saved districts were put back.
+    private bool RestoreDistricts()
     {
         SaveData saved = _restore;
         _restore = null;
-        if (saved == null || !InCampaign || saved.Stage != Stage || saved.Districts.Count != Model.Districts.Count) return;
+        if (saved == null || !InCampaign || saved.Stage != Stage || saved.Districts.Count != Model.Districts.Count) return false;
         // Districts are in the same places every time (a grid over the same streets); only their names are drawn
         // at random. Saves from before the seeds were kept can have other names, so they're put back too.
         for (int i = 0; i < saved.Districts.Count; i++)
@@ -346,6 +350,7 @@ public class CityManager : MonoBehaviour
             d.Unlocked = s.Unlocked;
             d.OnClicker = 0;
         }
+        return true;
     }
 
     private void StartStage(int stage)
@@ -371,7 +376,11 @@ public class CityManager : MonoBehaviour
             _uprisingStarted = true;
             Run(Uprising());
         }
-        if (UprisingActive && View != null && View.Street != null && View.Street.ProtesterCount == 0) UprisingActive = false;
+        if (UprisingActive && View != null && View.Street != null && View.Street.ProtesterCount == 0)
+        {
+            UprisingActive = false;
+            UprisingDone = true;
+        }
         if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
             View.ShowNoHumansLeft();
     }
@@ -642,11 +651,14 @@ public class CityManager : MonoBehaviour
         }
 
         Model = new CityModel(InCampaign ? $"{map.CityName}, {Borough.Name}" : map.CityName, names, order, thresholds, populations, Random.Range(1, int.MaxValue));
-        RestoreDistricts();
+        bool uprisingDone = _restore != null && _restore.UprisingDone;
+        bool restored = RestoreDistricts();
         Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
-        _uprisingStarted = false;
+        // An uprising that was already dealt with doesn't start again after a restart.
+        UprisingDone = restored && uprisingDone;
+        _uprisingStarted = UprisingDone;
         UprisingActive = false;
 
         if (View != null) View.BuildCity();
