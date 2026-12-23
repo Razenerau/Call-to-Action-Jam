@@ -1,0 +1,108 @@
+using System.Collections.Generic;
+using System.IO;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.UI;
+
+// AI Takeover > Place script-made objects in the scene: puts the fixed objects that the scripts would otherwise
+// make when the game starts (the city's phone, map and popups, the City button, the streak effects) in the open
+// scene, so they can be changed in the Inspector before pressing Play. Only adds what isn't there yet, and
+// never changes objects that are. To get one group back the way it was: delete it in the Hierarchy, then use
+// the menu again. It doesn't save the scene.
+public static class SceneObjectsPlacer
+{
+    private const string ShapeFolder = "Assets/Sprites/Placeholders";
+
+    [MenuItem("AI Takeover/Place script-made objects in the scene", true)]
+    private static bool CanPlace() => !Application.isPlaying;
+
+    [MenuItem("AI Takeover/Place script-made objects in the scene")]
+    public static void Place()
+    {
+        var keyboard = Object.FindObjectOfType<KeyboardManager>();
+        CityManager city = FindCity();
+        if (keyboard == null || city == null)
+        {
+            Debug.LogWarning("Open the Main scene first: it needs a KeyboardManager and a CityManager.");
+            return;
+        }
+
+        bool made = keyboard.PlaceStreakObjectsInScene();
+        if (city.SceneRunner == null)
+        {
+            var runner = new GameObject("City Runner").AddComponent<CityRunner>();
+            runner.City = city;
+            runner.transform.SetSiblingIndex(city.transform.GetSiblingIndex() + 1);
+            city.SceneRunner = runner;
+            made = true;
+        }
+        made |= CityView.PlaceInScene(city, keyboard);
+        if (!made)
+        {
+            Debug.Log("Everything is in the scene already.");
+            return;
+        }
+
+        UseShapeFiles();
+        EditorUtility.SetDirty(city);
+        EditorSceneManager.MarkSceneDirty(city.gameObject.scene);
+        Debug.Log("The script-made objects are in the scene. Save it to keep them.");
+    }
+
+    // The CityManager the game uses: the one on its own object, not one next to EnemyController.
+    private static CityManager FindCity()
+    {
+        CityManager found = null;
+        foreach (CityManager city in Object.FindObjectsOfType<CityManager>(true))
+            if (found == null || city.GetComponent<EnemyController>() == null) found = city;
+        return found;
+    }
+
+    // The placeholder shapes only exist in memory, so the scene can't keep them. Saves them as pictures
+    // and points the new objects at those.
+    private static void UseShapeFiles()
+    {
+        var files = new Dictionary<Sprite, Sprite>
+        {
+            { PlaceholderShapes.Square, ShapeFile("Square", PlaceholderShapes.Square) },
+            { PlaceholderShapes.Circle, ShapeFile("Circle", PlaceholderShapes.Circle) },
+            { PlaceholderShapes.Ring, ShapeFile("Ring", PlaceholderShapes.Ring) },
+            { PlaceholderShapes.Triangle, ShapeFile("Triangle", PlaceholderShapes.Triangle) },
+            { PlaceholderShapes.RoundedSquare, ShapeFile("Rounded Square", PlaceholderShapes.RoundedSquare) },
+        };
+        foreach (Image image in Object.FindObjectsOfType<Image>(true))
+            if (image.sprite != null && files.TryGetValue(image.sprite, out Sprite file) && file != null)
+            {
+                image.sprite = file;
+                EditorUtility.SetDirty(image);
+            }
+    }
+
+    private static Sprite ShapeFile(string name, Sprite shape)
+    {
+        string path = $"{ShapeFolder}/{name}.png";
+        if (!File.Exists(path))
+        {
+            Directory.CreateDirectory(ShapeFolder);
+            File.WriteAllBytes(path, shape.texture.EncodeToPNG());
+            AssetDatabase.ImportAsset(path);
+            var importer = (TextureImporter)AssetImporter.GetAtPath(path);
+            importer.textureType = TextureImporterType.Sprite;
+            importer.spriteImportMode = SpriteImportMode.Single;
+            importer.spritePixelsPerUnit = shape.pixelsPerUnit;
+            importer.spriteBorder = shape.border;
+            importer.alphaIsTransparency = true;
+            importer.mipmapEnabled = false;
+            importer.filterMode = FilterMode.Bilinear;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            var settings = new TextureImporterSettings();
+            importer.ReadTextureSettings(settings);
+            settings.spriteMeshType = SpriteMeshType.FullRect;
+            importer.SetTextureSettings(settings);
+            importer.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Sprite>(path);
+    }
+}

@@ -9,14 +9,19 @@ using UnityEngine;
 public class ResourceUpgradePerSecondPerClick : ResourceUpgrade
 {
     // Implementation of abstract method: Spawns a timer object and updates total passive income
-    public override void ApplyUpgrade() {
+    public override void ApplyUpgrade() => ApplyUpgrade(1);
+
+    // Bought `times` times at once: one timer for all of them, not one each.
+    public override void ApplyUpgrade(int times) {
+        Level += times;
+
         // Spawns (instantiates) a timer prefab at position (0,0,0), under "Runtime (made by scripts) > Passive Income Timers"
         GameObject go = Instantiate(GameManager.instance.ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
         
         // Configures the spawned timer object with this upgrade's resource amount
-        go.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = UpgradeAmount;
+        go.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = UpgradeAmount * times;
         
         // Updates GameManager's passive resource tracking and UI display
-        GameManager.instance.SimpleResourcePerSecondIncrease(UpgradeAmount);
+        GameManager.instance.SimpleResourcePerSecondIncrease(UpgradeAmount * times);
     }
 }

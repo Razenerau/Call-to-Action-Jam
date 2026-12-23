@@ -52,10 +52,14 @@ public class KeyboardManager : MonoBehaviour
     public float StreakMaxSeconds = 4f;
     [Tooltip("The thin bar under the streak that shows the time left.")]
     public bool ShowStreakTimerBar = true;
-    [Tooltip("Played when the timer runs out, slowing down as it plays. Empty: the tier-up sound is used.")]
+    [Tooltip("Played when the timer runs out and the streak drops a tier (SFX/Timeout Streak). Empty: the tier-up sound, slowed down.")]
     public AudioClip TierDownSound;
+    [Tooltip("Also slow the timeout sound down while it plays.")]
+    public bool SlowDownTierDownSound = false;
     public float TierDownVolume = 1f;
-    private Image _streakTimerBar;
+    [Tooltip("The fill of the Streak Timer bar in the scene. Empty: the bar is made when the game starts. " +
+             "AI Takeover > Place script-made objects in the scene fills it in.")]
+    [SerializeField] private Image _streakTimerBar;
 
     [Header("Streak tier sounds")]
     [Tooltip("Played when reaching tiers 1 to 5 (streak 10 to 75).")]
@@ -73,8 +77,11 @@ public class KeyboardManager : MonoBehaviour
     private const string DefaultTierUpSoundPath = "Assets/SFX/Streak - Tier 1-5.mp3";
 
     // Fills in the tier sound the first time, so it works without setting anything up.
+    private const string DefaultTierDownSoundPath = "Assets/SFX/Timeout Streak.mp3";
+
     private void OnValidate()
     {
+        if (SoundManager.FillClip(ref TierDownSound, DefaultTierDownSoundPath)) SoundManager.MarkChanged(this);
         if (TierUpSound != null && MaxTierUpSound != null) return;
         AudioClip clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(DefaultTierUpSoundPath);
         if (clip == null) return;
@@ -227,7 +234,8 @@ public class KeyboardManager : MonoBehaviour
     // The timer ran out: one tier down, with a sound that slows down.
     private void OnTierDown()
     {
-        SoundManager.PlayClipSlowingDown(TierDownSound != null ? TierDownSound : TierUpSound, TierDownVolume);
+        if (TierDownSound != null && !SlowDownTierDownSound) SoundManager.PlayClip(TierDownSound, TierDownVolume);
+        else SoundManager.PlayClipSlowingDown(TierDownSound != null ? TierDownSound : TierUpSound, TierDownVolume);
         if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         if (_streak.Count == 0)
         {
@@ -247,24 +255,7 @@ public class KeyboardManager : MonoBehaviour
     private void UpdateStreakTimerBar()
     {
         if (StreakText == null) return;
-        if (_streakTimerBar == null)
-        {
-            RectTransform text = StreakText.rectTransform;
-            Image track = PlaceholderShapes.AddImage(text.parent, "Streak Timer (placeholder)", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.45f), new Vector2(360f, 10f), Vector2.zero);
-            RectTransform t = track.rectTransform;
-            t.SetSiblingIndex(text.GetSiblingIndex() + 1);
-            t.anchorMin = text.anchorMin;
-            t.anchorMax = text.anchorMax;
-            t.pivot = new Vector2(0.5f, 1f);
-            t.localScale = new Vector3(Mathf.Sign(text.localScale.x) * Mathf.Abs(text.localScale.y), Mathf.Abs(text.localScale.y), 1f);
-            t.anchoredPosition = text.anchoredPosition + new Vector2(0f, -text.rect.height * text.pivot.y * Mathf.Abs(text.localScale.y) - 4f);
-            _streakTimerBar = PlaceholderShapes.AddImage(t, "Fill", PlaceholderShapes.Square, StreakColor, Vector2.zero, Vector2.zero);
-            RectTransform f = _streakTimerBar.rectTransform;
-            f.anchorMin = Vector2.zero;
-            f.anchorMax = Vector2.one;
-            f.pivot = new Vector2(0f, 0.5f);
-            f.offsetMin = f.offsetMax = Vector2.zero;
-        }
+        if (_streakTimerBar == null) BuildStreakTimerBar();
         bool show = _streak.Count > 0 && ShowStreakTimerBar;
         GameObject track2 = _streakTimerBar.transform.parent.gameObject;
         if (track2.activeSelf != show) track2.SetActive(show);
@@ -274,9 +265,55 @@ public class KeyboardManager : MonoBehaviour
         _streakTimerBar.color = fraction < 0.3f ? StreakLostColor : StreakColor;
     }
 
+    private void BuildStreakTimerBar()
+    {
+        RectTransform text = StreakText.rectTransform;
+        Image track = PlaceholderShapes.AddImage(text.parent, "Streak Timer", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.45f), new Vector2(360f, 10f), Vector2.zero);
+        RectTransform t = track.rectTransform;
+        t.SetSiblingIndex(text.GetSiblingIndex() + 1);
+        t.anchorMin = text.anchorMin;
+        t.anchorMax = text.anchorMax;
+        t.pivot = new Vector2(0.5f, 1f);
+        t.localScale = new Vector3(Mathf.Sign(text.localScale.x) * Mathf.Abs(text.localScale.y), Mathf.Abs(text.localScale.y), 1f);
+        t.anchoredPosition = text.anchoredPosition + new Vector2(0f, -text.rect.height * text.pivot.y * Mathf.Abs(text.localScale.y) - 4f);
+        _streakTimerBar = PlaceholderShapes.AddImage(t, "Fill", PlaceholderShapes.Square, StreakColor, Vector2.zero, Vector2.zero);
+        RectTransform f = _streakTimerBar.rectTransform;
+        f.anchorMin = Vector2.zero;
+        f.anchorMax = Vector2.one;
+        f.pivot = new Vector2(0f, 0.5f);
+        f.offsetMin = f.offsetMax = Vector2.zero;
+    }
+
+#if UNITY_EDITOR
+    // In the editor, not playing: puts the streak's objects in the scene, if they aren't there yet.
+    // True when something was made.
+    public bool PlaceStreakObjectsInScene()
+    {
+        bool made = false;
+        CreateStreakTextIfMissing();
+        if (StreakText != null && _streakTimerBar == null)
+        {
+            BuildStreakTimerBar();
+            made = true;
+        }
+        Transform background = ScreenLetter != null ? ScreenLetter.canvas.rootCanvas.transform.Find("Background") : null;
+        if (StreakBackground == null && background != null && background.TryGetComponent(out Image image))
+        {
+            StreakBackground = StreakBackground.PlaceInScene(image, ScreenLetter.font);
+            made = true;
+        }
+        if (made) UnityEditor.EditorUtility.SetDirty(this);
+        return made;
+    }
+#endif
+
     private void EnsureStreakBackground()
     {
-        if (StreakBackground != null) StreakBackground.Config = StreakBackgroundEffects;
+        if (StreakBackground != null)
+        {
+            StreakBackground.Config = StreakBackgroundEffects;
+            if (!StreakBackgroundEffectsOn) StreakBackground.gameObject.SetActive(false);
+        }
         if (StreakBackground != null || ScreenLetter == null || !StreakBackgroundEffectsOn) return;
 
         Canvas canvas = ScreenLetter.canvas != null ? ScreenLetter.canvas.rootCanvas : null;

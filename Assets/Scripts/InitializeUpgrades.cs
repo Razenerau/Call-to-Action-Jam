@@ -18,6 +18,9 @@ public class InitializeUpgrades : MonoBehaviour
 
             // Reset current cost back to initial starting cost
             upgrades[currentIndex].CurrentUpgradeCost = upgrades[currentIndex].OrignalUpgradeCost;
+            // Upgrades are assets, so in the editor their level would carry over from the last Play: start at 0
+            // (a saved game puts it back, see GameManager).
+            upgrades[currentIndex].Level = 0;
 
             // Grab component references on the newly created button to update its text
             UpgradeButtonReferences buttonRef = go.GetComponent<UpgradeButtonReferences>();
@@ -26,6 +29,7 @@ public class InitializeUpgrades : MonoBehaviour
             buttonRef.UpgradeButtonText.text = Adding.FormatBytes(upgrades[currentIndex].CurrentUpgradeCost, false); //upgrades[currentIndex].UpgradeButtonText;
             buttonRef.UpgradeDescriptionText.text = upgrades[currentIndex].UpgradeButtonDescription + Adding.FormatBytes(upgrades[currentIndex].UpgradeAmount, false);
             buttonRef.UpgradeCostText.text = "";//"Cost: " + Adding.FormatBytes(upgrades[currentIndex].CurrentUpgradeCost, false);
+            if (buttonRef.UpgradeButtonLevelText != null) buttonRef.UpgradeButtonLevelText.text = "Lvl: 0";
 
             // Assign a click listener so clicking the button calls GameManager purchase logic
             buttonRef.UpgradeButton.onClick.AddListener(delegate { GameManager.instance.OnUpgradeButtonClick(upgrades[currentIndex], buttonRef); });
@@ -38,4 +42,4 @@ public class InitializeUpgrades : MonoBehaviour
             }
         }
     }
-}
+}

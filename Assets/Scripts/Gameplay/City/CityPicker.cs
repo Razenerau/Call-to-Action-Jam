@@ -4,29 +4,57 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // Start screen where the player picks the city to take over: 10 popular cities, 3 fictional ones,
-// or "Other" to type any city name. Placeholder UI built in code.
+// or "Other" to type any city name. Placeholder UI: the one in the scene under City UI is used, or it's
+// built in code when it isn't there. Its message screen also shows while a city loads.
 public class CityPicker : MonoBehaviour
 {
     public event Action<CityChoice> Chosen;
 
     private TMP_FontAsset _font;
-    private TextMeshProUGUI _title;
-    private TextMeshProUGUI _status;
-    private RectTransform _choices;
-    private RectTransform _otherRow;
-    private TMP_InputField _input;
+    [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private TextMeshProUGUI _title;
+    [SerializeField] private TextMeshProUGUI _status;
+    [SerializeField] private RectTransform _choices;
+    [SerializeField] private RectTransform _otherRow;
+    [SerializeField] private TMP_InputField _input;
+    [SerializeField] private System.Collections.Generic.List<Button> _cityButtons = new System.Collections.Generic.List<Button>(); // in the order of AllCities
+    [SerializeField] private Button _otherButton, _goButton;
 
-    public static CityPicker Create(Canvas canvas, TMP_FontAsset font)
+    // Makes the objects without hooking them up (also used to put them in the scene).
+    public static CityPicker Build(Transform parent, TMP_FontAsset font)
     {
-        var go = new GameObject("City Picker (placeholder)", typeof(RectTransform));
-        go.transform.SetParent(canvas.transform, false);
+        var go = new GameObject("City Picker", typeof(RectTransform));
+        go.transform.SetParent(parent, false);
         var picker = go.AddComponent<CityPicker>();
         picker._font = font;
-        picker.Build();
+        picker.BuildObjects();
         return picker;
     }
 
-    private void Build()
+    private static System.Collections.Generic.List<CityChoice> AllCities()
+    {
+        var all = new System.Collections.Generic.List<CityChoice>(CityPresets.Popular);
+        all.AddRange(CityPresets.Fictional);
+        return all;
+    }
+
+    // Hooks up the buttons and shows the choices. Call once, when the game starts.
+    public void Connect()
+    {
+        System.Collections.Generic.List<CityChoice> all = AllCities();
+        for (int i = 0; i < _cityButtons.Count && i < all.Count; i++)
+        {
+            CityChoice choice = all[i];
+            if (_cityButtons[i] != null) _cityButtons[i].onClick.AddListener(() => Pick(choice));
+        }
+        if (_otherButton != null) _otherButton.onClick.AddListener(ShowOther);
+        if (_goButton != null) _goButton.onClick.AddListener(SubmitTyped);
+        if (_input != null) _input.onSubmit.AddListener(_ => SubmitTyped());
+        _otherRow.gameObject.SetActive(false);
+        ShowChoices("Choose a city to take over");
+    }
+
+    private void BuildObjects()
     {
         var root = (RectTransform)transform;
         Stretch(root);
@@ -40,8 +68,7 @@ public class CityPicker : MonoBehaviour
         _choices = NewRect(root, "Choices");
         Place(_choices, Vector2.zero, new Vector2(1000f, 1300f));
 
-        var all = new System.Collections.Generic.List<CityChoice>(CityPresets.Popular);
-        all.AddRange(CityPresets.Fictional);
+        System.Collections.Generic.List<CityChoice> all = AllCities();
         const float w = 470f, h = 100f, gap = 16f;
         for (int i = 0; i < all.Count; i++)
         {
@@ -49,18 +76,17 @@ public class CityPicker : MonoBehaviour
             int col = i % 2, row = i / 2;
             Color color = choice.Fictional ? new Color(0.45f, 0.3f, 0.6f) : new Color(0.2f, 0.4f, 0.65f);
             Vector2 pos = new Vector2((col - 0.5f) * (w + gap), 560f - row * (h + gap));
-            AddButton(_choices, choice.Label, pos, new Vector2(w, h), color, () => Pick(choice));
+            _cityButtons.Add(AddButton(_choices, choice.Label, pos, new Vector2(w, h), color));
         }
 
         int otherRow = (all.Count + 1) / 2;
         float otherY = 560f - otherRow * (h + gap);
-        AddButton(_choices, "Other: type a city", new Vector2(0f, otherY), new Vector2(w * 2 + gap, h), new Color(0.25f, 0.5f, 0.3f), ShowOther);
+        _otherButton = AddButton(_choices, "Other: type a city", new Vector2(0f, otherY), new Vector2(w * 2 + gap, h), new Color(0.25f, 0.5f, 0.3f));
 
         _otherRow = NewRect(_choices, "Other Row");
         Place(_otherRow, new Vector2(0f, otherY - h - gap), new Vector2(w * 2 + gap, h));
         _input = AddInput(_otherRow, new Vector2(-130f, 0f), new Vector2(w * 2 + gap - 280f, h));
-        AddButton(_otherRow, "Go", new Vector2((w * 2 + gap) / 2f - 120f, 0f), new Vector2(240f, h), new Color(0.25f, 0.5f, 0.3f), SubmitTyped);
-        _input.onSubmit.AddListener(_ => SubmitTyped());
+        _goButton = AddButton(_otherRow, "Go", new Vector2((w * 2 + gap) / 2f - 120f, 0f), new Vector2(240f, h), new Color(0.25f, 0.5f, 0.3f));
         _otherRow.gameObject.SetActive(false);
 
         _status = NewText(root, "Status", 40, TextAlignmentOptions.Center);
@@ -70,8 +96,6 @@ public class CityPicker : MonoBehaviour
         credit.text = "Real city maps \u00a9 OpenStreetMap contributors";
         credit.color = new Color(1f, 1f, 1f, 0.6f);
         Place(credit.rectTransform, new Vector2(0f, -900f), new Vector2(1000f, 50f));
-
-        ShowChoices("Choose a city to take over");
     }
 
     public void ShowChoices(string title)
@@ -112,18 +136,18 @@ public class CityPicker : MonoBehaviour
 
     #region UI helpers
 
-    private void AddButton(Transform parent, string label, Vector2 pos, Vector2 size, Color color, Action onClick)
+    private Button AddButton(Transform parent, string label, Vector2 pos, Vector2 size, Color color)
     {
         Image image = PlaceholderShapes.AddImage(parent, label, PlaceholderShapes.Square, color, size, pos);
         image.raycastTarget = true;
         var button = image.gameObject.AddComponent<Button>();
         button.targetGraphic = image;
-        button.onClick.AddListener(() => onClick());
         TextMeshProUGUI text = NewText(image.transform, "Text", 34, TextAlignmentOptions.Center);
         text.text = label;
         Stretch(text.rectTransform);
         text.rectTransform.offsetMin = new Vector2(12f, 6f);
         text.rectTransform.offsetMax = new Vector2(-12f, -6f);
+        return button;
     }
 
     private TMP_InputField AddInput(Transform parent, Vector2 pos, Vector2 size)

@@ -15,7 +15,9 @@ public class UpgradeButtonReferences : MonoBehaviour
     public TextMeshProUGUI UpgradeButtonText;
     public TextMeshProUGUI UpgradeDescriptionText;
     public TextMeshProUGUI UpgradeCostText;
+    public TextMeshProUGUI UpgradeButtonLevelText;
     public ResourceUpgrade ResourceUpgrade;
+    
 
     private void Update()
     {

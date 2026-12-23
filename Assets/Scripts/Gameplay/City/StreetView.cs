@@ -60,9 +60,18 @@ public class StreetView : MonoBehaviour
         [Range(0f, 1f)] public float DropChance = 0.35f;
         [Tooltip("Seconds a dropped power-up waits to be picked up.")]
         public float DropLifetime = 25f;
+
+        [Header("Explosion sounds")]
+        [Tooltip("Every exploding gravestone (SFX/small NPC explosion).")]
+        public AudioClip ExplosionSound;
+        [Range(0f, 1f)] public float ExplosionVolume = 0.8f;
+        [Tooltip("Once per chain, when it reaches Many Explosions At humans (SFX/Chained Explosion).")]
+        public AudioClip ChainExplosionSound;
+        [Range(0f, 1f)] public float ChainExplosionVolume = 1f;
+        public int ManyExplosionsAt = 3;
     }
 
-    public Settings Config = new Settings();
+    [System.NonSerialized] public Settings Config = new Settings();   // CityManager's Street Settings
 
     private float UnitsPerMeter => Config.UnitsPerMeter;
     private float WalkSpeed => Config.WalkSpeed;
@@ -92,6 +101,19 @@ public class StreetView : MonoBehaviour
         get { int n = 0; foreach (Walker w in _walkers) if (w.Protest) n++; return n; }
     }
 
+    // How many separate protests (groups) are going on.
+    public int ActiveProtestGroups
+    {
+        get
+        {
+            var groups = new HashSet<int>();
+            foreach (Walker w in _walkers) if (w.Protest) groups.Add(w.Group);
+            return groups.Count;
+        }
+    }
+
+    private int _nextGroup;
+
     // Seconds the longest-running protest that's still going has lasted (0 when nobody protests).
     public float OldestProtestSeconds
     {
@@ -105,8 +127,9 @@ public class StreetView : MonoBehaviour
 
     private CityManager _city;
     private StreetMap _map;
-    private RectTransform _viewport;
-    private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _graveLayer, _pickupLayer, _actorLayer, _canopyLayer, _fogLayer, _effectLayer;
+    [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private RectTransform _viewport;
+    [SerializeField] private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _graveLayer, _pickupLayer, _actorLayer, _canopyLayer, _fogLayer, _effectLayer;
     private readonly List<Image> _fog = new List<Image>();
 
     private class Chunk
@@ -147,7 +170,10 @@ public class StreetView : MonoBehaviour
     private class Chain
     {
         public int Count = 1;
+        public bool BigSoundPlayed;
     }
+
+    private float _lastExplosionSound;
 
     private readonly Dictionary<NpcDragKill, Chain> _chainOf = new Dictionary<NpcDragKill, Chain>();
 
@@ -161,6 +187,7 @@ public class StreetView : MonoBehaviour
         public NpcDragKill Drag;
         public bool Protest;          // stopped, holding a sign and stealing data
         public float ProtestSince;    // Time.time when the protest started
+        public int Group;             // humans who started protesting together share a number
         public BigDouble Stolen;      // data stolen so far, given back (with a bonus) on the kill
         public string Slogan;
     }
@@ -173,11 +200,12 @@ public class StreetView : MonoBehaviour
 
     public static StreetView Create(CityManager city, RectTransform viewport)
     {
-        var view = viewport.gameObject.AddComponent<StreetView>();
+        var view = viewport.GetComponent<StreetView>();
+        if (view == null) view = viewport.gameObject.AddComponent<StreetView>();
         view._city = city;
         if (city.StreetSettings != null) view.Config = city.StreetSettings;
         view._viewport = viewport;
-        view.BuildLayers();
+        if (view._world == null) view.BuildLayers();
         return view;
     }
 
@@ -584,7 +612,7 @@ public class StreetView : MonoBehaviour
             foreach (Walker w in _walkers)
                 if (w.District == d) { if (w.Protest) haveProtest++; else haveWalkers++; }
             for (int i = haveWalkers; i < wantWalkers; i++) SpawnWalker(d);
-            for (int i = haveProtest; i < wantProtest; i++) { Walker w = SpawnWalker(d); if (w != null) MakeProtester(w); }
+            for (int i = haveProtest; i < wantProtest; i++) { Walker w = SpawnWalker(d); if (w != null) MakeProtester(w, -(d + 1)); }
             for (int i = _walkers.Count - 1; i >= 0 && (haveWalkers > wantWalkers || haveProtest > wantProtest); i--)
             {
                 Walker w = _walkers[i];
@@ -631,6 +659,7 @@ public class StreetView : MonoBehaviour
         Vector2? center = (Config.ProtestNearKillItem ? FootpathNearKillItem(district) : null) ?? RandomFootpath(district);
         if (center == null) return 0;
         var placed = new List<Vector2>();
+        int group = ++_nextGroup;
         for (int i = 0; i < count; i++)
         {
             if (!_city.Model.TakeHumanFrom(district)) break;
@@ -648,7 +677,7 @@ public class StreetView : MonoBehaviour
                 break;
             }
             placed.Add(w.Pos);
-            MakeProtester(w);
+            MakeProtester(w, group);
         }
         return placed.Count;
     }
@@ -691,8 +720,9 @@ public class StreetView : MonoBehaviour
         return null;
     }
 
-    private void MakeProtester(Walker w)
+    private void MakeProtester(Walker w, int group = 0)
     {
+        w.Group = group != 0 ? group : ++_nextGroup;
         w.Protest = true;
         w.ProtestSince = Time.time;
         w.Stolen = 0;
@@ -1110,7 +1140,13 @@ public class StreetView : MonoBehaviour
     private void Explode(Vector2 at, RectTransform grave, Chain chain)
     {
         float u = UnitsPerMeter;
-        SoundManager.PlaySound(SoundType.DEATH);
+        // A small bang for each (not too many in the same instant), and a big one once a chain gets long.
+        if (Config.ExplosionSound != null && Time.unscaledTime - _lastExplosionSound > 0.06f)
+        {
+            _lastExplosionSound = Time.unscaledTime;
+            SoundManager.PlayClip(Config.ExplosionSound, Config.ExplosionVolume);
+        }
+        else if (Config.ExplosionSound == null) SoundManager.PlaySound(SoundType.DEATH);
 
         // Bits of stone fly off, then the grave is gone and a scorched crater stays.
         var grey = new Color(0.58f, 0.6f, 0.64f);
@@ -1157,6 +1193,11 @@ public class StreetView : MonoBehaviour
         {
             chain.Count++;
             BlowAway(w, at, chain);
+        }
+        if (!chain.BigSoundPlayed && chain.Count >= Config.ManyExplosionsAt && Config.ChainExplosionSound != null)
+        {
+            chain.BigSoundPlayed = true;
+            SoundManager.PlayClip(Config.ChainExplosionSound, Config.ChainExplosionVolume);
         }
     }
 

@@ -146,14 +146,19 @@ public class GameManager : MonoBehaviour {
             {
                 if (!saved.TryGetValue(id, out UpgradeSave u)) continue;
                 _timesBought[upgrade] = u.Bought;
+                upgrade.Level = u.Bought;
                 if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
             }
             foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
             {
                 if (parent == null) continue;
                 foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
-                    if (button.ResourceUpgrade != null && button.UpgradeButtonText != null)
+                {
+                    if (button.ResourceUpgrade == null) continue;
+                    if (button.UpgradeButtonText != null)
                         button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost, false);
+                    if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
+                }
             }
 
             // All the passive income bought so far, from one timer.
@@ -272,6 +277,7 @@ public class GameManager : MonoBehaviour {
     private void UpdateResourceUI() {
         //_resourceCountText.text = CurrentResourceCount.ToString
         _resourceCountText.text = Adding.FormatBytesTitle(CurrentResourceCount);
+        
 
         if (!SceneTimer.timerIsRunning) return;
         _endScreenDataText.text = Adding.FormatBytesTitle(TotalResourceCount);
@@ -341,40 +347,49 @@ public class GameManager : MonoBehaviour {
     // Called when player attempts to buy an upgrade
     public void OnUpgradeButtonClick(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
     {
-        
-
-        // Check if player has enough resources
-        if (CurrentResourceCount >= upgrade.CurrentUpgradeCost - 0.001f)
-        {
-            // Execute the specific upgrade effect
-            upgrade.ApplyUpgrade();
-            _timesBought[upgrade] = TimesBought(upgrade) + 1;
-
-            // Deduct cost and update main resource text
-            CurrentResourceCount -= upgrade.CurrentUpgradeCost;
-            UpdateResourceUI();
-
-            // Increase the cost for the next purchase (exponential scaling)
-            upgrade.CurrentUpgradeCost = upgrade.CurrentUpgradeCost * (1 + upgrade.CostIncreaseMultiplierPerPurchase);
-
-            // Update cost text on the button
-            buttonRef.UpgradeButtonText.text =  Adding.FormatBytes(upgrade.CurrentUpgradeCost);
-
-            UpgradeBought?.Invoke(upgrade);
-        }
+        Buy(upgrade, buttonRef, 1);
     }
 
+    // Buys as many as the player can afford, in one go: one sound, one update of the texts.
     public void OnBuyMaxButton(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
     {
-        int index = 0;
+        Buy(upgrade, buttonRef, MaxBuyAtOnce);
+    }
 
-        while (CurrentResourceCount >= upgrade.CurrentUpgradeCost - 0.001f)
+    [Tooltip("Buy Max buys at most this many at once.")]
+    public int MaxBuyAtOnce = 10000;
+
+    // Buys the upgrade up to `most` times, as many as the player can afford. Returns how many were bought.
+    private int Buy(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef, int most)
+    {
+        // Count what fits first, using only numbers (each one costs more than the one before).
+        BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
+        BigDouble cost = upgrade.CurrentUpgradeCost, total = 0, left = CurrentResourceCount;
+        int count = 0;
+        while (count < most && left >= cost - 0.001f)
         {
-            OnUpgradeButtonClick(upgrade, buttonRef);
-            index++;
-
-            if (index >= 10000) return;
+            left -= cost;
+            total += cost;
+            cost *= growth;
+            count++;
         }
+        if (count == 0) return 0;
+
+        // Then buy them all at once.
+        upgrade.ApplyUpgrade(count);
+        _timesBought[upgrade] = TimesBought(upgrade) + count;
+        CurrentResourceCount -= total;
+        upgrade.CurrentUpgradeCost = cost;
+        UpdateResourceUI();
+
+        if (buttonRef != null)
+        {
+            buttonRef.UpgradeButtonText.text = Adding.FormatBytes(upgrade.CurrentUpgradeCost);
+            if (buttonRef.UpgradeButtonLevelText != null) buttonRef.UpgradeButtonLevelText.text = "Lvl: " + upgrade.Level;
+        }
+        SoundManager.PlaySound(SoundType.UPGRADE);
+        UpgradeBought?.Invoke(upgrade);
+        return count;
     }
 
     #endregion
