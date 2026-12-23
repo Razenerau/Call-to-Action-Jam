@@ -106,6 +106,8 @@ public class GameManager : MonoBehaviour {
 
         LoadProgress();
 
+        KeepFooterVisible();
+
         // The MENU button in the top left corner (title screen, volume, erase progress).
         GameMenu.ApplySavedVolume();
         if (ShowMenuButton)
@@ -237,6 +239,39 @@ public class GameManager : MonoBehaviour {
             CityManager.Instance.View.Close();
     }
 
+    // The footer buttons (Hack, City, Automate) sit in MainGame, which is switched off while an upgrade
+    // screen is open. So that they can still be pressed to close it, they're moved into a "Footer" object of
+    // their own next to MainGame, laid out exactly as before.
+    private void KeepFooterVisible()
+    {
+        if (MainGameCanvas == null) return;
+        var mainGame = MainGameCanvas.transform as RectTransform;
+        if (mainGame == null || mainGame.parent == null) return;
+        RectTransform hack = FindFooterButton("CodeUpgradeScreenButton");
+        RectTransform automate = FindFooterButton("AIUpgradeScreenButton");
+        RectTransform city = FindFooterButton("CityScreenButton");
+        if (hack == null && automate == null && city == null) return;
+
+        Transform existing = mainGame.parent.Find("Footer");
+        RectTransform footer = existing as RectTransform;
+        if (footer == null)
+        {
+            footer = new GameObject("Footer", typeof(RectTransform)).GetComponent<RectTransform>();
+            footer.SetParent(mainGame.parent, false);
+            footer.anchorMin = mainGame.anchorMin;
+            footer.anchorMax = mainGame.anchorMax;
+            footer.pivot = mainGame.pivot;
+            footer.offsetMin = mainGame.offsetMin;
+            footer.offsetMax = mainGame.offsetMax;
+            footer.localScale = mainGame.localScale;
+            footer.SetSiblingIndex(mainGame.GetSiblingIndex() + 1);
+        }
+        foreach (RectTransform button in new[] { hack, city, automate })
+            if (button != null) button.SetParent(footer, false);
+        HackButton = hack != null ? hack : HackButton;
+        AutomateButton = automate != null ? automate : AutomateButton;
+    }
+
     // Closes the upgrade screens (when the city opens).
     public void CloseUpgradeScreens()
     {
@@ -346,15 +381,29 @@ public class GameManager : MonoBehaviour {
     public void OnCodeUpgradeClicked() {
         if (!SceneTimer.timerIsRunning) return;
 
-        MainGameCanvas.SetActive(false);
-        _codeUpgradeCanvas.SetActive(true);
+        // Pressing the button again closes the screen (the button reads "Return" while it's open).
+        if (!_codeUpgradeCanvas.activeSelf)
+        {
+            MainGameCanvas.SetActive(false);
+            _AIUpgradeCanvas.SetActive(false);
+            _codeUpgradeCanvas.SetActive(true);
+        }
+        else
+            OnResumeClicked();
+        
     }
     public void OnAIUpgradeClicked()
     {
         if (!SceneTimer.timerIsRunning) return;
 
-        MainGameCanvas.SetActive(false);
-        _AIUpgradeCanvas.SetActive(true);
+        if(!_AIUpgradeCanvas.activeSelf)
+        {
+            MainGameCanvas.SetActive(false);
+            _codeUpgradeCanvas.SetActive(false);
+            _AIUpgradeCanvas.SetActive(true);
+        }
+        else
+            OnResumeClicked();
     }
 
     // Returns to the main gameplay screen

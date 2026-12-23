@@ -426,6 +426,13 @@ public class CityView : MonoBehaviour
         RectTransform automate = FindChild(mainGame, "AIUpgradeScreenButton");
         if (hack == null)
         {
+            // GameManager may already have moved the footer out of MainGame (see KeepFooterVisible).
+            Transform footer = _canvas.transform.Find("Footer");
+            hack = FindChild(footer, "CodeUpgradeScreenButton");
+            automate = FindChild(footer, "AIUpgradeScreenButton");
+        }
+        if (hack == null)
+        {
             Debug.LogWarning("City view: no CodeUpgradeScreenButton under MainGame to copy, so there is no City button. Put a button in CityManager's City Button slot.");
             return null;
         }
