@@ -316,17 +316,30 @@ public class CityManager : MonoBehaviour
     private SaveData _restore;
     public bool RestorePending => _restore != null;
 
+    // The random numbers this neighborhood was laid out with (district names, which one you start in, streets),
+    // saved so a saved game gets the same districts back.
+    public int MapSeed { get; private set; }
+    public int StreetSeed { get; private set; }
+
+    // A seed: the saved one while a saved neighborhood is being put back, otherwise a new one.
+    private int SeedFor(int saved) => _restore != null && saved != 0 && _restore.Stage == Stage ? saved : Random.Range(1, int.MaxValue);
+
     private void RestoreDistricts()
     {
         SaveData saved = _restore;
         _restore = null;
         if (saved == null || !InCampaign || saved.Stage != Stage || saved.Districts.Count != Model.Districts.Count) return;
-        for (int i = 0; i < saved.Districts.Count; i++)
-            if (saved.Districts[i].Name != Model.Districts[i].Name) return;
+        // Districts are in the same places every time (a grid over the same streets); only their names are drawn
+        // at random. Saves from before the seeds were kept can have other names, so they're put back too.
         for (int i = 0; i < saved.Districts.Count; i++)
         {
             DistrictSave s = saved.Districts[i];
             CityDistrict d = Model.Districts[i];
+            if (!string.IsNullOrEmpty(s.Name))
+            {
+                d.Name = s.Name;
+                if (i < Map.Districts.Count) Map.Districts[i].Name = s.Name;
+            }
             d.UnlockAt = s.UnlockAt;
             d.Population = s.Population;
             d.Alive = Mathf.Clamp(s.Alive, 0, s.Population);
@@ -408,7 +421,8 @@ public class CityManager : MonoBehaviour
     private IEnumerator Load(CityChoice choice)
     {
         _loading = true;
-        int seed = Random.Range(1, int.MaxValue);
+        int seed = SeedFor(_restore != null ? _restore.MapSeed : 0);
+        MapSeed = seed;
         CityMap map = null;
         string note = null;
 
@@ -603,7 +617,8 @@ public class CityManager : MonoBehaviour
     {
         CityNumber++;
         Map = map;
-        Street = StreetMapBuilder.Build(map, Random.Range(1, int.MaxValue));
+        StreetSeed = SeedFor(_restore != null ? _restore.StreetSeed : 0);
+        Street = StreetMapBuilder.Build(map, StreetSeed);
         var names = new List<string>();
         foreach (CityDistrictInfo d in map.Districts) names.Add(d.Name);
 

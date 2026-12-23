@@ -30,6 +30,7 @@ public class SaveData
     public bool HasCity;
     public int Stage;                                    // campaign neighborhood
     public string CityName;
+    public int MapSeed, StreetSeed;                      // so the neighborhood is laid out the same way again (0: not saved)
     public List<DistrictSave> Districts = new List<DistrictSave>();
 }
 
@@ -136,6 +137,8 @@ public static class SaveGame
                 data.HasCity = true;
                 data.Stage = last.Stage;
                 data.CityName = last.CityName;
+                data.MapSeed = last.MapSeed;
+                data.StreetSeed = last.StreetSeed;
                 data.Districts = last.Districts;
             }
             else if (city.InCampaign)
@@ -146,6 +149,8 @@ public static class SaveGame
                 if (city.Model != null && !city.IsLoading)
                 {
                     data.CityName = city.Model.CityName;
+                    data.MapSeed = city.MapSeed;
+                    data.StreetSeed = city.StreetSeed;
                     foreach (CityDistrict d in city.Model.Districts)
                         data.Districts.Add(new DistrictSave { Name = d.Name, UnlockAt = d.UnlockAt, Population = d.Population, Alive = d.Alive, Unlocked = d.Unlocked });
                 }
