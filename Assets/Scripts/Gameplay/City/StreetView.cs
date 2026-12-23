@@ -38,6 +38,9 @@ public class StreetView : MonoBehaviour
         public bool HumansOnRoads = true;
         [Tooltip("A human dropped in the water drowns. (The old water puddle kill spots are gone.)")]
         public bool WaterKills = true;
+        [Tooltip("Draw the streets with the tiles of Assets/Resources/Art/City Tiles (Rule Tiles, animated water and grass). " +
+                 "Off, or without that set: they're painted as before. Takes effect in the next city.")]
+        public bool UseCityTiles = true;
 
         [Header("Protests")]
         [Tooltip("Protests start next to a kill item, so there's always a way to kill the protesters close by.")]
@@ -165,6 +168,7 @@ public class StreetView : MonoBehaviour
     }
 
     private readonly Dictionary<int, Chunk> _chunks = new Dictionary<int, Chunk>();
+    private StreetTiles _tiles;   // drawing with the City Tiles set (null: painted chunks)
     private readonly Stack<Texture2D> _texturePool = new Stack<Texture2D>();
     private uint[] _paintBuffer;
     private Color32[] _colorBuffer;
@@ -262,6 +266,7 @@ public class StreetView : MonoBehaviour
     {
         Clear();
         _map = map;
+        UseTiles(map);
         if (map == null) return;
 
         _world.sizeDelta = new Vector2(map.Size, map.Size) * UnitsPerMeter;
@@ -283,6 +288,19 @@ public class StreetView : MonoBehaviour
         _pos = NearestWalkable(middle, 200);
         RefreshDistricts();
         UpdateCamera(true);
+    }
+
+    // Tiles when the City Tiles set is there (and Use City Tiles is on), painted chunks otherwise.
+    private void UseTiles(StreetMap map)
+    {
+        CityTileSet set = Config.UseCityTiles ? CityTileSet.Load() : null;
+        if (set == null && _tiles != null)
+        {
+            Destroy(_tiles.gameObject);
+            _tiles = null;
+        }
+        if (set != null && _tiles == null) _tiles = StreetTiles.Create(set, _viewport, _world);
+        if (_tiles != null) _tiles.SetMap(map);
     }
 
     private void Clear()
@@ -325,6 +343,7 @@ public class StreetView : MonoBehaviour
         if (_map == null) return;
         MovePlayer(move, dt);
         UpdateCamera(false);
+        if (_tiles != null) _tiles.Show(UnitsPerMeter);
         SyncWalkers();
         MoveWalkers(dt);
         UpdatePickups(dt);
@@ -411,7 +430,7 @@ public class StreetView : MonoBehaviour
         if (drop != null)
             foreach (int key in drop)
             {
-                DestroyChunk(_chunks[key]);
+                DestroyChunk(_chunks[key], key);
                 _chunks.Remove(key);
             }
     }
@@ -429,6 +448,16 @@ public class StreetView : MonoBehaviour
     private Chunk MakeChunk(int cx, int cy)
     {
         var chunk = new Chunk();
+        int key = _map.ChunkIndex(cx, cy);
+        if (_tiles != null) _tiles.FillChunk(cx, cy);
+        else PaintChunk(chunk, cx, cy);
+        AddChunkThings(chunk, key);
+        return chunk;
+    }
+
+    // The ground of a chunk painted as one picture (when there are no City Tiles).
+    private void PaintChunk(Chunk chunk, int cx, int cy)
+    {
         int px = StreetPainter.ChunkPixels;
         _paintBuffer ??= new uint[px * px];
         _colorBuffer ??= new Color32[px * px];
@@ -457,8 +486,11 @@ public class StreetView : MonoBehaviour
         chunk.Image = rt.gameObject.AddComponent<RawImage>();
         chunk.Image.texture = tex;
         chunk.Image.raycastTarget = false;
+    }
 
-        int key = _map.ChunkIndex(cx, cy);
+    // The kill spots, parked cars and tree crowns of a chunk.
+    private void AddChunkThings(Chunk chunk, int key)
+    {
 
         // Kill spots.
         List<int> spots = _map.SpotsInChunk[key];
@@ -482,7 +514,7 @@ public class StreetView : MonoBehaviour
 
         // Tree crowns, drawn above the people. Parked cars you can tap.
         List<int> decor = _map.DecorInChunk[key];
-        if (decor != null && Config.CarsDrive)
+        if (decor != null && (Config.CarsDrive || _tiles != null))
             foreach (int i in decor)
                 if (_map.Decor[i].Type == StreetDecorType.Car && !_goneCars.Contains(i)) chunk.Things.Add(MakeParkedCar(i).gameObject);
         if (decor != null)
@@ -499,12 +531,11 @@ public class StreetView : MonoBehaviour
                 tree.Tint(StreetArt.TreeTint(d.Seed));
                 chunk.Things.Add(tree.gameObject);
             }
-
-        return chunk;
     }
 
-    private void DestroyChunk(Chunk c)
+    private void DestroyChunk(Chunk c, int key = -1)
     {
+        if (_tiles != null && key >= 0 && _map != null) _tiles.ClearChunk(key % _map.Chunks, key / _map.Chunks);
         foreach (KillZone z in c.Zones) if (z != null) Destroy(z.gameObject);
         foreach (GameObject g in c.Things) if (g != null) Destroy(g);
         if (c.Image != null) Destroy(c.Image.gameObject);
@@ -1416,7 +1447,7 @@ public class StreetView : MonoBehaviour
 
     private void StartCar(int index)
     {
-        if (_map == null || _goneCars.Contains(index)) return;
+        if (_map == null || !Config.CarsDrive || _goneCars.Contains(index)) return;
         StreetDecor d = _map.Decor[index];
         int district = _map.DistrictAt(d.X, d.Y);
         if (district >= 0 && !_city.Model.Districts[district].Unlocked) return;

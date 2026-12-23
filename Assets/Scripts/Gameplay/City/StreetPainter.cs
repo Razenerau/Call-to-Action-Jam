@@ -211,6 +211,16 @@ public static class StreetPainter
 
     #region Small things
 
+    // A small thing on its own, its middle at pixel (cx, cy) of a ChunkPixels-square picture (for the city's
+    // tiles). Shading that falls on nothing is left as ShadeMark.
+    public const uint ShadeMark = 0x02000000;
+    public static void PaintDecorAt(StreetDecor d, uint[] px, int cx, int cy)
+    {
+        d.X = cx / (float)PixelsPerMeter;
+        d.Y = cy / (float)PixelsPerMeter;
+        PaintDecor(d, px, 0, 0);
+    }
+
     private static void PaintDecor(StreetDecor d, uint[] px, int gx0, int gy0)
     {
         int P = PixelsPerMeter;
@@ -399,7 +409,7 @@ public static class StreetPainter
                 int lx = cx + xx - gx0, ly = cy + yy - gy0;
                 if (lx < 0 || ly < 0 || lx >= ChunkPixels || ly >= ChunkPixels) continue;
                 int i = ly * ChunkPixels + lx;
-                px[i] = Mix(px[i], 0x000000, amount);
+                px[i] = px[i] == Clear || px[i] == ShadeMark ? ShadeMark : Mix(px[i], 0x000000, amount);
             }
     }
 

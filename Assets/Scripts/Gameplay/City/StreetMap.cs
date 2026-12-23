@@ -107,7 +107,7 @@ public static class StreetMapBuilder
 {
     private const int S = StreetMap.MetersPerMapTile;
 
-    private static readonly uint[] RoofColors =
+    public static readonly uint[] RoofColors =
     {
         0xB5533C, 0x8C5A46, 0x6E7887, 0xA0A0A8, 0xC8B48C, 0x7D8C6E, 0xD2C8B4, 0x9B6E5A, 0x5F6B78, 0xB88A5A
     };
