@@ -39,6 +39,29 @@ public static class PlaceholderShapes
     public static Sprite Triangle => _triangle ??= Make((x, y) =>
         Edge(Mathf.Min(x, 0.5f * (1f - x) - Mathf.Abs(y - 0.5f))));
 
+    // A blocky pixel-art circle (16 pixels across, no soft edge, sharp when stretched), for craters and scorch marks.
+    private static Sprite _pixelCircle;
+    public static Sprite PixelCircle
+    {
+        get
+        {
+            if (_pixelCircle != null) return _pixelCircle;
+            const int n = 16;
+            var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Pixel Circle" };
+            var pixels = new Color32[n * n];
+            for (int y = 0; y < n; y++)
+                for (int x = 0; x < n; x++)
+                {
+                    float dx = x + 0.5f - n * 0.5f, dy = y + 0.5f - n * 0.5f;
+                    pixels[y * n + x] = new Color32(255, 255, 255, (byte)(dx * dx + dy * dy <= n * n * 0.25f ? 255 : 0));
+                }
+            tex.SetPixels32(pixels);
+            tex.Apply();
+            _pixelCircle = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+            return _pixelCircle;
+        }
+    }
+
     // Soft edge, roughly one texel wide.
     private static float Edge(float signedDistance) => Mathf.Clamp01(signedDistance * Size + 0.5f);
 

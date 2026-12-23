@@ -4,76 +4,111 @@ using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
 // The MENU button in the top left corner of the game, and the menu it opens: back to the title screen,
-// the volume, and erasing the saved progress (after asking). Drawn on its own canvas above everything else.
-// GameManager makes it when the Main scene starts (Show Menu Button on the GameManager).
+// the volume, and erasing the saved progress (after asking). It sits on its own canvas above everything else.
+// It can be in the scene (AI Takeover > Place script-made objects in the scene puts it at the end of the game's
+// Canvas, as "Menu"), so it can be moved and restyled in the Inspector. If it isn't, GameManager makes it when
+// the Main scene starts (Show Menu Button on the GameManager).
 public class GameMenu : MonoBehaviour
 {
     public const string VolumeKey = "AITakeover.Volume";
 
     public string TitleScene = "Title";
 
-    private TMP_FontAsset _font;
-    private RectTransform _panel, _confirm;
-    private Slider _volume;
-    private TextMeshProUGUI _volumeText;
+    [Header("Parts (filled in when it's made)")]
+    [SerializeField] private Button _menuButton;
+    [SerializeField] private RectTransform _panel, _confirm;
+    [SerializeField] private Button _closeArea, _resume, _mainMenu, _erase, _eraseYes, _eraseNo;
+    [SerializeField] private Slider _volume;
+    [SerializeField] private TextMeshProUGUI _volumeText;
 
+    private TMP_FontAsset _font;
+    private bool _wired;
+
+    // The menu in the scene, or a new one made over the game.
     public static GameMenu Create(Canvas gameCanvas)
     {
+        GameMenu existing = FindObjectOfType<GameMenu>(true);
+        if (existing != null)
+        {
+            existing.Wire();
+            return existing;
+        }
         var go = new GameObject("Menu (runtime)", typeof(RectTransform));
         go.transform.SetParent(RuntimeObjects.Root, false);
         var menu = go.AddComponent<GameMenu>();
+        menu.MakeCanvas(gameCanvas, overlay: true);
         menu.Build(gameCanvas);
+        menu.Wire();
         return menu;
     }
+
+    // Puts the menu at the end of the game's canvas, in the editor. Returns false when it's there already.
+    public static bool PlaceInScene(Canvas gameCanvas)
+    {
+        if (gameCanvas == null || FindObjectOfType<GameMenu>(true) != null) return false;
+        var go = new GameObject("Menu", typeof(RectTransform));
+        go.transform.SetParent(gameCanvas.transform, false);
+        go.transform.SetAsLastSibling();
+        var rt = (RectTransform)go.transform;
+        Stretch(rt);
+        var menu = go.AddComponent<GameMenu>();
+        menu.MakeCanvas(gameCanvas, overlay: false);
+        menu.Build(gameCanvas);
+        return true;
+    }
+
+    private void Awake() => Wire();
 
     // The saved volume, applied as soon as the game starts.
     public static void ApplySavedVolume() => AudioListener.volume = PlayerPrefs.GetFloat(VolumeKey, 1f);
 
-    private void Build(Canvas gameCanvas)
+    // Its own canvas, drawn above everything else: a separate one when made while playing, or one inside the
+    // game's canvas when it's in the scene.
+    private void MakeCanvas(Canvas gameCanvas, bool overlay)
     {
         var canvas = gameObject.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        if (overlay)
+        {
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = gameObject.AddComponent<CanvasScaler>();
+            CanvasScaler gameScaler = gameCanvas != null ? gameCanvas.GetComponent<CanvasScaler>() : null;
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = gameScaler != null ? gameScaler.referenceResolution : new Vector2(1080f, 1920f);
+            scaler.matchWidthOrHeight = gameScaler != null ? gameScaler.matchWidthOrHeight : 0.5f;
+        }
+        canvas.overrideSorting = true;
         canvas.sortingOrder = 2000;
-        var scaler = gameObject.AddComponent<CanvasScaler>();
-        CanvasScaler gameScaler = gameCanvas != null ? gameCanvas.GetComponent<CanvasScaler>() : null;
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = gameScaler != null ? gameScaler.referenceResolution : new Vector2(1080f, 1920f);
-        scaler.matchWidthOrHeight = gameScaler != null ? gameScaler.matchWidthOrHeight : 0.5f;
         gameObject.AddComponent<GraphicRaycaster>();
+    }
 
+    private void Build(Canvas gameCanvas)
+    {
         TextMeshProUGUI any = gameCanvas != null ? gameCanvas.GetComponentInChildren<TextMeshProUGUI>(true) : null;
         _font = any != null ? any.font : null;
         var root = (RectTransform)transform;
 
         // The button.
-        Button open = MakeButton(root, "Menu Button", "MENU", new Color(0.12f, 0.12f, 0.16f, 0.92f), new Vector2(170f, 74f), 34f);
-        var openRect = (RectTransform)open.transform;
+        _menuButton = MakeButton(root, "Menu Button", "MENU", new Color(0.12f, 0.12f, 0.16f, 0.92f), new Vector2(170f, 74f), 34f);
+        var openRect = (RectTransform)_menuButton.transform;
         openRect.anchorMin = openRect.anchorMax = openRect.pivot = new Vector2(0f, 1f);
         openRect.anchoredPosition = new Vector2(24f, -24f);
-        open.onClick.AddListener(() => Show(true));
 
         // The menu: a dim over the game (tap it to close) and a window.
         _panel = NewRect(root, "Menu");
         Stretch(_panel);
         Image dim = _panel.gameObject.AddComponent<Image>();
         dim.color = new Color(0f, 0f, 0f, 0.7f);
-        _panel.gameObject.AddComponent<Button>().onClick.AddListener(() => Show(false));
+        _closeArea = _panel.gameObject.AddComponent<Button>();
+        _closeArea.transition = Selectable.Transition.None;
 
         RectTransform window = Window(_panel, "Window", new Vector2(780f, 980f));
         Text(window, "Title", "MENU", 64f, new Vector2(0f, 400f), new Vector2(700f, 90f));
-        Place(MakeButton(window, "Resume", "RESUME", new Color(0.2f, 0.55f, 0.3f), new Vector2(560f, 110f), 44f), new Vector2(0f, 250f))
-            .onClick.AddListener(() => Show(false));
-        Place(MakeButton(window, "Main Menu", "MAIN MENU", new Color(0.25f, 0.4f, 0.7f), new Vector2(560f, 110f), 44f), new Vector2(0f, 110f))
-            .onClick.AddListener(GoToTitle);
-
-        _volumeText = Text(window, "Volume Label", "", 40f, new Vector2(0f, -20f), new Vector2(600f, 60f));
+        _resume = Place(MakeButton(window, "Resume", "RESUME", new Color(0.2f, 0.55f, 0.3f), new Vector2(560f, 110f), 44f), new Vector2(0f, 250f));
+        _mainMenu = Place(MakeButton(window, "Main Menu", "MAIN MENU", new Color(0.25f, 0.4f, 0.7f), new Vector2(560f, 110f), 44f), new Vector2(0f, 110f));
+        _volumeText = Text(window, "Volume Label", "VOLUME: 100%", 40f, new Vector2(0f, -20f), new Vector2(600f, 60f));
         _volume = MakeSlider(window, new Vector2(0f, -100f), new Vector2(560f, 50f));
-        _volume.value = AudioListener.volume;
-        _volume.onValueChanged.AddListener(SetVolume);
-        SetVolume(_volume.value);
-
-        Place(MakeButton(window, "Erase Progress", "ERASE PROGRESS", new Color(0.7f, 0.15f, 0.15f), new Vector2(560f, 110f), 40f), new Vector2(0f, -280f))
-            .onClick.AddListener(() => _confirm.gameObject.SetActive(true));
+        _volume.value = 1f;
+        _erase = Place(MakeButton(window, "Erase Progress", "ERASE PROGRESS", new Color(0.7f, 0.15f, 0.15f), new Vector2(560f, 110f), 40f), new Vector2(0f, -280f));
 
         // "Are you sure?"
         _confirm = NewRect(_panel, "Erase Progress?");
@@ -83,19 +118,40 @@ public class GameMenu : MonoBehaviour
         RectTransform ask = Window(_confirm, "Window", new Vector2(760f, 560f));
         Text(ask, "Question", "<b>Erase all progress?</b>\n<size=75%>Your data, upgrades, city and streak will be gone and the game starts over. This can't be undone.</size>",
             44f, new Vector2(0f, 110f), new Vector2(680f, 280f));
-        Place(MakeButton(ask, "Erase", "ERASE", new Color(0.75f, 0.15f, 0.15f), new Vector2(300f, 110f), 44f), new Vector2(-170f, -170f))
-            .onClick.AddListener(EraseProgress);
-        Place(MakeButton(ask, "Cancel", "CANCEL", new Color(0.3f, 0.3f, 0.36f), new Vector2(300f, 110f), 44f), new Vector2(170f, -170f))
-            .onClick.AddListener(() => _confirm.gameObject.SetActive(false));
+        _eraseYes = Place(MakeButton(ask, "Erase", "ERASE", new Color(0.75f, 0.15f, 0.15f), new Vector2(300f, 110f), 44f), new Vector2(-170f, -170f));
+        _eraseNo = Place(MakeButton(ask, "Cancel", "CANCEL", new Color(0.3f, 0.3f, 0.36f), new Vector2(300f, 110f), 44f), new Vector2(170f, -170f));
 
         _confirm.gameObject.SetActive(false);
         _panel.gameObject.SetActive(false);
     }
 
+    // Connects the buttons and the slider (once). Any part taken out in the scene is just skipped.
+    private void Wire()
+    {
+        if (_wired || _menuButton == null) return;
+        _wired = true;
+        _menuButton.onClick.AddListener(() => Show(true));
+        if (_closeArea != null) _closeArea.onClick.AddListener(() => Show(false));
+        if (_resume != null) _resume.onClick.AddListener(() => Show(false));
+        if (_mainMenu != null) _mainMenu.onClick.AddListener(GoToTitle);
+        if (_erase != null) _erase.onClick.AddListener(() => { if (_confirm != null) _confirm.gameObject.SetActive(true); });
+        if (_eraseYes != null) _eraseYes.onClick.AddListener(EraseProgress);
+        if (_eraseNo != null) _eraseNo.onClick.AddListener(() => { if (_confirm != null) _confirm.gameObject.SetActive(false); });
+        if (_volume != null)
+        {
+            _volume.SetValueWithoutNotify(AudioListener.volume);
+            _volume.onValueChanged.AddListener(SetVolume);
+        }
+        if (_volumeText != null) _volumeText.text = $"VOLUME: {Mathf.RoundToInt(AudioListener.volume * 100f)}%";
+        if (_panel != null) _panel.gameObject.SetActive(false);
+        if (_confirm != null) _confirm.gameObject.SetActive(false);
+    }
+
     private void Show(bool on)
     {
+        if (_panel == null) return;
         _panel.gameObject.SetActive(on);
-        if (!on) _confirm.gameObject.SetActive(false);
+        if (!on && _confirm != null) _confirm.gameObject.SetActive(false);
         else if (_volume != null) _volume.SetValueWithoutNotify(AudioListener.volume);
     }
 

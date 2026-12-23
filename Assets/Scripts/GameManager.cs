@@ -291,17 +291,24 @@ public class GameManager : MonoBehaviour {
     // put back to exactly its normal size. (The buttons' old Animator is switched off so it can't leave them big.)
     private void Pulse(RectTransform button, ResourceUpgrade[] upgrades, ref Vector3 normal, ref bool pulsing)
     {
-        if (button == null) return;
-        var animator = button.GetComponent<Animator>();
-        if (animator != null && animator.enabled) animator.enabled = false;
-
         bool affordable = false;
         if (PulseUpgradeButtons && upgrades != null)
             foreach (ResourceUpgrade u in upgrades)
                 if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost) { affordable = true; break; }
+        PulseButton(button, affordable, ref normal, ref pulsing);
+    }
+
+    // The footer buttons' pulse, the same for Hack, Automate and City (during a protest): it grows by Pulse
+    // Amount and back, Pulse Speed times a second, all in step. When it stops, the button is put back to its
+    // normal size.
+    public void PulseButton(RectTransform button, bool on, ref Vector3 normal, ref bool pulsing)
+    {
+        if (button == null) return;
+        var animator = button.GetComponent<Animator>();
+        if (animator != null && animator.enabled) animator.enabled = false;
 
         if (!pulsing) normal = button.localScale; // follows any change made while it's still
-        if (affordable)
+        if (on)
         {
             pulsing = true;
             float k = 1f + PulseAmount * 0.5f * (1f - Mathf.Cos(Time.unscaledTime * PulseSpeed * 2f * Mathf.PI));

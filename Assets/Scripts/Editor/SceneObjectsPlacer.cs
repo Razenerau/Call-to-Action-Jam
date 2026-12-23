@@ -6,7 +6,8 @@ using UnityEngine;
 using UnityEngine.UI;
 
 // AI Takeover > Place script-made objects in the scene: puts the fixed objects that the scripts would otherwise
-// make when the game starts (the city's phone, map and popups, the City button, the streak effects) in the open
+// make when the game starts (the city's phone, map and popups, the City button, the streak effects, the MENU
+// button and its menu at the end of the Canvas) in the open
 // scene, so they can be changed in the Inspector before pressing Play. Only adds what isn't there yet, and
 // never changes objects that are. To get one group back the way it was: delete it in the Hierarchy, then use
 // the menu again. It doesn't save the scene.
@@ -38,6 +39,12 @@ public static class SceneObjectsPlacer
             made = true;
         }
         made |= CityView.PlaceInScene(city, keyboard);
+        var game = Object.FindObjectOfType<GameManager>();
+        if (game != null && game.ShowMenuButton && game.MainGameCanvas != null)
+        {
+            Canvas canvas = game.MainGameCanvas.GetComponentInParent<Canvas>(true);
+            if (canvas != null) made |= GameMenu.PlaceInScene(canvas.rootCanvas);
+        }
         if (!made)
         {
             Debug.Log("Everything is in the scene already.");
@@ -79,12 +86,14 @@ public static class SceneObjectsPlacer
             }
     }
 
-    private static Sprite ShapeFile(string name, Sprite shape)
+    // Saves an in-memory sprite as a picture in `folder` (once) and returns the saved one. Pixel art stays sharp.
+    public static Sprite ShapeFile(string name, Sprite shape, string folder = ShapeFolder)
     {
-        string path = $"{ShapeFolder}/{name}.png";
+        string path = $"{folder}/{name}.png";
+        bool pixel = shape.texture.filterMode == FilterMode.Point;
         if (!File.Exists(path))
         {
-            Directory.CreateDirectory(ShapeFolder);
+            Directory.CreateDirectory(folder);
             File.WriteAllBytes(path, shape.texture.EncodeToPNG());
             AssetDatabase.ImportAsset(path);
             var importer = (TextureImporter)AssetImporter.GetAtPath(path);
@@ -94,7 +103,7 @@ public static class SceneObjectsPlacer
             importer.spriteBorder = shape.border;
             importer.alphaIsTransparency = true;
             importer.mipmapEnabled = false;
-            importer.filterMode = FilterMode.Bilinear;
+            importer.filterMode = pixel ? FilterMode.Point : FilterMode.Bilinear;
             importer.wrapMode = TextureWrapMode.Clamp;
             importer.textureCompression = TextureImporterCompression.Uncompressed;
             var settings = new TextureImporterSettings();

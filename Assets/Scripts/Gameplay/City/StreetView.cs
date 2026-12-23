@@ -173,7 +173,8 @@ public class StreetView : MonoBehaviour
     private Vector2 _pos;
     private Vector2 _facing = Vector2.down;
     private float _walkTime;
-    private RectTransform _player, _playerBody, _head, _legL, _legR;
+    private RectTransform _player;
+    private PigeonArt _playerArt;
     private float _lockedToastTimer;
     private float _drainTimer;
 
@@ -206,7 +207,8 @@ public class StreetView : MonoBehaviour
         public float Turn, Pause, Phase;
         public int District;
         public Color Clothes, Skin, Hair;
-        public RectTransform Rect, LegL, LegR, ArmL, ArmR, HeadGroup, Sign;
+        public RectTransform Rect;    // the invisible box that's dragged, with the art inside
+        public HumanArt Art;
         public NpcDragKill Drag;
         public bool Protest;          // stopped, holding a sign and stealing data
         public float ProtestSince;    // Time.time when the protest started
@@ -351,14 +353,8 @@ public class StreetView : MonoBehaviour
 
         _player.anchoredPosition = _pos * UnitsPerMeter;
         // Pigeons walk with a head that pumps back and forth and little hops of the feet.
-        float u = UnitsPerMeter, t = _walkTime * 13f;
-        if (Mathf.Abs(move.x) > 0.1f) _playerBody.localScale = new Vector3(move.x < 0f ? -1f : 1f, 1f, 1f);
-        float bob = moving ? Mathf.Abs(Mathf.Sin(t)) * 0.04f * u : 0f;
-        _playerBody.anchoredPosition = new Vector2(0f, bob);
-        _head.anchoredPosition = new Vector2((0.27f + (moving ? Mathf.Sin(t) * 0.06f : 0f)) * u, 0.62f * u);
-        float step2 = moving ? Mathf.Sin(t) * 0.05f * u : 0f;
-        _legL.anchoredPosition = new Vector2(-0.07f * u + step2, Mathf.Max(0f, step2) * 0.6f);
-        _legR.anchoredPosition = new Vector2(0.07f * u - step2, Mathf.Max(0f, -step2) * 0.6f);
+        bool? faceLeft = Mathf.Abs(move.x) > 0.1f ? move.x < 0f : (bool?)null;
+        if (_playerArt != null) _playerArt.Pose(moving, _walkTime * 13f, faceLeft);
     }
 
     private bool CanStand(Vector2 p)
@@ -494,15 +490,14 @@ public class StreetView : MonoBehaviour
             {
                 StreetDecor d = _map.Decor[i];
                 if (d.Type != StreetDecorType.Tree) continue;
-                float r = (3.2f + (d.Seed & 7) * 0.15f) * UnitsPerMeter;
-                Vector2 at = new Vector2(d.X, d.Y + 1.1f) * UnitsPerMeter;
-                var green = Color.HSVToRGB(0.27f + ((d.Seed >> 3) & 7) * 0.012f, 0.55f, 0.42f + ((d.Seed >> 6) & 3) * 0.04f);
-                Image crown = PlaceholderShapes.AddImage(_canopyLayer, "Tree", PlaceholderShapes.Circle, green, new Vector2(r, r * 0.9f), Vector2.zero);
-                crown.rectTransform.anchorMin = crown.rectTransform.anchorMax = Vector2.zero;
-                crown.rectTransform.anchoredPosition = at;
-                PlaceholderShapes.AddImage(crown.transform, "Light", PlaceholderShapes.Circle, PlaceholderShapes.Shade(green, 1.25f),
-                    new Vector2(r * 0.55f, r * 0.45f), new Vector2(-r * 0.12f, r * 0.15f));
-                chunk.Things.Add(crown.gameObject);
+                // The prefab Art/Tree, a little bigger or smaller and greener or darker for each tree.
+                ArtPiece tree = ArtLibrary.Make(ArtLibrary.Tree, _canopyLayer, StreetArt.BuildTree);
+                var tr = (RectTransform)tree.transform;
+                tr.anchorMin = tr.anchorMax = Vector2.zero;
+                tr.anchoredPosition = new Vector2(d.X, d.Y + 1.1f) * UnitsPerMeter;
+                tr.localScale = Vector3.one * (UnitsPerMeter / ArtLibrary.UnitsPerMeter * StreetArt.TreeSize(d.Seed));
+                tree.Tint(StreetArt.TreeTint(d.Seed));
+                chunk.Things.Add(tree.gameObject);
             }
 
         return chunk;
@@ -579,45 +574,17 @@ public class StreetView : MonoBehaviour
 
     #region The pigeon
 
+    // The pigeon's art is the prefab Art/Player Pigeon (or the placeholder made of shapes).
     private void BuildPlayer()
     {
         float u = UnitsPerMeter;
-        _player = NewRect(_actorLayer, "Player (placeholder pigeon)");
+        _player = NewRect(_actorLayer, "Player");
         _player.anchorMin = _player.anchorMax = Vector2.zero;
         _player.pivot = new Vector2(0.5f, 0f);
         _player.sizeDelta = new Vector2(0.9f * u, 0.85f * u);
-
-        var grey = new Color(0.6f, 0.63f, 0.7f);
-        AddPart(_player, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.3f), new Vector2(0.7f, 0.2f), new Vector2(0f, 0.04f));
-        _playerBody = NewRect(_player, "Body");
-        _playerBody.anchorMin = _playerBody.anchorMax = new Vector2(0.5f, 0f);
-        _playerBody.pivot = new Vector2(0.5f, 0f);
-        _playerBody.sizeDelta = Vector2.zero;
-        var feet = new Color(0.95f, 0.45f, 0.5f);
-        _legL = AddPart(_playerBody, "Foot L", PlaceholderShapes.Square, feet, new Vector2(0.05f, 0.14f), new Vector2(-0.07f, 0f), bottomPivot: true);
-        _legR = AddPart(_playerBody, "Foot R", PlaceholderShapes.Square, feet, new Vector2(0.05f, 0.14f), new Vector2(0.07f, 0f), bottomPivot: true);
-        RectTransform tail = AddPart(_playerBody, "Tail", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.6f), new Vector2(0.32f, 0.12f), new Vector2(-0.34f, 0.33f));
-        tail.localRotation = Quaternion.Euler(0f, 0f, 18f);
-        AddPart(_playerBody, "Body", PlaceholderShapes.Circle, grey, new Vector2(0.7f, 0.44f), new Vector2(-0.02f, 0.36f));
-        AddPart(_playerBody, "Belly", PlaceholderShapes.Circle, PlaceholderShapes.Shade(grey, 1.12f), new Vector2(0.4f, 0.22f), new Vector2(0.08f, 0.26f));
-        AddPart(_playerBody, "Wing", PlaceholderShapes.Circle, PlaceholderShapes.Shade(grey, 0.82f), new Vector2(0.42f, 0.26f), new Vector2(-0.08f, 0.4f));
-        AddPart(_playerBody, "Wing Bar 1", PlaceholderShapes.Square, new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.035f), new Vector2(-0.14f, 0.37f));
-        AddPart(_playerBody, "Wing Bar 2", PlaceholderShapes.Square, new Color(0.15f, 0.15f, 0.18f), new Vector2(0.2f, 0.035f), new Vector2(-0.12f, 0.43f));
-        AddPart(_playerBody, "Neck", PlaceholderShapes.Circle, new Color(0.38f, 0.58f, 0.52f), new Vector2(0.26f, 0.3f), new Vector2(0.2f, 0.5f));
-        AddPart(_playerBody, "Neck Shine", PlaceholderShapes.Circle, new Color(0.55f, 0.4f, 0.65f), new Vector2(0.14f, 0.14f), new Vector2(0.24f, 0.46f));
-        _head = NewRect(_playerBody, "Head");
-        _head.anchorMin = _head.anchorMax = new Vector2(0.5f, 0f);
-        _head.sizeDelta = Vector2.zero;
-        _head.anchoredPosition = new Vector2(0.27f, 0.62f) * u;
-        AddPart(_head, "Head", PlaceholderShapes.Circle, PlaceholderShapes.Shade(grey, 0.95f), new Vector2(0.24f, 0.22f), new Vector2(0f, 0.05f));
-        AddPart(_head, "Beak", PlaceholderShapes.Square, new Color(0.25f, 0.25f, 0.28f), new Vector2(0.11f, 0.04f), new Vector2(0.15f, 0.02f));
-        AddPart(_head, "Cere", PlaceholderShapes.Circle, new Color(0.92f, 0.92f, 0.9f), new Vector2(0.05f, 0.04f), new Vector2(0.11f, 0.05f));
-        AddPart(_head, "Eye", PlaceholderShapes.Circle, new Color(1f, 0.5f, 0.1f), new Vector2(0.065f, 0.065f), new Vector2(0.04f, 0.08f));
-        AddPart(_head, "Pupil", PlaceholderShapes.Circle, Color.black, new Vector2(0.03f, 0.03f), new Vector2(0.045f, 0.08f));
+        _playerArt = ArtLibrary.Make(ArtLibrary.PlayerPigeon, _player, PigeonArt.Build);
+        ArtLibrary.Fit(_playerArt.transform, u);
     }
-
-    // Where a human's legs join the body (meters above the feet).
-    private const float HipHeight = 0.54f;
 
     private RectTransform AddPart(RectTransform parent, string name, Sprite sprite, Color color, Vector2 sizeMeters, Vector2 posMeters, bool bottomPivot = false, bool topPivot = false)
     {
@@ -870,11 +837,11 @@ public class StreetView : MonoBehaviour
         return null;
     }
 
-    // Humans are about twice as tall as the pigeon.
+    // Humans are about twice as tall as the pigeon. An invisible box over the whole body is what's dragged (or
+    // tapped, with the tap to kill power-up); the art inside is the prefab Art/Human or Art/Protester.
     private void BuildWalker(Walker w)
     {
         float u = UnitsPerMeter;
-        // An invisible box over the whole body catches the drag (or the tap, with the tap to kill power-up).
         Image hit = PlaceholderShapes.AddImage(_actorLayer, w.Protest ? "Protester" : "Human", PlaceholderShapes.Square, new Color(1f, 1f, 1f, 0f),
             new Vector2(0.9f, w.Protest ? 2.3f : 1.7f) * u, Vector2.zero);
         hit.raycastTarget = true;
@@ -883,62 +850,17 @@ public class StreetView : MonoBehaviour
         rt.pivot = new Vector2(0.5f, 0f);
         rt.anchoredPosition = w.Pos * u;
 
-        if (w.Protest)
+        HumanArt art = ArtLibrary.Make(w.Protest ? ArtLibrary.Protester : ArtLibrary.Human, rt, p => HumanArt.Build(p, w.Protest, Font));
+        ArtLibrary.Fit(art.transform, u);
+        art.SetLook(w.Clothes, w.Skin, w.Hair);
+        if (art.Slogan != null)
         {
-            Image ring = AddPart(rt, "Alarm", PlaceholderShapes.Circle, new Color(1f, 0.15f, 0.1f, 0.45f), new Vector2(1.3f, 0.5f), new Vector2(0f, 0.05f)).GetComponent<Image>();
-            ring.DOFade(0.1f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+            if (Font != null && art.Slogan.font == null) art.Slogan.font = Font;
+            art.Slogan.text = w.Slogan;
         }
-        AddPart(rt, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.28f), new Vector2(0.65f, 0.25f), new Vector2(0f, 0.05f));
-        var trousers = PlaceholderShapes.Shade(w.Clothes, 0.45f);
-        // Arms and legs hang from the shoulder and hip, so they can dangle when the human is picked up.
-        w.LegL = AddPart(rt, "Leg L", PlaceholderShapes.Square, trousers, new Vector2(0.16f, 0.52f), new Vector2(-0.12f, HipHeight), topPivot: true);
-        w.LegR = AddPart(rt, "Leg R", PlaceholderShapes.Square, trousers, new Vector2(0.16f, 0.52f), new Vector2(0.12f, HipHeight), topPivot: true);
-        AddPart(rt, "Body", PlaceholderShapes.Square, w.Clothes, new Vector2(0.52f, 0.62f), new Vector2(0f, 0.5f), bottomPivot: true);
-        w.ArmL = w.ArmR = null;
-        if (!w.Protest)
-        {
-            var sleeves = PlaceholderShapes.Shade(w.Clothes, 0.85f);
-            w.ArmL = AddPart(rt, "Arm L", PlaceholderShapes.Square, sleeves, new Vector2(0.11f, 0.48f), new Vector2(-0.31f, 1.08f), topPivot: true);
-            w.ArmR = AddPart(rt, "Arm R", PlaceholderShapes.Square, sleeves, new Vector2(0.11f, 0.48f), new Vector2(0.31f, 1.08f), topPivot: true);
-        }
-        RectTransform head = NewRect(rt, "Head Group");
-        head.anchorMin = head.anchorMax = new Vector2(0.5f, 0f);
-        head.sizeDelta = Vector2.zero;
-        head.anchoredPosition = new Vector2(0f, 1.12f) * u;
-        AddPart(head, "Head", PlaceholderShapes.Circle, w.Skin, new Vector2(0.44f, 0.44f), new Vector2(0f, 0.22f));
-        AddPart(head, "Hair", PlaceholderShapes.Circle, w.Hair, new Vector2(0.46f, 0.24f), new Vector2(0f, 0.38f));
-        w.HeadGroup = head;
-
-        w.Sign = null;
-        if (w.Protest)
-        {
-            // Both arms up, holding a sign on a stick.
-            RectTransform sign = NewRect(rt, "Sign");
-            sign.anchorMin = sign.anchorMax = new Vector2(0.5f, 0f);
-            sign.sizeDelta = Vector2.zero;
-            AddPart(sign, "Arm L", PlaceholderShapes.Square, w.Clothes, new Vector2(0.1f, 0.42f), new Vector2(-0.2f, 0.95f), bottomPivot: true);
-            AddPart(sign, "Arm R", PlaceholderShapes.Square, w.Clothes, new Vector2(0.1f, 0.42f), new Vector2(0.2f, 0.95f), bottomPivot: true);
-            AddPart(sign, "Stick", PlaceholderShapes.Square, new Color(0.55f, 0.38f, 0.2f), new Vector2(0.06f, 0.75f), new Vector2(0f, 1.25f), bottomPivot: true);
-            AddPart(sign, "Board Edge", PlaceholderShapes.Square, new Color(0.2f, 0.2f, 0.22f), new Vector2(1.06f, 0.5f), new Vector2(0f, 1.95f));
-            RectTransform board = AddPart(sign, "Board", PlaceholderShapes.Square, new Color(0.98f, 0.97f, 0.92f), new Vector2(1f, 0.44f), new Vector2(0f, 1.95f));
-            if (Font != null)
-            {
-                RectTransform tr = NewRect(board, "Slogan");
-                tr.anchorMin = Vector2.zero;
-                tr.anchorMax = Vector2.one;
-                tr.offsetMin = tr.offsetMax = Vector2.zero;
-                var text = tr.gameObject.AddComponent<TextMeshProUGUI>();
-                text.font = Font;
-                text.text = w.Slogan;
-                text.color = new Color(0.85f, 0.1f, 0.1f);
-                text.alignment = TextAlignmentOptions.Center;
-                text.enableAutoSizing = true;
-                text.fontSizeMin = 4f;
-                text.fontSizeMax = 0.3f * u;
-                text.raycastTarget = false;
-            }
-            w.Sign = sign;
-        }
+        if (art.Alarm != null)
+            art.Alarm.DOFade(art.Alarm.color.a * 0.22f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+        w.Art = art;
 
         var drag = hit.gameObject.AddComponent<NpcDragKill>();
         drag.ZoneGroup = 1;
@@ -950,8 +872,10 @@ public class StreetView : MonoBehaviour
         drag.DeathEffects = OnDeathEffects;
         drag.Dropped = OnHumanDropped;
         drag.DroppedOnDeadlyGround = OnHumanDroppedOnDeadlyGround;
-        drag.Limbs = w.ArmL != null ? new[] { w.LegL, w.LegR, w.ArmL, w.ArmR } : new[] { w.LegL, w.LegR };
-        drag.Head = w.HeadGroup;
+        var limbs = new List<RectTransform>();
+        foreach (RectTransform limb in new[] { art.LegL, art.LegR, art.ArmL, art.ArmR }) if (limb != null) limbs.Add(limb);
+        drag.Limbs = limbs.ToArray();
+        drag.Head = art.Head;
         drag.CursorSize = Config.CursorSize * u;
         drag.CursorLayer = _effectLayer;
         w.Rect = rt;
@@ -971,9 +895,11 @@ public class StreetView : MonoBehaviour
             {
                 if (w.Rect == null) continue;
                 w.Rect.anchoredPosition = w.Pos * UnitsPerMeter;
-                if (w.Sign != null) w.Sign.anchoredPosition = new Vector2(0f, Mathf.Abs(Mathf.Sin(w.Phase * 5f)) * 0.12f * UnitsPerMeter);
-                w.LegL.anchoredPosition = new Vector2(-0.12f, HipHeight) * UnitsPerMeter;
-                w.LegR.anchoredPosition = new Vector2(0.12f, HipHeight) * UnitsPerMeter;
+                if (w.Art != null)
+                {
+                    w.Art.LiftSign(Mathf.Abs(Mathf.Sin(w.Phase * 5f)) * 0.12f);
+                    w.Art.Walk(0f, 0f);
+                }
                 continue;
             }
 
@@ -999,15 +925,8 @@ public class StreetView : MonoBehaviour
 
             if (w.Rect == null) continue;
             w.Rect.anchoredPosition = w.Pos * UnitsPerMeter;
-            float swing = walking ? Mathf.Sin(w.Phase * 9f) * 0.07f * UnitsPerMeter : 0f;
-            w.LegL.anchoredPosition = new Vector2(-0.12f * UnitsPerMeter, HipHeight * UnitsPerMeter + Mathf.Max(0f, swing));
-            w.LegR.anchoredPosition = new Vector2(0.12f * UnitsPerMeter, HipHeight * UnitsPerMeter + Mathf.Max(0f, -swing));
-            if (w.ArmL != null)
-            {
-                float arm = walking ? Mathf.Sin(w.Phase * 9f) * 14f : 0f;
-                w.ArmL.localRotation = Quaternion.Euler(0f, 0f, arm);
-                w.ArmR.localRotation = Quaternion.Euler(0f, 0f, -arm);
-            }
+            if (w.Art != null)
+                w.Art.Walk(walking ? Mathf.Sin(w.Phase * 9f) * 0.07f : 0f, walking ? Mathf.Sin(w.Phase * 9f) * 14f : 0f);
         }
     }
 
@@ -1171,33 +1090,33 @@ public class StreetView : MonoBehaviour
         if (_map == null) yield break;
         float u = UnitsPerMeter;
 
-        RectTransform grave = NewRect(_graveLayer, "Gravestone (placeholder)");
+        RectTransform grave = NewRect(_graveLayer, "Gravestone");
         grave.anchorMin = grave.anchorMax = Vector2.zero;
         grave.pivot = new Vector2(0.5f, 0f);
         grave.anchoredPosition = at * u;
         grave.sizeDelta = new Vector2(0.7f, 1f) * u;
         _graves.Add((at, grave.gameObject));
 
-        Image shadow = AddPart(grave, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0f), new Vector2(0.75f, 0.24f), new Vector2(0f, 0.04f)).GetComponent<Image>();
-        RectTransform stone = NewRect(grave, "Stone");
-        stone.anchorMin = stone.anchorMax = new Vector2(0.5f, 0f);
-        stone.pivot = new Vector2(0.5f, 0f);
-        stone.sizeDelta = Vector2.zero;
-        var grey = new Color(0.58f, 0.6f, 0.64f);
-        AddPart(stone, "Top", PlaceholderShapes.Circle, grey, new Vector2(0.56f, 0.56f), new Vector2(0f, 0.5f));
-        AddPart(stone, "Slab", PlaceholderShapes.Square, grey, new Vector2(0.56f, 0.5f), new Vector2(0f, 0f), bottomPivot: true);
-        AddPart(stone, "Side", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.75f), new Vector2(0.08f, 0.5f), new Vector2(0.24f, 0f), bottomPivot: true);
-        AddPart(stone, "Cross V", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.55f), new Vector2(0.06f, 0.3f), new Vector2(0f, 0.38f));
-        AddPart(stone, "Cross H", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, 0.55f), new Vector2(0.2f, 0.06f), new Vector2(0f, 0.44f));
-        AddPart(grave, "Dirt", PlaceholderShapes.Circle, new Color(0.38f, 0.27f, 0.17f), new Vector2(0.8f, 0.2f), new Vector2(0f, 0.02f)).SetSiblingIndex(1);
+        // The art is the prefab Art/Gravestone. Its Stone falls, its Shadow fades in.
+        GravestoneArt art = ArtLibrary.Make(ArtLibrary.Gravestone, grave, GravestoneArt.Build);
+        ArtLibrary.Fit(art.transform, u);
+        RectTransform stone = art.Stone != null ? art.Stone : (RectTransform)art.transform;
+        Image shadow = art.Shadow;
+        float shadowAlpha = shadow != null ? shadow.color.a : 0f;
+        Vector2 stoneRest = stone.anchoredPosition;
+        float au = ArtLibrary.UnitsPerMeter;   // units per meter inside the art
 
         // Falls in, with its shadow growing underneath, then a thud and a puff of dust.
         const float height = 10f, fall = 0.45f;
-        stone.anchoredPosition = new Vector2(0f, height * u);
-        shadow.transform.localScale = Vector3.one * 0.3f;
-        shadow.DOFade(0.35f, fall).SetTarget(grave);
-        shadow.transform.DOScale(1f, fall).SetTarget(grave);
-        yield return stone.DOAnchorPosY(0f, fall).SetEase(Ease.InQuad).SetTarget(grave).WaitForCompletion();
+        stone.anchoredPosition = stoneRest + new Vector2(0f, height * au);
+        if (shadow != null)
+        {
+            shadow.color = new Color(shadow.color.r, shadow.color.g, shadow.color.b, 0f);
+            shadow.transform.localScale = Vector3.one * 0.3f;
+            shadow.DOFade(shadowAlpha, fall).SetTarget(grave);
+            shadow.transform.DOScale(1f, fall).SetTarget(grave);
+        }
+        yield return stone.DOAnchorPosY(stoneRest.y, fall).SetEase(Ease.InQuad).SetTarget(grave).WaitForCompletion();
         if (grave == null) yield break;
         stone.localScale = new Vector3(1.15f, 0.8f, 1f);
         stone.DOScale(1f, 0.2f).SetEase(Ease.OutBack).SetTarget(grave);
@@ -1235,7 +1154,7 @@ public class StreetView : MonoBehaviour
         }
 
         // It shakes, glows red and blows up.
-        stone.DOShakeAnchorPos(ExplodeDelay, new Vector2(0.06f, 0.02f) * u, 40).SetTarget(grave);
+        stone.DOShakeAnchorPos(ExplodeDelay, new Vector2(0.06f, 0.02f) * au, 40).SetTarget(grave);
         foreach (Image part in stone.GetComponentsInChildren<Image>())
             part.DOColor(new Color(1f, 0.35f, 0.2f), ExplodeDelay).SetTarget(grave);
         yield return new WaitForSeconds(ExplodeDelay);
@@ -1254,40 +1173,16 @@ public class StreetView : MonoBehaviour
         }
         else if (Config.ExplosionSound == null) SoundManager.PlaySound(SoundType.DEATH);
 
-        // Bits of stone fly off, then the grave is gone and a scorched crater stays.
+        // A pixel-art blast as big as the kill radius, throwing bits of stone; then the grave is gone and a
+        // scorched crater (prefab Art/Crater) stays.
         var grey = new Color(0.58f, 0.6f, 0.64f);
-        for (int i = 0; i < 7; i++)
-        {
-            Vector2 dir = Quaternion.Euler(0f, 0f, i * 51f + Random.Range(-15f, 15f)) * Vector2.up;
-            RectTransform bit = AddPart(_effectLayer, "Stone Bit", PlaceholderShapes.Square, PlaceholderShapes.Shade(grey, Random.Range(0.6f, 1.1f)),
-                new Vector2(0.18f, 0.14f), at + new Vector2(0f, 0.5f));
-            bit.anchorMin = bit.anchorMax = Vector2.zero;
-            bit.anchoredPosition = (at + new Vector2(0f, 0.5f)) * u;
-            bit.DOJumpAnchorPos((at + dir * Random.Range(1.2f, 2.4f)) * u, Random.Range(0.6f, 1.2f) * u, 1, 0.55f).SetEase(Ease.Linear);
-            bit.DORotate(new Vector3(0f, 0f, Random.Range(-540f, 540f)), 0.55f, RotateMode.FastBeyond360);
-            Image img = bit.GetComponent<Image>();
-            img.DOFade(0f, 0.25f).SetDelay(0.45f).OnComplete(() => { if (bit != null) Destroy(bit.gameObject); });
-        }
-
-        // The blast: a flash and a ring that grow to the kill radius.
-        Image flash = AddPart(_effectLayer, "Blast", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.3f, 0.9f), new Vector2(1f, 1f), Vector2.zero).GetComponent<Image>();
-        RectTransform fr = flash.rectTransform;
-        fr.anchorMin = fr.anchorMax = Vector2.zero;
-        fr.anchoredPosition = (at + new Vector2(0f, 0.4f)) * u;
-        fr.DOScale(ExplosionRadius * 1.6f, 0.3f).SetEase(Ease.OutQuad);
-        flash.DOColor(new Color(1f, 0.3f, 0.1f, 0f), 0.35f).OnComplete(() => { if (fr != null) Destroy(fr.gameObject); });
-        Image ring = AddPart(_effectLayer, "Blast Ring", PlaceholderShapes.Ring, new Color(1f, 0.95f, 0.7f, 0.9f), new Vector2(1f, 0.6f), Vector2.zero).GetComponent<Image>();
-        RectTransform rr = ring.rectTransform;
-        rr.anchorMin = rr.anchorMax = Vector2.zero;
-        rr.anchoredPosition = at * u;
-        rr.DOScale(ExplosionRadius * 2f, 0.4f).SetEase(Ease.OutCubic);
-        ring.DOFade(0f, 0.4f).OnComplete(() => { if (rr != null) Destroy(rr.gameObject); });
+        PixelExplosion.Spawn(_effectLayer, (at + new Vector2(0f, 0.5f)) * u, Vector2.zero, ExplosionRadius * 0.8f * u, PixelSize,
+            grey, PlaceholderShapes.Shade(grey, 0.7f), new Color(0.38f, 0.27f, 0.17f));
 
         for (int i = grave.childCount - 1; i >= 0; i--) Destroy(grave.GetChild(i).gameObject);
         DOTween.Kill(grave);
         grave.name = "Crater";
-        AddPart(grave, "Scorch", PlaceholderShapes.Circle, new Color(0.08f, 0.07f, 0.06f, 0.55f), new Vector2(1.6f, 0.7f), new Vector2(0f, 0.1f));
-        AddPart(grave, "Hole", PlaceholderShapes.Circle, new Color(0.2f, 0.15f, 0.1f, 0.85f), new Vector2(0.8f, 0.34f), new Vector2(0f, 0.1f));
+        ArtLibrary.Fit(ArtLibrary.Make(ArtLibrary.Crater, grave, GravestoneArt.BuildCrater).transform, u);
 
         // Anyone standing close dies too, and their gravestones carry the chain on.
         float r2 = ExplosionRadius * ExplosionRadius;
@@ -1342,34 +1237,13 @@ public class StreetView : MonoBehaviour
         rt.anchorMin = rt.anchorMax = Vector2.zero;
         rt.sizeDelta = new Vector2(0.8f, 0.8f) * u;
         rt.anchoredPosition = at * u;
-        Color c = Boosts.Colors[(int)type];
 
-        AddPart(rt, "Shadow", PlaceholderShapes.Circle, new Color(0f, 0f, 0f, 0.3f), new Vector2(0.6f, 0.2f), new Vector2(0f, 0.08f));
-        RectTransform floaty = NewRect(rt, "Float");
-        floaty.anchorMin = floaty.anchorMax = new Vector2(0.5f, 0f);
-        floaty.sizeDelta = Vector2.zero;
-        RectTransform glow = AddPart(floaty, "Glow", PlaceholderShapes.Circle, new Color(c.r, c.g, c.b, 0.35f), new Vector2(0.95f, 0.95f), new Vector2(0f, 0.6f));
-        glow.DOScale(1.2f, 0.6f).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
-        AddPart(floaty, "Coin", PlaceholderShapes.Circle, c, new Vector2(0.62f, 0.62f), new Vector2(0f, 0.6f));
-        AddPart(floaty, "Ring", PlaceholderShapes.Ring, Color.white, new Vector2(0.62f, 0.62f), new Vector2(0f, 0.6f));
-        if (Font != null)
-        {
-            RectTransform tr = NewRect(floaty, "Icon");
-            tr.anchorMin = tr.anchorMax = new Vector2(0.5f, 0f);
-            tr.sizeDelta = new Vector2(0.55f, 0.4f) * u;
-            tr.anchoredPosition = new Vector2(0f, 0.6f) * u;
-            var text = tr.gameObject.AddComponent<TextMeshProUGUI>();
-            text.font = Font;
-            text.text = Boosts.Icons[(int)type];
-            text.color = new Color(0.1f, 0.1f, 0.12f);
-            text.fontStyle = FontStyles.Bold;
-            text.alignment = TextAlignmentOptions.Center;
-            text.enableAutoSizing = true;
-            text.fontSizeMin = 4f;
-            text.fontSizeMax = 0.3f * u;
-            text.raycastTarget = false;
-        }
-        floaty.DOAnchorPosY(0.15f * u, 0.7f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+        // The art is the prefab Art/Power-up ... of its kind: its Float bobs, its Glow pulses.
+        PowerUpArt art = ArtLibrary.Make(ArtLibrary.PowerUps[(int)type], rt, p => PowerUpArt.Build(p, type, Font));
+        ArtLibrary.Fit(art.transform, u);
+        if (art.Glow != null) art.Glow.DOScale(art.Glow.localScale * 1.2f, 0.6f).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
+        if (art.Float != null)
+            art.Float.DOAnchorPosY(art.Float.anchoredPosition.y + 0.15f * ArtLibrary.UnitsPerMeter, 0.7f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetTarget(rt);
 
         // Pops out of the body and lands next to the gravestone.
         rt.DOJumpAnchorPos(landing * u, 1.2f * u, 1, 0.5f).SetTarget(rt);
@@ -1486,7 +1360,6 @@ public class StreetView : MonoBehaviour
     private readonly List<Car> _cars = new List<Car>();                                  // driving
     private readonly Dictionary<int, RectTransform> _parkedCars = new Dictionary<int, RectTransform>();
     private readonly HashSet<int> _goneCars = new HashSet<int>();                         // driven off or blown up
-    private readonly Dictionary<int, Texture2D> _carTextures = new Dictionary<int, Texture2D>();
 
     private RectTransform MakeParkedCar(int index)
     {
@@ -1496,11 +1369,13 @@ public class StreetView : MonoBehaviour
         rt.anchorMin = rt.anchorMax = Vector2.zero;
         rt.pivot = new Vector2(0.5f, 0.5f);
         rt.anchoredPosition = new Vector2(d.X, d.Y) * u;
-        float size = StreetPainter.CarSpritePixels / (float)StreetPainter.PixelsPerMeter;
-        rt.sizeDelta = new Vector2(size, size) * u;
-        var image = rt.gameObject.AddComponent<RawImage>();
-        image.texture = CarTexture(d);
-        image.raycastTarget = false;
+        rt.sizeDelta = (d.Vertical ? new Vector2(2f, 4.5f) : new Vector2(4.5f, 2f)) * u;
+
+        // The art is the prefab Art/Car (drawn facing right), turned the way the car is parked, in its color.
+        ArtPiece art = ArtLibrary.Make(ArtLibrary.Car, rt, StreetArt.BuildCar);
+        ArtLibrary.Fit(art.transform, u, centered: true);
+        art.transform.localRotation = Quaternion.Euler(0f, 0f, StreetArt.CarAngle(d));
+        art.Tint(StreetArt.CarTint(d));
 
         Image hit = PlaceholderShapes.AddImage(rt, "Tap To Drive", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0f),
             (d.Vertical ? new Vector2(2.2f, 5f) : new Vector2(5f, 2.2f)) * u, Vector2.zero);
@@ -1510,27 +1385,6 @@ public class StreetView : MonoBehaviour
         button.onClick.AddListener(() => StartCar(index));
         _parkedCars[index] = rt;
         return rt;
-    }
-
-    // Cars look the same for the same color and direction, so they share a picture.
-    private Texture2D CarTexture(StreetDecor d)
-    {
-        int key = (int)((uint)d.Seed % 64u) | (d.Vertical ? 1 << 8 : 0);
-        if (_carTextures.TryGetValue(key, out Texture2D tex) && tex != null) return tex;
-        int n = StreetPainter.CarSpritePixels;
-        var pixels = new uint[n * n];
-        StreetPainter.PaintCarSprite(d, pixels);
-        var colors = new Color32[n * n];
-        for (int i = 0; i < pixels.Length; i++)
-        {
-            uint c = pixels[i];
-            colors[i] = c == StreetPainter.Clear ? new Color32(0, 0, 0, 0) : new Color32((byte)(c >> 16), (byte)(c >> 8), (byte)c, 255);
-        }
-        tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "Car" };
-        tex.SetPixels32(colors);
-        tex.Apply(false);
-        _carTextures[key] = tex;
-        return tex;
     }
 
     private static void CarFootprint(StreetDecor d, out int bx, out int by, out int w, out int h)
@@ -1666,32 +1520,25 @@ public class StreetView : MonoBehaviour
         else SoundManager.PlaySound(SoundType.DEATH);
         if (Config.ChainExplosionSound != null) SoundManager.PlayClip(Config.ChainExplosionSound, Config.ChainExplosionVolume * 0.8f);
 
+        // A big pixel-art blast throwing bits of the car, and a burnt patch (prefab Art/Burnt Patch) on the street.
         float radius = Config.CarExplosionRadius;
-        Image flash = PlaceholderShapes.AddImage(_effectLayer, "Car Blast", PlaceholderShapes.Circle, new Color(1f, 0.8f, 0.25f, 0.95f), new Vector2(1f, 1f), Vector2.zero);
-        RectTransform fr = flash.rectTransform;
-        fr.anchorMin = fr.anchorMax = Vector2.zero;
-        fr.anchoredPosition = at * u;
-        fr.DOScale(radius * 2f * u, 0.35f).SetEase(Ease.OutQuad);
-        flash.DOColor(new Color(0.9f, 0.2f, 0.05f, 0f), 0.5f).OnComplete(() => { if (fr != null) Destroy(fr.gameObject); });
-        for (int i = 0; i < 8; i++)
+        Color paint = new Color(0.25f, 0.25f, 0.28f);
+        if (carRect != null)
         {
-            Vector2 dir = Quaternion.Euler(0f, 0f, i * 45f + Random.Range(-15f, 15f)) * Vector2.up;
-            Image bit = PlaceholderShapes.AddImage(_effectLayer, "Car Part", PlaceholderShapes.Square, new Color(0.2f, 0.2f, 0.22f), new Vector2(0.35f, 0.2f) * u, Vector2.zero);
-            RectTransform b = bit.rectTransform;
-            b.anchorMin = b.anchorMax = Vector2.zero;
-            b.anchoredPosition = at * u;
-            b.DOJumpAnchorPos((at + dir * Random.Range(2f, 4f)) * u, Random.Range(1f, 2f) * u, 1, 0.7f);
-            b.DORotate(new Vector3(0f, 0f, Random.Range(-720f, 720f)), 0.7f, RotateMode.FastBeyond360);
-            bit.DOFade(0f, 0.25f).SetDelay(0.6f).OnComplete(() => { if (b != null) Destroy(b.gameObject); });
+            ArtPiece carArt = carRect.GetComponentInChildren<ArtPiece>();
+            if (carArt != null && carArt.Tinted != null && carArt.Tinted.Length > 0 && carArt.Tinted[0] != null) paint = carArt.Tinted[0].color;
         }
-        Image burn = PlaceholderShapes.AddImage(_bloodLayer, "Burnt Patch", PlaceholderShapes.Circle, new Color(0.06f, 0.05f, 0.05f, 0.6f), new Vector2(3.2f, 2.2f) * u, Vector2.zero);
-        burn.rectTransform.anchorMin = burn.rectTransform.anchorMax = Vector2.zero;
-        burn.rectTransform.anchoredPosition = at * u;
+        PixelExplosion.Spawn(_effectLayer, at * u, Vector2.zero, radius * 0.9f * u, PixelSize,
+            new Color(0.2f, 0.2f, 0.22f), new Color(0.12f, 0.12f, 0.13f), paint);
+        ArtPiece burn = ArtLibrary.Make(ArtLibrary.BurntPatch, _bloodLayer, GravestoneArt.BuildBurntPatch);
+        var br = (RectTransform)burn.transform;
+        br.anchorMin = br.anchorMax = Vector2.zero;
+        br.anchoredPosition = at * u;
+        br.localScale = Vector3.one * (u / ArtLibrary.UnitsPerMeter);
         if (carRect != null)
         {
             carRect.DOKill();
-            RawImage img = carRect.GetComponent<RawImage>();
-            if (img != null) img.DOColor(new Color(0.15f, 0.12f, 0.1f, 0f), 0.4f);
+            foreach (Graphic g in carRect.GetComponentsInChildren<Graphic>()) g.DOColor(new Color(0.15f, 0.12f, 0.1f, 0f), 0.4f);
             Destroy(carRect.gameObject, 0.45f);
         }
 
@@ -1707,6 +1554,9 @@ public class StreetView : MonoBehaviour
     }
 
     #endregion
+
+    // One pixel of the street's pixel art, in canvas units (explosions use the same size).
+    private float PixelSize => UnitsPerMeter / StreetPainter.PixelsPerMeter;
 
     // World position of a point in meters, and back.
     private Vector3 WorldAt(Vector2 meters) => _world.TransformPoint(meters * UnitsPerMeter);
