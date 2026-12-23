@@ -40,12 +40,18 @@ public class EnemyController : MonoBehaviour
     [Tooltip("The clock to the next protest only runs while fewer protests are going on than the city allows " +
              "(1 at first, more as areas unlock: CityManager's Areas Per Extra Protest).")]
     public bool WaitForProtestToEnd = true;
-    [Tooltip("At most this share of the player's data can be stolen per second, however many protest (the uprising at the end).")]
-    [Range(0f, 1f)] public float MaxStolenSharePerSecond = 0.25f;
+    [Tooltip("At most this share of the player's data can be stolen per second by everyone protesting together.")]
+    [Range(0f, 1f)] public float ProtestMaxStolenSharePerSecond = 0.25f;
+    [Tooltip("The same cap during the uprising at the end, when every human left protests at once.")]
+    [Range(0f, 1f)] public float UprisingMaxStolenSharePerSecond = 0.02f;
     [Tooltip("Old rolls only: seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
     public float StealPerSecond = 0.02f;
+    [Tooltip("After the \"Welcome back\" window is closed, protesters don't steal for this many seconds...")]
+    public float WelcomeBackGraceSeconds = 20f;
+    [Tooltip("...and then their stealing builds up from nothing to full strength over this many seconds.")]
+    public float WelcomeBackRampSeconds = 10f;
     [Tooltip("No new protest starts while this many humans or more are protesting.")]
     public int MaxProtesters = 5;
     [Tooltip("Every kill also gives this many seconds of passive data (times the kill data boost).")]
@@ -292,7 +298,7 @@ public class EnemyController : MonoBehaviour
     }
 
     // Every protester steals 2% of the player's data per second, whether the city view is open or not
-    // (protesters being carried to a kill spot don't steal).
+    // (protesters being carried to a kill spot don't steal, and nobody steals while "Welcome back" is open).
     void FixedUpdate()
     {
         if (!CityRunner.Running) FixedTick(Time.fixedDeltaTime);
@@ -302,15 +308,25 @@ public class EnemyController : MonoBehaviour
     {
         CityManager city = CityManager.Instance;
         StreetView street = city != null && city.View != null ? city.View.Street : null;
-        if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning)
+        // Nobody steals while the player is still reading the "Welcome back" window after a load.
+        if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning || city.View.HoldsStealing)
         {
             ReductionRate = 0;
             return;
         }
 
-        // Each protester steals StealPerSecond of the data, but all of them together no more than MaxStolenSharePerSecond.
+        // Each protester steals StealPerSecond of the data, but all of them together no more than the cap
+        // (a lower one during the uprising).
+        // Right after "Welcome back": a break, then a build-up to full strength.
+        float strength = WelcomeBackStrength(city.View.SecondsSinceWelcomeClosed);
+        if (strength <= 0f)
+        {
+            ReductionRate = 0;
+            return;
+        }
         int protesters = Mathf.Max(1, street.ProtesterCount);
-        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, MaxStolenSharePerSecond / protesters);
+        float cap = city.UprisingActive ? UprisingMaxStolenSharePerSecond : ProtestMaxStolenSharePerSecond;
+        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, cap / protesters) * strength;
         BigDouble stolenPerEnemy = EachEnemyRate * dt;
         int stealing = street.Steal(stolenPerEnemy);
         ReductionRate = stolenPerEnemy * stealing;
@@ -320,6 +336,16 @@ public class EnemyController : MonoBehaviour
             GameManager.instance.RefreshResourceUI();
             DataStolen?.Invoke(ReductionRate);
         }
+    }
+
+    // How strongly protesters steal, from 0 to 1, given the seconds since "Welcome back" was closed
+    // (negative when it wasn't shown this session).
+    private float WelcomeBackStrength(float secondsSinceClosed)
+    {
+        if (secondsSinceClosed < 0f) return 1f;
+        float t = secondsSinceClosed - WelcomeBackGraceSeconds;
+        if (t < 0f) return 0f;
+        return WelcomeBackRampSeconds > 0f ? Mathf.Clamp01(t / WelcomeBackRampSeconds) : 1f;
     }
 
     private IEnumerator BloodSplash(Vector3 pos)

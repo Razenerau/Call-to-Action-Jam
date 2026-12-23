@@ -14,8 +14,9 @@ public static class StreetPainter
         0xC0392B, 0x2E86C1, 0xF1C40F, 0xECF0F1, 0x2C3E50, 0x27AE60, 0x8E44AD, 0x95A5A6, 0xE67E22
     };
 
-    // Fills `pixels` (ChunkPixels x ChunkPixels) with chunk (cx, cy).
-    public static void PaintChunk(StreetMap m, int cx, int cy, uint[] pixels)
+    // Fills `pixels` (ChunkPixels x ChunkPixels) with chunk (cx, cy). With skipCars the parked cars are
+    // left out (the street view draws them as objects you can tap, see PaintCarSprite).
+    public static void PaintChunk(StreetMap m, int cx, int cy, uint[] pixels, bool skipCars = false)
     {
         int x0 = cx * StreetMap.ChunkSize, y0 = cy * StreetMap.ChunkSize;
         for (int ty = 0; ty < StreetMap.ChunkSize; ty++)
@@ -30,7 +31,8 @@ public static class StreetPainter
                 if (nx < 0 || ny < 0 || nx >= m.Chunks || ny >= m.Chunks) continue;
                 var list = m.DecorInChunk[m.ChunkIndex(nx, ny)];
                 if (list == null) continue;
-                foreach (int i in list) PaintDecor(m.Decor[i], pixels, gx0, gy0);
+                foreach (int i in list)
+                    if (!skipCars || m.Decor[i].Type != StreetDecorType.Car) PaintDecor(m.Decor[i], pixels, gx0, gy0);
             }
     }
 
@@ -104,6 +106,11 @@ public static class StreetPainter
                         else c = Mix(pal.Water, 0xFFFFFF, 0.55);
                         break;
                     }
+                    case StreetTile.Sand:
+                        c = pal.Sand;
+                        if (h % 13 == 0) c = Mix(c, 0x8A6A3A, 0.25);       // pebbles
+                        else if (h % 7 == 0) c = Mix(c, 0xFFFFFF, 0.18);   // shine
+                        break;
                     default:
                         c = pal.Grass;
                         break;
@@ -204,6 +211,16 @@ public static class StreetPainter
 
     #region Small things
 
+    // A small thing on its own, its middle at pixel (cx, cy) of a ChunkPixels-square picture (for the city's
+    // tiles). Shading that falls on nothing is left as ShadeMark.
+    public const uint ShadeMark = 0x02000000;
+    public static void PaintDecorAt(StreetDecor d, uint[] px, int cx, int cy)
+    {
+        d.X = cx / (float)PixelsPerMeter;
+        d.Y = cy / (float)PixelsPerMeter;
+        PaintDecor(d, px, 0, 0);
+    }
+
     private static void PaintDecor(StreetDecor d, uint[] px, int gx0, int gy0)
     {
         int P = PixelsPerMeter;
@@ -257,9 +274,78 @@ public static class StreetPainter
         }
     }
 
+    public const int CarSpritePixels = 40;   // 5 m square, the car in the middle
+    public const uint Clear = 0x01000000;    // pixels left see-through
+
+    // One parked car on its own: CarSpritePixels square, Clear around it, the car lying as it does on the street.
+    public static void PaintCarSprite(StreetDecor d, uint[] sprite)
+    {
+        var buffer = new uint[ChunkPixels * ChunkPixels];
+        for (int i = 0; i < buffer.Length; i++) buffer[i] = Clear;
+        int cx = ChunkPixels / 2, cy = ChunkPixels / 2;
+        PaintCar(d, buffer, 0, 0, cx, cy);
+        int o = ChunkPixels / 2 - CarSpritePixels / 2;
+        for (int y = 0; y < CarSpritePixels; y++)
+            for (int x = 0; x < CarSpritePixels; x++)
+                sprite[y * CarSpritePixels + x] = buffer[(y + o) * ChunkPixels + x + o];
+    }
+
+    public static uint CarColor(StreetDecor d) => CarColors[(uint)d.Seed % (uint)CarColors.Length];
+
+    // How bright the paint layer of a car is drawn (white roof, this for the body), so a tint can color it.
+    public const float CarPaintShade = 0.87f;
+
+    // A car on its own, facing right, in two layers to tint separately: the paint (in greys, white roof) and
+    // the details (wheels, windows, headlights). Both width x height, Clear where there's nothing.
+    public static void PaintCarLayers(out uint[] paint, out uint[] details, out int width, out int height)
+    {
+        const int w = 14, h = 34;
+        width = h;
+        height = w + 2;
+        paint = new uint[width * height];
+        details = new uint[width * height];
+        for (int i = 0; i < paint.Length; i++) paint[i] = details[i] = Clear;
+        uint body = Grey(CarPaintShade), dark = Grey(CarPaintShade * 0.65f), roof = 0xFFFFFF, glass = 0x2B3A4A;
+        for (int ly = -h / 2; ly < h / 2; ly++)
+            for (int xx = -w / 2 - 1; xx < w / 2 + 1; xx++)
+            {
+                uint? p = null, d = null;
+                bool inBody = xx >= -w / 2 && xx < w / 2;
+                bool wheel = (xx == -w / 2 - 1 || xx == w / 2) && ((ly >= -13 && ly <= -9) || (ly >= 8 && ly <= 12));
+                if (wheel) d = 0x111111;
+                else if (inBody)
+                {
+                    bool edge = xx == -w / 2 || xx == w / 2 - 1 || ly == -h / 2 || ly == h / 2 - 1;
+                    if (edge) p = dark;
+                    else if (ly >= 6 && ly <= 10 && xx > -w / 2 + 1 && xx < w / 2 - 2) d = glass;       // windshield
+                    else if (ly >= -11 && ly <= -8 && xx > -w / 2 + 1 && xx < w / 2 - 2) d = glass;     // rear window
+                    else if (ly > -8 && ly < 6) p = roof;
+                    else p = body;
+                    if (ly == h / 2 - 2 && (xx == -w / 2 + 2 || xx == w / 2 - 3)) { d = 0xFFF3B0; p = null; } // headlights
+                }
+                int i = (xx + w / 2 + 1) * width + (ly + h / 2);
+                if (p != null) paint[i] = p.Value;
+                if (d != null) details[i] = d.Value;
+            }
+    }
+
+    private static uint Grey(float k)
+    {
+        uint v = (uint)Math.Max(0, Math.Min(255, (int)Math.Round(k * 255.0)));
+        return (v << 16) | (v << 8) | v;
+    }
+
+    // Which way a parked car faces (its headlights), as a direction on the map.
+    public static (int x, int y) CarForward(StreetDecor d)
+    {
+        bool flip = ((uint)d.Seed >> 4) % 2 == 0;
+        int f = flip ? -1 : 1;
+        return d.Vertical ? (0, f) : (f, 0);
+    }
+
     private static void PaintCar(StreetDecor d, uint[] px, int gx0, int gy0, int cx, int cy)
     {
-        uint body = CarColors[(uint)d.Seed % (uint)CarColors.Length];
+        uint body = CarColor(d);
         uint dark = Mix(body, 0x000000, 0.35), glass = 0x2B3A4A, roof = Mix(body, 0xFFFFFF, 0.15);
         bool flip = ((uint)d.Seed >> 4) % 2 == 0;  // which way it faces
         // Drawn up-down, then turned if the car lies left-right.
@@ -323,7 +409,7 @@ public static class StreetPainter
                 int lx = cx + xx - gx0, ly = cy + yy - gy0;
                 if (lx < 0 || ly < 0 || lx >= ChunkPixels || ly >= ChunkPixels) continue;
                 int i = ly * ChunkPixels + lx;
-                px[i] = Mix(px[i], 0x000000, amount);
+                px[i] = px[i] == Clear || px[i] == ShadeMark ? ShadeMark : Mix(px[i], 0x000000, amount);
             }
     }
 

@@ -27,6 +27,13 @@ public class TypingStreak
     // Streak needed for the next tier, or -1 once maxed.
     public int NextTierStreak => IsMaxed ? -1 : TierStreaks[TierIndex + 1];
 
+    // Puts a saved streak back, with a full timer so the player has time to carry on.
+    public void Restore(int count)
+    {
+        Count = System.Math.Max(0, count);
+        TimeLeft = Count > 0 ? MaxSeconds : 0f;
+    }
+
     // Returns true when this key moved the streak into a new tier.
     public bool RegisterCorrect()
     {
