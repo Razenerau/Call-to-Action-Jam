@@ -272,6 +272,7 @@ public class GameManager : MonoBehaviour {
     private void UpdateResourceUI() {
         //_resourceCountText.text = CurrentResourceCount.ToString
         _resourceCountText.text = Adding.FormatBytesTitle(CurrentResourceCount);
+        
 
         if (!SceneTimer.timerIsRunning) return;
         _endScreenDataText.text = Adding.FormatBytesTitle(TotalResourceCount);
@@ -359,6 +360,9 @@ public class GameManager : MonoBehaviour {
 
             // Update cost text on the button
             buttonRef.UpgradeButtonText.text =  Adding.FormatBytes(upgrade.CurrentUpgradeCost);
+
+            // Update level
+            buttonRef.UpgradeButtonLevelText.text = "Lvl: " + upgrade.Level;
 
             UpgradeBought?.Invoke(upgrade);
         }

@@ -10,6 +10,8 @@ public class ResourceUpgradePerSecondPerClick : ResourceUpgrade
 {
     // Implementation of abstract method: Spawns a timer object and updates total passive income
     public override void ApplyUpgrade() {
+        Level += 1;
+
         // Spawns (instantiates) a timer prefab at position (0,0,0), under "Runtime (made by scripts) > Passive Income Timers"
         GameObject go = Instantiate(GameManager.instance.ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
         

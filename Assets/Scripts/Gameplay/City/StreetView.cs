@@ -62,7 +62,7 @@ public class StreetView : MonoBehaviour
         public float DropLifetime = 25f;
     }
 
-    public Settings Config = new Settings();
+    [System.NonSerialized] public Settings Config = new Settings();   // CityManager's Street Settings
 
     private float UnitsPerMeter => Config.UnitsPerMeter;
     private float WalkSpeed => Config.WalkSpeed;
@@ -105,8 +105,9 @@ public class StreetView : MonoBehaviour
 
     private CityManager _city;
     private StreetMap _map;
-    private RectTransform _viewport;
-    private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _graveLayer, _pickupLayer, _actorLayer, _canopyLayer, _fogLayer, _effectLayer;
+    [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private RectTransform _viewport;
+    [SerializeField] private RectTransform _world, _ground, _zoneLayer, _bloodLayer, _graveLayer, _pickupLayer, _actorLayer, _canopyLayer, _fogLayer, _effectLayer;
     private readonly List<Image> _fog = new List<Image>();
 
     private class Chunk
@@ -173,11 +174,12 @@ public class StreetView : MonoBehaviour
 
     public static StreetView Create(CityManager city, RectTransform viewport)
     {
-        var view = viewport.gameObject.AddComponent<StreetView>();
+        var view = viewport.GetComponent<StreetView>();
+        if (view == null) view = viewport.gameObject.AddComponent<StreetView>();
         view._city = city;
         if (city.StreetSettings != null) view.Config = city.StreetSettings;
         view._viewport = viewport;
-        view.BuildLayers();
+        if (view._world == null) view.BuildLayers();
         return view;
     }
 

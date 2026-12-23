@@ -2,7 +2,7 @@ using UnityEngine;
 
 // Keeps the objects the scripts make while playing in one place in the Hierarchy, under
 // "Runtime (made by scripts)", sorted into groups (the city, saving, passive income timers, streak effects).
-// UI made by scripts stays under the Canvas, grouped too (see CityView's "City UI (runtime)").
+// UI made by scripts stays under the Canvas, grouped too (see CityView's "City UI").
 public static class RuntimeObjects
 {
     public const string RootName = "Runtime (made by scripts)";

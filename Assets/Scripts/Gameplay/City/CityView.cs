@@ -16,6 +16,10 @@ using UnityEngine.UI;
 // (ShowAd). While humans protest, small "!" windows keep popping up over the clicker screen, and every
 // second of stealing shakes the data counter and drops a red "-amount" under it. A row of timers shows the
 // active power-ups. All art is placeholder shapes made in code.
+//
+// The fixed objects (phone, minimap, map, controller, popup...) can sit in the scene, so they can be moved,
+// restyled and switched on or off in the Inspector: AI Takeover > Place script-made objects in the scene.
+// The ones in the scene are used as they are; if they aren't there, they're made when the game starts.
 public class CityView : MonoBehaviour
 {
     // Everything to tune, shown on CityManager in the Inspector (City View) and changeable while playing.
@@ -31,7 +35,7 @@ public class CityView : MonoBehaviour
         public float MinimapMarkerSize = 28f;
         [Tooltip("Size of your own marker on the big map.")]
         public float PlayerMarkerSize = 34f;
-        [Tooltip("Canvas units across the round minimap (takes effect in the next city).")]
+        [Tooltip("Canvas units across the round minimap. Not used while the Minimap is in the scene: resize its Mask there.")]
         public float MinimapSize = 250f;
         [Tooltip("Meters from the pigeon to the edge of the minimap.")]
         public float MinimapRadius = 80f;
@@ -39,8 +43,9 @@ public class CityView : MonoBehaviour
         public float BigMapScale = 1.6f;
 
         [Header("Phone")]
-        [Tooltip("Share of the phone screen used by the joystick and buttons at the bottom.")]
+        [Tooltip("Share of the phone screen used by the joystick and buttons at the bottom. Not used while the phone is in the scene: resize City View and City Controller there.")]
         [Range(0.15f, 0.5f)] public float ControllerShare = 0.27f;
+        [Tooltip("Not used while the phone is in the scene: resize the Joystick there.")]
         public float JoystickSize = 280f;
         [Tooltip("Seconds the phone takes to slide up, and back down.")]
         public float OpenSeconds = 0.38f;
@@ -72,9 +77,9 @@ public class CityView : MonoBehaviour
         public float AlertInterval = 3f;
     }
 
-    public Settings Config = new Settings();
+    [System.NonSerialized] public Settings Config = new Settings();   // CityManager's View Settings
 
-    private float MinimapSize => Config.MinimapSize;
+    private float MinimapSize => _minimapMask != null ? _minimapMask.rect.width : Config.MinimapSize;
     private float MinimapRadius => Config.MinimapRadius;
     private float BigMapScale => Config.BigMapScale;
     private float ControllerShare => Config.ControllerShare;
@@ -86,24 +91,47 @@ public class CityView : MonoBehaviour
     public TMP_FontAsset Font => _font;
     public StreetView Street => _street;
     public RectTransform UiRoot => _uiRoot;
+    public CityPicker Picker => _picker;   // null when it isn't in the scene
 
     private CityManager _city;
     private Canvas _canvas;
     private RectTransform _background;
-    private RectTransform _monitorArea;   // follows the laptop screen
     private TMP_FontAsset _font;
-
-    private RectTransform _uiRoot;        // "City UI (runtime)": everything below, right above MainGame
-    private RectTransform _phoneHolder;   // dims the game behind the phone and catches taps
-    private Image _phoneDim;
-    private RectTransform _phone;         // the in-game phone the city view is shown on, full screen
-    private Image _phoneWake;             // the screen's black "waking up" cover
+    private bool _placed;                 // the objects below were in the scene already
     private CanvasGroup _cityButtonGroup;
-    private RectTransform _root;          // the city view, on the top part of the phone screen
-    private StreetView _street;
-    private RectTransform _bigMap;        // full map panel
-    private ScrollRect _bigMapScroll;
-    private RectTransform _map;           // the map itself, inside the panel (dragged around)
+
+    [Header("Objects in the scene (filled in by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private RectTransform _monitorArea;   // follows the laptop screen
+    [SerializeField] private RectTransform _uiRoot;        // "City UI": everything below, right above MainGame
+    [SerializeField] private RectTransform _phoneHolder;   // dims the game behind the phone and catches taps
+    [SerializeField] private Image _phoneDim;
+    [SerializeField] private RectTransform _phone;         // the in-game phone the city view is shown on, full screen
+    [SerializeField] private Image _phoneWake;             // the screen's black "waking up" cover
+    [SerializeField] private RectTransform _root;          // the city view, on the top part of the phone screen
+    [SerializeField] private StreetView _street;
+    [SerializeField] private RectTransform _bigMap;        // full map panel
+    [SerializeField] private ScrollRect _bigMapScroll;
+    [SerializeField] private RectTransform _map;           // the map itself, inside the panel (dragged around)
+    [SerializeField] private TextMeshProUGUI _header;
+    [SerializeField] private TextMeshProUGUI _credit;
+    [SerializeField] private RectTransform _minimap;
+    [SerializeField] private RectTransform _minimapMask;
+    [SerializeField] private RawImage _minimapImage;
+    [SerializeField] private RectTransform _minimapMarkers;
+    [SerializeField] private RectTransform _adLayer;
+    [SerializeField] private RectTransform _boostBar;
+    [SerializeField] private List<Image> _boostBacks = new List<Image>();   // one per power-up, in the order of Boosts.Names
+    [SerializeField] private List<TextMeshProUGUI> _boostTexts = new List<TextMeshProUGUI>();
+    [SerializeField] private RectTransform _controller;
+    [SerializeField] private VirtualJoystick _stick;
+    [SerializeField] private RectTransform _popup;
+    [SerializeField] private TextMeshProUGUI _popupText, _popupButtonText;
+    [SerializeField] private TextMeshProUGUI _toast;
+    [SerializeField] private RectTransform _toastBox;
+    [SerializeField] private CanvasGroup _toastGroup;
+    [SerializeField] private Button _mapButton, _backButton, _minimapButton, _closeMapButton, _popupButton;
+    [SerializeField] private CityPicker _picker;
+
     private RectTransform _labelLayer, _pigeonLayer, _markerLayer;
     private RectTransform _mapPlayer;
     private Texture2D _mapTexture;
@@ -111,35 +139,16 @@ public class CityView : MonoBehaviour
     private uint[] _mapPixels;
     private Color32[] _mapColors;
     private string _mapState;             // which districts were unlocked/empty when the map was last painted
-    private TextMeshProUGUI _header;
-    private TextMeshProUGUI _credit;
-
-    private RectTransform _minimap;
-    private RawImage _minimapImage;
-    private RectTransform _minimapMarkers;
 
     private readonly List<Vector2> _protesters = new List<Vector2>();
     private readonly List<RectTransform> _miniDots = new List<RectTransform>();
     private readonly List<RectTransform> _bigDots = new List<RectTransform>();
 
-    private RectTransform _adLayer;
     private readonly List<RectTransform> _alerts = new List<RectTransform>();
     private float _alertTimer;
     private BigDouble _stolenSinceShake;
     private float _stealTimer;
-    private RectTransform _boostBar;
-    private readonly List<(Image back, TextMeshProUGUI text)> _boostPills = new List<(Image, TextMeshProUGUI)>();
-
-    private RectTransform _controller;
-    private VirtualJoystick _stick;
     private readonly List<RectTransform> _keys = new List<RectTransform>();   // the laptop keys (notifications stay above them)
-
-    private RectTransform _popup;
-    private TextMeshProUGUI _popupText, _popupButtonText;
-    private TextMeshProUGUI _toast;
-    private RectTransform _toastBox;
-    private CanvasGroup _toastGroup;
-
 
     private readonly List<TextMeshProUGUI> _labels = new List<TextMeshProUGUI>();
     private readonly List<Image> _labelBacks = new List<Image>();
@@ -149,11 +158,37 @@ public class CityView : MonoBehaviour
 
     #region Setup
 
+    // Gets the city view going: with the objects from the scene, or new ones when they aren't there.
     public static CityView Create(CityManager city)
     {
-        Canvas canvas = null;
-        if (KeyboardManager.Instance != null && KeyboardManager.Instance.ScreenLetter != null)
-            canvas = KeyboardManager.Instance.ScreenLetter.canvas;
+        CityView view = Prepare(city, KeyboardManager.Instance);
+        if (view == null) return null;
+        view._placed = view._uiRoot != null;
+        if (!view._placed) view.BuildObjects();
+        view.enabled = true;
+        view.Connect();
+        return view;
+    }
+
+#if UNITY_EDITOR
+    // In the editor, not playing: makes the objects in the scene, if they aren't there yet. City.Host has to be
+    // an object in the scene. True when something was made.
+    public static bool PlaceInScene(CityManager city, KeyboardManager keyboard)
+    {
+        CityView view = Prepare(city, keyboard);
+        if (view == null || view._uiRoot != null) return false;
+        view.BuildObjects();
+        view._picker = CityPicker.Build(view._uiRoot, view._font);
+        view._picker.gameObject.SetActive(false);
+        UnityEditor.EditorUtility.SetDirty(view);
+        return true;
+    }
+#endif
+
+    private static CityView Prepare(CityManager city, KeyboardManager keyboard)
+    {
+        TextMeshProUGUI letter = keyboard != null ? keyboard.ScreenLetter : null;
+        Canvas canvas = letter != null ? letter.canvas : null;
         if (canvas == null) canvas = FindObjectOfType<Canvas>();
         if (canvas == null) return null;
         canvas = canvas.rootCanvas;
@@ -166,18 +201,18 @@ public class CityView : MonoBehaviour
         }
 
         // On the city's runner, so it keeps updating while the upgrade menus are open.
-        var view = city.Host.AddComponent<CityView>();
+        var view = city.Host.GetComponent<CityView>();
+        if (view == null) view = city.Host.AddComponent<CityView>();
         view._city = city;
         if (city.ViewSettings != null) view.Config = city.ViewSettings;
         view._canvas = canvas;
         view._background = background;
-        if (KeyboardManager.Instance != null && KeyboardManager.Instance.ScreenLetter != null)
-            view._font = KeyboardManager.Instance.ScreenLetter.font;
-        view.Build();
+        if (letter != null) view._font = letter.font;
         return view;
     }
 
-    private void Build()
+    // Makes the objects. Nothing here may depend on the game running: it's also used to put them in the scene.
+    private void BuildObjects()
     {
         // An invisible rect that matches the laptop screen.
         _monitorArea = PlaceholderShapes.AddEmpty(_background, "Monitor Area", Vector2.zero);
@@ -185,18 +220,18 @@ public class CityView : MonoBehaviour
         _monitorArea.anchorMax = StreakBackground.DesktopMax;
         _monitorArea.offsetMin = _monitorArea.offsetMax = Vector2.zero;
 
-        BuildCityButton();
+        if (_city.CityButton == null) _city.CityButton = MakeCityButton();
 
         // All the city's UI in one object, right above MainGame and below the upgrade screens, so the
         // upgrade screens cover it (power-ups, notifications) like the rest of the clicker screen.
         Transform mainGame = _canvas.transform.Find("MainGame");
-        _uiRoot = NewRect(_canvas.transform, "City UI (runtime)");
+        _uiRoot = NewRect(_canvas.transform, "City UI");
         Stretch(_uiRoot);
         _uiRoot.SetSiblingIndex(mainGame != null ? mainGame.GetSiblingIndex() + 1 : _canvas.transform.childCount - 1);
 
         // The city view lives on an in-game phone that fills the screen (see "NPC: City view screen").
         RectTransform screen = BuildPhone();
-        _root = NewRect(screen, "City View (placeholder)");
+        _root = NewRect(screen, "City View");
         _root.anchorMin = new Vector2(0f, ControllerShare);
         _root.anchorMax = Vector2.one;
         _root.offsetMin = _root.offsetMax = Vector2.zero;
@@ -205,8 +240,6 @@ public class CityView : MonoBehaviour
         _root.gameObject.AddComponent<RectMask2D>();
 
         _street = StreetView.Create(_city, _root);
-        _street.Toast = ShowToast;
-        _street.Font = _font;
 
         _header = NewText(_root, "Header", 30, TextAlignmentOptions.Top);
         _header.rectTransform.anchorMin = new Vector2(0f, 1f);
@@ -238,39 +271,99 @@ public class CityView : MonoBehaviour
         BuildPopupAndToast();
 
         _phoneHolder.gameObject.SetActive(false);
+    }
+
+    // Hooks the objects up to the game: buttons, events, and everything that starts out hidden.
+    // (So it doesn't matter if something was left switched on in the scene to look at it.)
+    private void Connect()
+    {
+        if (_placed) _street = StreetView.Create(_city, _root);
+        _street.Toast = ShowToast;
+        _street.Font = _font;
+
+        Button cityButton = _city.CityButton;
+        OnClick(cityButton, _city.OpenCity);
+        if (cityButton != null)
+        {
+            _cityButtonGroup = cityButton.GetComponent<CanvasGroup>();
+            if (_cityButtonGroup == null) _cityButtonGroup = cityButton.gameObject.AddComponent<CanvasGroup>();
+            if (_placed && _city.ArrangeFooterButtons) FitFooter((RectTransform)cityButton.transform);
+        }
+        OnClick(_mapButton, ToggleMap);
+        OnClick(_backButton, Close);
+        OnClick(_minimapButton, OpenMap);
+        OnClick(_closeMapButton, CloseMap);
+        OnClick(_popupButton, () =>
+        {
+            _popup.gameObject.SetActive(false);
+            _city.MoveToNextCity();
+        });
+
+        if (KeyboardManager.Instance != null)
+        {
+            foreach (GameObject key in KeyboardManager.Instance.KeyList)
+                if (key != null && key.transform is RectTransform rt) _keys.Add(rt);
+        }
+        EnemyController.ProtestStarted += OnProtestStarted;
+        EnemyController.DataStolen += OnDataStolen;
+        Boosts.Started += OnBoostStarted;
+
+        _phoneHolder.gameObject.SetActive(false);
+        _bigMap.gameObject.SetActive(false);
+        _popup.gameObject.SetActive(false);
+        foreach (Image back in _boostBacks) if (back != null) back.gameObject.SetActive(false);
+        _toastGroup.alpha = 0f;
 
         if (_city.Map != null) BuildCity();
     }
 
+    private static void OnClick(Button button, UnityEngine.Events.UnityAction action)
+    {
+        if (button != null) button.onClick.AddListener(action);
+    }
 
     // The "City" button in the footer, in a row with Hack and Automate (see "NPC: City view screen").
     // CityManager's City Button slot can hold a button made in the scene instead; then it's only hooked up.
-    private void BuildCityButton()
+    private Button MakeCityButton()
     {
-        Button button = _city.CityButton;
-        if (button == null)
+        Transform mainGame = _canvas.transform.Find("MainGame");
+        RectTransform hack = FindChild(mainGame, "CodeUpgradeScreenButton");
+        RectTransform automate = FindChild(mainGame, "AIUpgradeScreenButton");
+        if (hack == null)
         {
-            Transform mainGame = _canvas.transform.Find("MainGame");
-            RectTransform hack = FindChild(mainGame, "CodeUpgradeScreenButton");
-            RectTransform automate = FindChild(mainGame, "AIUpgradeScreenButton");
-            if (hack == null)
+            Debug.LogWarning("City view: no CodeUpgradeScreenButton under MainGame to copy, so there is no City button. Put a button in CityManager's City Button slot.");
+            return null;
+        }
+        GameObject copy = Instantiate(hack.gameObject, hack.parent, false);
+        copy.name = "CityScreenButton";
+        copy.transform.SetSiblingIndex(hack.GetSiblingIndex() + 1);
+        var animator = copy.GetComponent<Animator>();   // the Hack button's old pulse
+        if (animator != null)
+        {
+            if (Application.isPlaying) Destroy(animator); else DestroyImmediate(animator);
+        }
+        var button = copy.GetComponent<Button>();
+        if (button == null) button = copy.AddComponent<Button>();
+        button.onClick = new Button.ButtonClickedEvent(); // drops the copied "open the Hack menu"
+        TextMeshProUGUI label = copy.GetComponentInChildren<TextMeshProUGUI>(true);
+        if (label != null) label.text = "City";
+        if (_city.ArrangeFooterButtons) ArrangeFooter(hack, (RectTransform)copy.transform, automate);
+        return button;
+    }
+
+    // Buttons placed in the scene stay where they are, unless the row is wider than this screen.
+    private void FitFooter(RectTransform city)
+    {
+        RectTransform hack = FindChild(city.parent, "CodeUpgradeScreenButton");
+        RectTransform automate = FindChild(city.parent, "AIUpgradeScreenButton");
+        if (hack == null || automate == null) return;
+        float edge = ((RectTransform)_canvas.transform).rect.width * 0.5f;
+        foreach (RectTransform button in new[] { hack, city, automate })
+            if (Mathf.Abs(button.anchoredPosition.x) + button.rect.width * Mathf.Abs(button.localScale.x) * 0.5f > edge)
             {
-                Debug.LogWarning("City view: no CodeUpgradeScreenButton under MainGame to copy, so there is no City button. Put a button in CityManager's City Button slot.");
+                ArrangeFooter(hack, city, automate);
                 return;
             }
-            GameObject copy = Instantiate(hack.gameObject, hack.parent, false);
-            copy.name = "CityScreenButton (placeholder)";
-            copy.transform.SetSiblingIndex(hack.GetSiblingIndex() + 1);
-            button = copy.GetComponent<Button>();
-            if (button == null) button = copy.AddComponent<Button>();
-            button.onClick = new Button.ButtonClickedEvent(); // drops the copied "open the Hack menu"
-            TextMeshProUGUI label = copy.GetComponentInChildren<TextMeshProUGUI>(true);
-            if (label != null) label.text = "City";
-            if (_city.ArrangeFooterButtons) ArrangeFooter(hack, (RectTransform)copy.transform, automate);
-        }
-        button.onClick.AddListener(_city.OpenCity);
-        _cityButtonGroup = button.GetComponent<CanvasGroup>();
-        if (_cityButtonGroup == null) _cityButtonGroup = button.gameObject.AddComponent<CanvasGroup>();
     }
 
     private static RectTransform FindChild(Transform parent, string name)
@@ -305,7 +398,7 @@ public class CityView : MonoBehaviour
     // and a home bar under the screen. Returns the screen.
     private RectTransform BuildPhone()
     {
-        _phoneHolder = NewRect(_uiRoot, "City Phone (placeholder)");
+        _phoneHolder = NewRect(_uiRoot, "City Phone");
         Stretch(_phoneHolder);
         _phoneDim = _phoneHolder.gameObject.AddComponent<Image>();
         _phoneDim.color = new Color(0f, 0f, 0f, Config.BackgroundDim);
@@ -360,14 +453,8 @@ public class CityView : MonoBehaviour
 
     private void BuildController(RectTransform screen)
     {
-        if (KeyboardManager.Instance != null)
-        {
-            foreach (GameObject key in KeyboardManager.Instance.KeyList)
-                if (key != null && key.transform is RectTransform rt) _keys.Add(rt);
-        }
-
         // The joystick and buttons on the bottom of the phone screen.
-        _controller = NewRect(screen, "City Controller (placeholder)");
+        _controller = NewRect(screen, "City Controller");
         _controller.anchorMin = Vector2.zero;
         _controller.anchorMax = new Vector2(1f, ControllerShare);
         _controller.offsetMin = _controller.offsetMax = Vector2.zero;
@@ -383,7 +470,7 @@ public class CityView : MonoBehaviour
         Image mapButton = PlaceholderShapes.AddImage(_controller, "Map Button", PlaceholderShapes.Square, new Color(0.25f, 0.5f, 0.8f), new Vector2(200f, 140f), Vector2.zero);
         mapButton.raycastTarget = true;
         mapButton.rectTransform.anchorMin = mapButton.rectTransform.anchorMax = new Vector2(0.62f, 0.5f);
-        mapButton.gameObject.AddComponent<Button>().onClick.AddListener(ToggleMap);
+        _mapButton = mapButton.gameObject.AddComponent<Button>();
         TextMeshProUGUI mapText = NewText(mapButton.transform, "Text", 44, TextAlignmentOptions.Center);
         mapText.text = "MAP";
         Stretch(mapText.rectTransform);
@@ -391,7 +478,7 @@ public class CityView : MonoBehaviour
         Image backButton = PlaceholderShapes.AddImage(_controller, "Back Button", PlaceholderShapes.Square, new Color(0.75f, 0.2f, 0.25f), new Vector2(200f, 140f), Vector2.zero);
         backButton.raycastTarget = true;
         backButton.rectTransform.anchorMin = backButton.rectTransform.anchorMax = new Vector2(0.85f, 0.5f);
-        backButton.gameObject.AddComponent<Button>().onClick.AddListener(Close);
+        _backButton = backButton.gameObject.AddComponent<Button>();
         TextMeshProUGUI backText = NewText(backButton.transform, "Text", 44, TextAlignmentOptions.Center);
         backText.text = "BACK";
         Stretch(backText.rectTransform);
@@ -400,7 +487,7 @@ public class CityView : MonoBehaviour
     private void BuildPopupAndToast()
     {
         // "No humans left" prompt: dims the whole game so the only thing left to do is move on.
-        _popup = NewRect(_uiRoot, "No Humans Left (placeholder)");
+        _popup = NewRect(_uiRoot, "No Humans Left");
         Stretch(_popup);
         var dim = _popup.gameObject.AddComponent<Image>();
         dim.color = new Color(0f, 0f, 0f, 0.7f);
@@ -415,11 +502,7 @@ public class CityView : MonoBehaviour
         text.rectTransform.offsetMax = new Vector2(-30f, -20f);
         Image button = PlaceholderShapes.AddImage(box.transform, "Move On", PlaceholderShapes.Square, new Color(0.2f, 0.65f, 0.3f), new Vector2(500f, 110f), new Vector2(0f, -120f));
         button.raycastTarget = true;
-        button.gameObject.AddComponent<Button>().onClick.AddListener(() =>
-        {
-            _popup.gameObject.SetActive(false);
-            _city.MoveToNextCity();
-        });
+        _popupButton = button.gameObject.AddComponent<Button>();
         TextMeshProUGUI buttonText = NewText(button.transform, "Text", 38, TextAlignmentOptions.Center);
         buttonText.text = "Next city";
         _popupButtonText = buttonText;
@@ -427,7 +510,7 @@ public class CityView : MonoBehaviour
         _popup.gameObject.SetActive(false);
 
         // Short messages, on the same see-through box as the other notifications.
-        Image toastBox = PlaceholderShapes.AddImage(_uiRoot, "City Toast (placeholder)", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
+        Image toastBox = PlaceholderShapes.AddImage(_uiRoot, "City Toast", PlaceholderShapes.Square, WindowBack, new Vector2(900f, 80f), Vector2.zero);
         toastBox.raycastTarget = false;
         AddBorder(toastBox.rectTransform, new Color(1f, 0.92f, 0.3f, 0.8f), 3f);
         _toastBox = toastBox.rectTransform;
@@ -451,10 +534,11 @@ public class CityView : MonoBehaviour
         _minimap = frame.rectTransform;
         _minimap.anchorMin = _minimap.anchorMax = _minimap.pivot = new Vector2(1f, 1f);
         _minimap.anchoredPosition = new Vector2(-12f, -72f);
-        frame.gameObject.AddComponent<Button>().onClick.AddListener(OpenMap);
+        _minimapButton = frame.gameObject.AddComponent<Button>();
 
         Image mask = PlaceholderShapes.AddImage(_minimap, "Mask", PlaceholderShapes.Circle, new Color(0.08f, 0.09f, 0.11f, 1f), new Vector2(MinimapSize, MinimapSize), Vector2.zero);
         mask.gameObject.AddComponent<Mask>().showMaskGraphic = true;
+        _minimapMask = mask.rectTransform;
 
         RectTransform inner = NewRect(mask.transform, "Map");
         Stretch(inner);
@@ -520,7 +604,7 @@ public class CityView : MonoBehaviour
         close.raycastTarget = true;
         close.rectTransform.anchorMin = close.rectTransform.anchorMax = close.rectTransform.pivot = new Vector2(1f, 1f);
         close.rectTransform.anchoredPosition = new Vector2(-6f, -4f);
-        close.gameObject.AddComponent<Button>().onClick.AddListener(CloseMap);
+        _closeMapButton = close.gameObject.AddComponent<Button>();
         TextMeshProUGUI x = NewText(close.transform, "X", 36, TextAlignmentOptions.Center);
         x.text = "X";
         Stretch(x.rectTransform);
@@ -531,12 +615,10 @@ public class CityView : MonoBehaviour
     // The layer the ads and "!" windows pop up on, and the power-up timers.
     private void BuildBannerAndBoosts()
     {
-        _adLayer = NewRect(_uiRoot, "Notifications (placeholder)");
+        _adLayer = NewRect(_uiRoot, "Notifications");
         Stretch(_adLayer);
-        EnemyController.ProtestStarted += OnProtestStarted;
-        EnemyController.DataStolen += OnDataStolen;
 
-        _boostBar = NewRect(_uiRoot, "Power-ups (placeholder)");
+        _boostBar = NewRect(_uiRoot, "Power-ups");
         _boostBar.sizeDelta = new Vector2(700f, 54f);
         for (int i = 0; i < Boosts.Names.Length; i++)
         {
@@ -546,15 +628,18 @@ public class CityView : MonoBehaviour
             text.color = new Color(0.08f, 0.08f, 0.1f);
             Stretch(text.rectTransform);
             back.gameObject.SetActive(false);
-            _boostPills.Add((back, text));
+            _boostBacks.Add(back);
+            _boostTexts.Add(text);
         }
-        Boosts.Started += _ => PunchBoostBar();
     }
+
+    private void OnBoostStarted(BoostType type) => PunchBoostBar();
 
     private void OnDestroy()
     {
         EnemyController.ProtestStarted -= OnProtestStarted;
         EnemyController.DataStolen -= OnDataStolen;
+        Boosts.Started -= OnBoostStarted;
     }
 
     private void OnProtestStarted()
@@ -900,7 +985,7 @@ public class CityView : MonoBehaviour
     {
         if (_city == null) return;
         if (_dirty && _city.Model != null) RefreshDistricts();
-        if (_root != null && !Mathf.Approximately(_root.anchorMin.y, ControllerShare))
+        if (!_placed && _root != null && !Mathf.Approximately(_root.anchorMin.y, ControllerShare))
         {
             _root.anchorMin = new Vector2(0f, ControllerShare);
             _controller.anchorMax = new Vector2(1f, ControllerShare);
@@ -915,11 +1000,12 @@ public class CityView : MonoBehaviour
 
         bool any = false;
         float x = 0f;
-        for (int i = 0; i < _boostPills.Count; i++)
+        for (int i = 0; i < _boostBacks.Count; i++)
         {
             var type = (BoostType)i;
             bool on = Boosts.IsActive(type);
-            var (back, text) = _boostPills[i];
+            Image back = _boostBacks[i];
+            TextMeshProUGUI text = _boostTexts[i];
             if (back.gameObject.activeSelf != on) back.gameObject.SetActive(on);
             if (!on) continue;
             any = true;

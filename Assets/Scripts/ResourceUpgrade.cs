@@ -12,6 +12,7 @@ public abstract class ResourceUpgrade : ScriptableObject
     public bool isLast = false;
 
     public string Title;
+    public int Level = 0;
     public BigDouble OrignalUpgradeCost = 100;
     public BigDouble CurrentUpgradeCost = 100;
     public BigDouble CostIncreaseMultiplierPerPurchase = 0.05f; // Cost increases by 5% each purchase

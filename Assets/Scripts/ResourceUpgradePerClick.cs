@@ -9,7 +9,10 @@ using UnityEngine.SceneManagement;
 public class ResourceUpgradePerClick : ResourceUpgrade
 {
     // Implementation of abstract method: Adds value to manual click strength
-    public override void ApplyUpgrade() {
+    public override void ApplyUpgrade()
+    {
+        Level += 1;
+
         GameManager.instance.ResourcePerClickUpgrade += UpgradeAmount;
         SoundManager.PlaySound(SoundType.UPGRADE);
 

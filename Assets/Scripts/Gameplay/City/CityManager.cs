@@ -65,6 +65,11 @@ public class CityManager : MonoBehaviour
     [Header("Streets (walking around, kill items, protests, gravestones)")]
     public StreetView.Settings StreetSettings = new StreetView.Settings();
 
+    [Header("Objects in the scene")]
+    [Tooltip("The City Runner object, which keeps the city going and holds the City View. Empty: it's made when the game starts. " +
+             "AI Takeover > Place script-made objects in the scene fills it in.")]
+    public CityRunner SceneRunner;
+
     [Header("OpenStreetMap")]
     public string GeocodeUrl = "https://nominatim.openstreetmap.org/search";
     [Tooltip("Public OpenStreetMap servers, tried in order until one answers. The main one is often busy.")]
@@ -140,9 +145,13 @@ public class CityManager : MonoBehaviour
         Instance = this;
 
         // Runs the city from an object that the upgrade menus don't switch off (see CityRunner).
-        var host = new GameObject("City (runtime)");
-        host.transform.SetParent(RuntimeObjects.Root, false);
-        _runner = host.AddComponent<CityRunner>();
+        _runner = SceneRunner;
+        if (_runner == null)
+        {
+            var host = new GameObject("City Runner");
+            host.transform.SetParent(RuntimeObjects.Root, false);
+            _runner = host.AddComponent<CityRunner>();
+        }
         _runner.City = this;
         GameManager.UpgradeBought += OnUpgradeBought;
     }
@@ -151,7 +160,7 @@ public class CityManager : MonoBehaviour
     private void Demote()
     {
         GameManager.UpgradeBought -= OnUpgradeBought;
-        if (_runner != null) Destroy(_runner.gameObject);
+        if (_runner != null && _runner != SceneRunner) Destroy(_runner.gameObject);
         _runner = null;
         _duplicate = true;
         Debug.LogWarning($"There are two CityManager components in the scene. The one on \"{name}\" is not used: remove it " +
@@ -163,12 +172,12 @@ public class CityManager : MonoBehaviour
     {
         if (_duplicate) return;
         GameManager.UpgradeBought -= OnUpgradeBought;
-        if (_runner != null) Destroy(_runner.gameObject);
+        if (_runner != null && _runner != SceneRunner) Destroy(_runner.gameObject);
         if (Instance == this) Instance = null;
     }
 
     // The object that runs the city's every-frame work and timed routines.
-    public GameObject Host => _runner != null ? _runner.gameObject : gameObject;
+    public GameObject Host => _runner != null ? _runner.gameObject : SceneRunner != null ? SceneRunner.gameObject : gameObject;
 
     // Starts a timed routine that keeps going while the upgrade menus are open.
     public Coroutine Run(IEnumerator routine) => _runner != null ? _runner.StartCoroutine(routine) : StartCoroutine(routine);
@@ -250,9 +259,8 @@ public class CityManager : MonoBehaviour
             return;
         }
 
-        Canvas canvas = View.Canvas;
-        _picker = CityPicker.Create(canvas, View.Font);
-        if (View.UiRoot != null) _picker.transform.SetParent(View.UiRoot, false);
+        _picker = View.Picker != null ? View.Picker : CityPicker.Build(View.UiRoot, View.Font);
+        _picker.Connect();
         _picker.Chosen += choice => { if (!_loading) Run(Load(choice)); };
         if (Campaign) StartStage(_restore != null && NycCampaign.Stage(_restore.Stage, out _, out _) != null ? _restore.Stage : 0);
     }
