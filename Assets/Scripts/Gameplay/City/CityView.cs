@@ -71,6 +71,8 @@ public class CityView : MonoBehaviour
         public float AlertAfterSeconds = 300f;
         [Tooltip("...and at least this share of the humans left in the open areas are protesting.")]
         [Range(0f, 1f)] public float AlertShare = 0.75f;
+        [Tooltip("Seconds the uprising message stays (when everyone left protests at the end of a map).")]
+        public float UprisingMessageSeconds = 12f;
         [Tooltip("At most this many \"!\" windows at once.")]
         public int MaxAlertWindows = 2;
         [Tooltip("Seconds between two \"!\" windows.")]
@@ -644,7 +646,7 @@ public class CityView : MonoBehaviour
 
     private void OnProtestStarted()
     {
-        if (_city == null) return;
+        if (_city == null || _city.UprisingActive) return;
         if (IsOpen)
         {
             ShowToast("Protest detected! Check the map");
@@ -1149,6 +1151,41 @@ public class CityView : MonoBehaviour
         PlaceRandomly(ad, size);
     }
 
+    // The end of a map: everyone left protests. A bigger message in the middle of the screen with a special
+    // frame: a thick gold frame and a red one around it, flashing, and the window shakes as it appears.
+    public void ShowUprising(int humans)
+    {
+        if (_adLayer == null) return;
+        Vector2 size = new Vector2(780f, 380f);
+        RectTransform window = MakeWindow("Uprising", "UPRISING", size, new Color(0.8f, 0.05f, 0.08f), Config.UprisingMessageSeconds, 36f, out RectTransform body);
+        TextMeshProUGUI text = NewText(body, "Message", 40, TextAlignmentOptions.Center);
+        text.text = $"<b>All {humans} humans left are protesting!</b>\n<size=80%>Open City and stop them before they take all your data.</size>";
+        Stretch(text.rectTransform);
+        text.rectTransform.offsetMin = new Vector2(30f, 20f);
+        text.rectTransform.offsetMax = new Vector2(-30f, -14f);
+
+        Color gold = new Color(1f, 0.82f, 0.2f), red = new Color(1f, 0.1f, 0.1f);
+        RectTransform goldFrame = AddBorder(window, gold, 10f);
+        RectTransform outside = NewRect(window, "Outer Edge");
+        outside.anchorMin = Vector2.zero;
+        outside.anchorMax = Vector2.one;
+        outside.offsetMin = new Vector2(-10f, -10f);
+        outside.offsetMax = new Vector2(10f, 10f);
+        RectTransform redFrame = AddBorder(outside, red, 5f);
+        foreach (Image edge in goldFrame.GetComponentsInChildren<Image>())
+            edge.DOColor(Color.white, 0.3f).SetLoops(-1, LoopType.Yoyo).SetTarget(window);
+        foreach (Image edge in redFrame.GetComponentsInChildren<Image>())
+            edge.DOColor(new Color(0.35f, 0f, 0f), 0.3f).SetLoops(-1, LoopType.Yoyo).SetTarget(window);
+        window.DOShakeAnchorPos(0.6f, 18f, 25).SetDelay(0.25f).SetTarget(window);
+
+        window.GetComponent<Button>().onClick.AddListener(() =>
+        {
+            if (Config.TapOpensCity) _city.OpenCity();
+            CloseWindow(window);
+        });
+        window.anchoredPosition = new Vector2(0f, _adLayer.rect.height * 0.08f);
+    }
+
     // Small "!" windows keep popping up over the clicker screen while anyone is protesting.
     private void UpdateAlerts(float dt)
     {
@@ -1186,6 +1223,7 @@ public class CityView : MonoBehaviour
     {
         if (_city.Model == null || _street == null) return false;
         int protesters = _street.ProtesterCount;
+        if (protesters > 0 && _city.UprisingActive) return true;
         if (protesters == 0 || _street.OldestProtestSeconds < Config.AlertAfterSeconds) return false;
         int alive = 0;
         foreach (CityDistrict d in _city.Model.Districts) if (d.Unlocked) alive += d.Alive;
@@ -1378,7 +1416,7 @@ public class CityView : MonoBehaviour
 
     // A thin frame of four bars just outside the box. (Unity's Outline effect can't be used for this: it draws
     // four solid copies of the whole box behind it, so a see-through box stops being see-through.)
-    private static void AddBorder(RectTransform box, Color color, float thickness)
+    private static RectTransform AddBorder(RectTransform box, Color color, float thickness)
     {
         var frame = NewRect(box, "Border");
         frame.anchorMin = Vector2.zero;
@@ -1396,6 +1434,7 @@ public class CityView : MonoBehaviour
             r.anchoredPosition = Vector2.zero;
             r.sizeDelta = horizontal ? new Vector2(thickness * 2f, thickness) : new Vector2(thickness, 0f);
         }
+        return frame;
     }
 
     private RectTransform NewLayer(string name)

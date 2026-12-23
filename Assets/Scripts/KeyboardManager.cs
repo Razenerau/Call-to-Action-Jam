@@ -52,8 +52,10 @@ public class KeyboardManager : MonoBehaviour
     public float StreakMaxSeconds = 4f;
     [Tooltip("The thin bar under the streak that shows the time left.")]
     public bool ShowStreakTimerBar = true;
-    [Tooltip("Played when the timer runs out, slowing down as it plays. Empty: the tier-up sound is used.")]
+    [Tooltip("Played when the timer runs out and the streak drops a tier (SFX/Timeout Streak). Empty: the tier-up sound, slowed down.")]
     public AudioClip TierDownSound;
+    [Tooltip("Also slow the timeout sound down while it plays.")]
+    public bool SlowDownTierDownSound = false;
     public float TierDownVolume = 1f;
     [Tooltip("The fill of the Streak Timer bar in the scene. Empty: the bar is made when the game starts. " +
              "AI Takeover > Place script-made objects in the scene fills it in.")]
@@ -75,8 +77,11 @@ public class KeyboardManager : MonoBehaviour
     private const string DefaultTierUpSoundPath = "Assets/SFX/Streak - Tier 1-5.mp3";
 
     // Fills in the tier sound the first time, so it works without setting anything up.
+    private const string DefaultTierDownSoundPath = "Assets/SFX/Timeout Streak.mp3";
+
     private void OnValidate()
     {
+        if (SoundManager.FillClip(ref TierDownSound, DefaultTierDownSoundPath)) SoundManager.MarkChanged(this);
         if (TierUpSound != null && MaxTierUpSound != null) return;
         AudioClip clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(DefaultTierUpSoundPath);
         if (clip == null) return;
@@ -229,7 +234,8 @@ public class KeyboardManager : MonoBehaviour
     // The timer ran out: one tier down, with a sound that slows down.
     private void OnTierDown()
     {
-        SoundManager.PlayClipSlowingDown(TierDownSound != null ? TierDownSound : TierUpSound, TierDownVolume);
+        if (TierDownSound != null && !SlowDownTierDownSound) SoundManager.PlayClip(TierDownSound, TierDownVolume);
+        else SoundManager.PlayClipSlowingDown(TierDownSound != null ? TierDownSound : TierUpSound, TierDownVolume);
         if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         if (_streak.Count == 0)
         {

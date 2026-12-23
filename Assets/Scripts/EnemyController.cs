@@ -37,8 +37,11 @@ public class EnemyController : MonoBehaviour
     [Tooltip("Seconds from one protest to the next, picked at random between the two.")]
     public float MinSecondsBetweenProtests = 180f;
     public float MaxSecondsBetweenProtests = 300f;
-    [Tooltip("The clock to the next protest only runs while nobody is protesting.")]
+    [Tooltip("The clock to the next protest only runs while fewer protests are going on than the city allows " +
+             "(1 at first, more as areas unlock: CityManager's Areas Per Extra Protest).")]
     public bool WaitForProtestToEnd = true;
+    [Tooltip("At most this share of the player's data can be stolen per second, however many protest (the uprising at the end).")]
+    [Range(0f, 1f)] public float MaxStolenSharePerSecond = 0.25f;
     [Tooltip("Old rolls only: seconds between protest rolls. Each roll starts a protest with a chance that follows SpawnRate.")]
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
@@ -152,7 +155,7 @@ public class EnemyController : MonoBehaviour
             CityManager city = CityManager.Instance;
             if (city == null || !city.CityAvailable || city.View == null || city.View.Street == null) return;
             if (_nextProtest < 0f) _nextProtest = NextProtestWait();
-            if (WaitForProtestToEnd && city.View.Street.ProtesterCount > 0) return;
+            if (WaitForProtestToEnd && city.View.Street.ActiveProtestGroups >= city.MaxProtestsAtOnce) return;
             _nextProtest -= dt;
             if (_nextProtest > 0f) return;
             _nextProtest = NextProtestWait();
@@ -190,6 +193,21 @@ public class EnemyController : MonoBehaviour
             return;
         }
         StartProtest();
+    }
+
+    // The end of a map: every human still alive, in every area, protests at once. Returns how many.
+    public int StartUprising()
+    {
+        CityManager city = CityManager.Instance;
+        if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
+        int joined = 0;
+        for (int d = 0; d < city.Model.Districts.Count; d++)
+        {
+            CityDistrict district = city.Model.Districts[d];
+            if (district.Unlocked && district.InCity > 0) joined += city.View.Street.StartGroupProtest(d, district.InCity);
+        }
+        if (joined > 0) ProtestStarted?.Invoke();
+        return joined;
     }
 
     // Starts a protest now: a group of humans of an unlocked district start stealing data together.
@@ -290,7 +308,9 @@ public class EnemyController : MonoBehaviour
             return;
         }
 
-        EachEnemyRate = GameManager.instance.CurrentResourceCount * StealPerSecond;
+        // Each protester steals StealPerSecond of the data, but all of them together no more than MaxStolenSharePerSecond.
+        int protesters = Mathf.Max(1, street.ProtesterCount);
+        EachEnemyRate = GameManager.instance.CurrentResourceCount * Mathf.Min(StealPerSecond, MaxStolenSharePerSecond / protesters);
         BigDouble stolenPerEnemy = EachEnemyRate * dt;
         int stealing = street.Steal(stolenPerEnemy);
         ReductionRate = stolenPerEnemy * stealing;

@@ -43,6 +43,12 @@ public class CityManager : MonoBehaviour
     public int ProtestSizeFirstArea = 3;
     [Tooltip("How many protest together once every area of the map is open. Areas in between go up step by step.")]
     public int ProtestSizeLastArea = 15;
+    [Tooltip("Only 1 protest at a time while the first area is open; one more is allowed for every this many areas unlocked.")]
+    public int AreasPerExtraProtest = 2;
+    [Tooltip("Once every area is open, all the humans still alive protest at once (with \"!\" windows and a special message).")]
+    public bool UprisingWhenAllOpen = true;
+    [Tooltip("Seconds after the last area opens before everyone protests.")]
+    public float UprisingDelay = 6f;
 
     [Header("Districts")]
     [Tooltip("Data to mine in a neighborhood (after arriving) to unlock the second district. The first is open from the start.")]
@@ -64,6 +70,10 @@ public class CityManager : MonoBehaviour
 
     [Header("Streets (walking around, kill items, protests, gravestones)")]
     public StreetView.Settings StreetSettings = new StreetView.Settings();
+
+    [Header("Ghost town ambience (areas with nobody left)")]
+    [Tooltip("In an area with no humans left the music fades out and the Extinct tracks play instead.")]
+    public GhostTownAmbience.Settings Ambience = new GhostTownAmbience.Settings();
 
     [Header("Objects in the scene")]
     [Tooltip("The City Runner object, which keeps the city going and holds the City View. Empty: it's made when the game starts. " +
@@ -153,8 +163,22 @@ public class CityManager : MonoBehaviour
             _runner = host.AddComponent<CityRunner>();
         }
         _runner.City = this;
+        GhostTownAmbience.Create(this, _runner.gameObject);
         GameManager.UpgradeBought += OnUpgradeBought;
     }
+
+#if UNITY_EDITOR
+    // Fills empty sound slots with the sounds in the SFX folder.
+    private void OnValidate()
+    {
+        bool changed = SoundManager.FillClip(ref StreetSettings.ExplosionSound, "Assets/SFX/small NPC explosion.mp3");
+        changed |= SoundManager.FillClip(ref StreetSettings.ChainExplosionSound, "Assets/SFX/Chained Explosion.mp3");
+        if (Ambience.Tracks == null || Ambience.Tracks.Length < 4) System.Array.Resize(ref Ambience.Tracks, 4);
+        for (int i = 0; i < Ambience.Tracks.Length; i++)
+            changed |= SoundManager.FillClip(ref Ambience.Tracks[i], $"Assets/SFX/Dead City Ambience/Extinct {i + 1}.mp3");
+        if (changed) SoundManager.MarkChanged(this);
+    }
+#endif
 
     // Turns this one into a stand-in that passes OpenCity on (another CityManager runs the city).
     private void Demote()
@@ -216,6 +240,22 @@ public class CityManager : MonoBehaviour
         Run(FirstProtest());
     }
 
+    // The whole map is open: a few seconds later every human still alive goes out to protest.
+    private IEnumerator Uprising()
+    {
+        float wait = UprisingDelay;
+        while (wait > 0f || !SceneTimer.timerIsRunning) { wait -= Time.deltaTime; yield return null; }
+        if (EnemyController.Instance == null || Model == null || View == null) yield break;
+        UprisingActive = true; // set first, so the usual "protest" notification stays quiet
+        int joined = EnemyController.Instance.StartUprising();
+        if (joined <= 0)
+        {
+            UprisingActive = false;
+            yield break;
+        }
+        View.ShowUprising(joined);
+    }
+
     // A few seconds after Key Loggers: a group of humans protests in the starting district.
     private IEnumerator FirstProtest()
     {
@@ -228,6 +268,13 @@ public class CityManager : MonoBehaviour
         if (EnemyController.Instance == null || Map == null) yield break;
         EnemyController.Instance.StartGroupProtest(Map.StartDistrict, ProtestSize);
     }
+
+    // How many protests may go on at once now: 1 at first, more as areas unlock.
+    public int MaxProtestsAtOnce => Model == null ? 1 : 1 + Mathf.Max(0, Model.UnlockedCount - 1) / Mathf.Max(1, AreasPerExtraProtest);
+
+    // Everyone left is protesting (the whole map is open).
+    public bool UprisingActive { get; private set; }
+    private bool _uprisingStarted;
 
     // How many humans protest together now: grows with every unlocked area, from ProtestSizeFirstArea
     // to ProtestSizeLastArea once the whole map is open.
@@ -306,6 +353,12 @@ public class CityManager : MonoBehaviour
         // One area at a time, with a pause between two.
         _unlockWait -= Time.deltaTime;
         if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1) > 0) _unlockWait = SecondsBetweenUnlocks;
+        if (UprisingWhenAllOpen && !_uprisingStarted && Model.AllUnlocked && CityAvailable && !_loading && View != null && View.Street != null)
+        {
+            _uprisingStarted = true;
+            Run(Uprising());
+        }
+        if (UprisingActive && View != null && View.Street != null && View.Street.ProtesterCount == 0) UprisingActive = false;
         if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
             View.ShowNoHumansLeft();
     }
@@ -578,6 +631,8 @@ public class CityManager : MonoBehaviour
         Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
+        _uprisingStarted = false;
+        UprisingActive = false;
 
         if (View != null) View.BuildCity();
     }

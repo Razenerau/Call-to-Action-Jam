@@ -88,6 +88,27 @@ public class SoundManager : MonoBehaviour
         source.pitch = 1f;
     }
 
+#if UNITY_EDITOR
+    // Editor only: fills an empty sound slot with the file at this path (for OnValidate). True if it did.
+    public static bool FillClip(ref AudioClip clip, string path)
+    {
+        if (clip != null) return false;
+        clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(path);
+        return clip != null;
+    }
+
+    // Editor only: marks the object (and its scene) changed after OnValidate filled something in.
+    public static void MarkChanged(MonoBehaviour owner)
+    {
+        UnityEditor.EditorApplication.delayCall += () =>
+        {
+            if (owner == null || Application.isPlaying) return;
+            UnityEditor.EditorUtility.SetDirty(owner);
+            if (owner.gameObject.scene.IsValid()) UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(owner.gameObject.scene);
+        };
+    }
+#endif
+
     private AudioSource AddExtraSource()
     {
         AudioSource main = AudioSource;

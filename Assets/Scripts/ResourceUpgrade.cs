@@ -24,6 +24,12 @@ public abstract class ResourceUpgrade : ScriptableObject
     // Abstract method: Every child class must define what actually happens when purchased
     public abstract void ApplyUpgrade();
 
+    // Buying it several times at once (Buy Max): child classes add it all up in one go.
+    public virtual void ApplyUpgrade(int times)
+    {
+        for (int i = 0; i < times; i++) ApplyUpgrade();
+    }
+
     // Runs automatically in the Unity Editor whenever values are changed in the Inspector
     private void OnValidate() {
         CurrentUpgradeCost = OrignalUpgradeCost;
