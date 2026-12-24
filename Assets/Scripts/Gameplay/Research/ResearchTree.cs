@@ -43,6 +43,8 @@ public class ResearchTree : MonoBehaviour
     public bool OpenMapForFirstPigeon = true;
     [Tooltip("Optional picture for placed pigeons on the big map. Empty: the placeholder pigeon.")]
     public Sprite PlacedPigeonIcon;
+    [Tooltip("Data per second each placed pigeon mines (bytes).")]
+    public double PigeonBytesPerSecond = 1;
     [Tooltip("Size of a placed pigeon on the big map (canvas units). Small enough for its spotting circle to show around it.")]
     public float PlacedPigeonIconSize = 44f;
     public Color SpotAreaColor = new Color(0.3f, 0.85f, 1f, 0.18f);
@@ -223,6 +225,18 @@ public class ResearchTree : MonoBehaviour
         return Mathf.Max(1, n);
     }
 
+    // All the pigeons this city can have: what every Deploy Drones item and bonus box gives.
+    public int PigeonsTotal
+    {
+        get
+        {
+            int n = 0;
+            foreach (ResearchItem item in Items)
+                if (item != null) n += item.Pigeons + BonusPigeons(item);
+            return n;
+        }
+    }
+
     // Pigeons earned but not placed on this city's map yet.
     public int PigeonsToPlace
     {
@@ -237,6 +251,7 @@ public class ResearchTree : MonoBehaviour
     {
         if (PigeonsToPlace <= 0) return;
         PlacedPigeons.Add(meters);
+        if (GameManager.instance != null) GameManager.instance.AddPassiveIncome(PigeonBytesPerSecond);
         PigeonPlaced?.Invoke(meters);
         Changed?.Invoke();
         SaveGame.SaveSoon();

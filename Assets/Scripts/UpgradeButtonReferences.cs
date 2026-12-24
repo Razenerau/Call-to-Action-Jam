@@ -19,8 +19,29 @@ public class UpgradeButtonReferences : MonoBehaviour
     public ResourceUpgrade ResourceUpgrade;
     
 
+    private bool _waitingForPigeons;
+
     private void Update()
     {
+        // Automate upgrades that need more active pigeons say how many instead of their price.
+        bool pigeons = ResourceUpgrade.HasEnoughPigeons;
+        if (!pigeons)
+        {
+            if (UpgradeButtonText != null)
+            {
+                int need = ResourceUpgrade.PigeonsRequired;
+                UpgradeButtonText.text = need == 1 ? "NEEDS 1 PIGEON" : $"NEEDS {need} PIGEONS";
+            }
+            _waitingForPigeons = true;
+            UpgradeButton.interactable = false;
+            BuyMaxButton.interactable = false;
+            return;
+        }
+        if (_waitingForPigeons)
+        {
+            _waitingForPigeons = false;
+            if (UpgradeButtonText != null) UpgradeButtonText.text = Adding.FormatBytes(ResourceUpgrade.CurrentUpgradeCost);
+        }
         if(ResourceUpgrade.CurrentUpgradeCost <= GameManager.instance.CurrentResourceCount)
         {
             UpgradeButton.interactable = true;

@@ -29,3 +29,5 @@ MonoBehaviour:
     exponent: -1
   UpgradeButtonText: 5,000,000 RPS
   UpgradeButtonDescription: 'Increase Data Per Second by '
+  PigeonsNeeded: 0
+  NeedsAllPigeons: 1

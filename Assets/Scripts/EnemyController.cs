@@ -84,7 +84,7 @@ public class EnemyController : MonoBehaviour
     [Tooltip("The first protest: this many humans...")]
     public int FirstProtestPeople = 2;
     [Tooltip("...this far (meters) from the first pigeon placed, picked at random between the two.")]
-    public float FirstProtestMinMeters = 25f, FirstProtestMaxMeters = 50f;
+    public float FirstProtestNearest = 10f, FirstProtestFarthest = 25f;
 
     // The protest settings for the Deploy Drones level done now, or null without a research tree.
     public DroneLevelProtests CurrentDroneProtests
@@ -303,7 +303,7 @@ public class EnemyController : MonoBehaviour
     {
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
-        int joined = city.View.Street.StartProtestNear(pigeon, FirstProtestMinMeters, FirstProtestMaxMeters, Mathf.Max(1, FirstProtestPeople), 3f);
+        int joined = city.View.Street.StartProtestNear(pigeon, FirstProtestNearest, FirstProtestFarthest, Mathf.Max(1, FirstProtestPeople), 3f);
         if (joined > 0) ProtestStarted?.Invoke();
         return joined;
     }

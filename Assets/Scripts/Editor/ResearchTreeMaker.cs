@@ -88,6 +88,7 @@ public static class ResearchTreeMaker
         GameObject boxPrefab = MakeBoxPrefab(made);
         PlaceInScene(items, boxPrefab, made);
         PlacePigeonBar(made);
+        PlacePigeonsActive(made);
         AssetDatabase.SaveAssets();
         Debug.Log(made.Count == 0 ? "The research tree is all there already."
                                   : "Research tree: made " + string.Join(", ", made) + ". Save the scene to keep it.");
@@ -456,6 +457,25 @@ public static class ResearchTreeMaker
             made.Add("the pigeon placement bar on the big map");
             EditorSceneManager.MarkSceneDirty(city.gameObject.scene);
         }
+    }
+
+    // The "PIGEONS ACTIVE" line at the top of the Automate screen, hooked up to the GameManager.
+    private static void PlacePigeonsActive(List<string> made)
+    {
+        GameManager game = Object.FindObjectOfType<GameManager>(true);
+        if (game == null || game.PigeonsActiveText != null) return;
+        GameObject automate = game.AutomateScreen;
+        if (automate == null) return;
+        TMP_FontAsset font = game.ResourceCountText != null ? game.ResourceCountText.font : null;
+        if (font == null)
+            foreach (string guid in AssetDatabase.FindAssets("PressStart2P t:TMP_FontAsset"))
+                font = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetDatabase.GUIDToAssetPath(guid));
+        TextMeshProUGUI text = GameManager.MakePigeonsActiveText(automate, font);
+        if (text == null) return;
+        game.PigeonsActiveText = text;
+        EditorUtility.SetDirty(game);
+        EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
+        made.Add("the PIGEONS ACTIVE line on the Automate screen");
     }
 
     private static bool UnderPigeonBar(Transform t)

@@ -67,6 +67,11 @@ public class GameManager : MonoBehaviour {
     public float PulseSpeed = 1.5f;
     [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton on the canvas are used, wherever they are.")]
     public RectTransform HackButton, AutomateButton;
+
+    [Header("Automate screen")]
+    [Tooltip("The line at the top of the Automate screen with the number of active pigeons (research tree only). " +
+             "Made by AI Takeover > Make research tree; empty: made when the game starts.")]
+    public TextMeshProUGUI PigeonsActiveText;
     private Vector3 _hackScale, _automateScale;
     private bool _hackPulsing, _automatePulsing;
 
@@ -81,6 +86,7 @@ public class GameManager : MonoBehaviour {
 
     // The data counter at the top of the screen (shaken when protesters steal data).
     public TextMeshProUGUI ResourceCountText => _resourceCountText;
+    public GameObject AutomateScreen => _AIUpgradeCanvas;
 
     // Awake runs before Start when the scene loads
     private void Awake()
@@ -261,6 +267,7 @@ public class GameManager : MonoBehaviour {
         }
         bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
         bool automateOpen = _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
+        if (automateOpen) UpdatePigeonsActive();
         Pulse(HackButton, hackOpen ? null : CodingUpgrades, ref _hackScale, ref _hackPulsing);
         Pulse(AutomateButton, automateOpen ? null : AIUpgrades, ref _automateScale, ref _automatePulsing);
         // The button of the open screen reads "Return" in red (see FooterButtonLook).
@@ -536,6 +543,62 @@ public class GameManager : MonoBehaviour {
         UpdateResourceUI();
     }
 
+    // "PIGEONS ACTIVE: n" at the top of the Automate screen, and how many are still waiting to be placed.
+    private void UpdatePigeonsActive()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree == null) return;
+        if (PigeonsActiveText == null) PigeonsActiveText = MakePigeonsActiveText(_AIUpgradeCanvas, _resourceCountText != null ? _resourceCountText.font : null);
+        if (PigeonsActiveText == null) return;
+        int active = tree.PlacedPigeons.Count, waiting = tree.PigeonsToPlace;
+        string text = $"PIGEONS ACTIVE: {active}";
+        if (waiting > 0) text += $"\n<size=60%>{waiting} more to place on the City map</size>";
+        if (PigeonsActiveText.text != text) PigeonsActiveText.text = text;
+    }
+
+    // The pigeons line at the top of the Automate screen's list (inside its Scroll View, above the upgrades).
+    // Also used by AI Takeover > Make research tree to put it in the scene. Finds the one already there first.
+    public static TextMeshProUGUI MakePigeonsActiveText(GameObject automateScreen, TMP_FontAsset font)
+    {
+        if (automateScreen == null) return null;
+        foreach (TextMeshProUGUI found in automateScreen.GetComponentsInChildren<TextMeshProUGUI>(true))
+            if (found.name == "Pigeons Active") return found;
+        Transform scroll = automateScreen.transform.Find("Scroll View");
+        Transform parent = scroll != null ? scroll : automateScreen.transform;
+        var go = new GameObject("Pigeons Active", typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.sizeDelta = new Vector2(-40f, 100f);
+        rt.anchoredPosition = new Vector2(0f, -10f);
+        var text = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.text = "PIGEONS ACTIVE: 0";
+        text.fontSize = 44f;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 16f;
+        text.fontSizeMax = 44f;
+        text.alignment = TextAlignmentOptions.Center;
+        text.color = new Color(0.3f, 0.85f, 1f);
+        text.raycastTarget = false;
+        return text;
+    }
+
+    // More passive income from now on (a placed pigeon): its own timer, counted in the data per second
+    // (so it's saved and mined while away like the Automate upgrades).
+    public void AddPassiveIncome(BigDouble amount)
+    {
+        if (amount <= 0) return;
+        if (ResourcePerSecondObjectToSpawn != null)
+        {
+            GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
+            timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = amount;
+        }
+        SimpleResourcePerSecondIncrease(amount);
+    }
+
     // Adds to the passive income per second value
     public void SimpleResourcePerSecondIncrease(BigDouble amount) {
         CurrentResourcePerSecond += amount;
@@ -568,6 +631,7 @@ public class GameManager : MonoBehaviour {
         BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
         BigDouble cost = upgrade.CurrentUpgradeCost, total = 0, left = CurrentResourceCount;
         int count = 0;
+        if (!upgrade.HasEnoughPigeons) return 0;
         while (count < most && left >= cost - 0.001f)
         {
             left -= cost;

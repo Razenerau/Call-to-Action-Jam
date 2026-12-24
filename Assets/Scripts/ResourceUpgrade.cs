@@ -20,6 +20,33 @@ public abstract class ResourceUpgrade : ScriptableObject
     public string UpgradeButtonText;
     [TextArea(3, 10)] // Gives multi-line text input field inside Unity Inspector
     public string UpgradeButtonDescription;
+
+    [Header("Pigeons (with the research tree)")]
+    [Tooltip("Pigeons that must be active (placed on the City map) before this can be bought. 0: none needed.")]
+    public int PigeonsNeeded = 0;
+    [Tooltip("On: every pigeon the city has must be active (for the last upgrade, AI Takeover).")]
+    public bool NeedsAllPigeons = false;
+
+    // How many active pigeons it takes now (never more than the city has). 0 without a research tree.
+    public int PigeonsRequired
+    {
+        get
+        {
+            ResearchTree tree = ResearchTree.Instance;
+            if (tree == null) return 0;
+            int total = tree.PigeonsTotal;
+            return NeedsAllPigeons ? total : Mathf.Min(PigeonsNeeded, total);
+        }
+    }
+
+    public bool HasEnoughPigeons
+    {
+        get
+        {
+            int need = PigeonsRequired;
+            return need <= 0 || (ResearchTree.Instance != null && ResearchTree.Instance.PlacedPigeons.Count >= need);
+        }
+    }
     
     // Abstract method: Every child class must define what actually happens when purchased
     public abstract void ApplyUpgrade();
