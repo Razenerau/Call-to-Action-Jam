@@ -1379,6 +1379,8 @@ public class CityView : MonoBehaviour
         if (IsMapOpen)
         {
             UpdateMarkers();
+            // The map may have opened while the phone was still sliding in: keep the title clear of MENU.
+            KeepClearOfMenu(_mapTitle);
             return;
         }
 

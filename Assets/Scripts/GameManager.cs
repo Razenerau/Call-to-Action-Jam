@@ -256,6 +256,8 @@ public class GameManager : MonoBehaviour {
             KeepInsideCanvas(_resourcePerSecondCountText);
             ShrinkToFit(_resourceCountText);
             ShrinkToFit(_resourcePerSecondCountText);
+            KeepInsideBox(_resourceCountText);
+            KeepInsideBox(_resourcePerSecondCountText);
         }
         if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
         if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
@@ -450,6 +452,39 @@ public class GameManager : MonoBehaviour {
         text.fontSizeMin = Mathf.Max(6f, text.fontSize * 0.5f);
         text.enableWordWrapping = false;
         text.enableAutoSizing = true;
+    }
+
+    // Keeps the text inside the picture of the box it sits on (its parent's Image, or else a sibling's): the
+    // margins grow until the text area ends this far (canvas units) inside the box's edges. Works with
+    // mirrored or scaled parents, since it measures in the text's own space.
+    public static void KeepInsideBox(TMP_Text text, float padding = 16f)
+    {
+        if (text == null || text.transform.parent == null) return;
+        UnityEngine.UI.Image box = text.transform.parent.GetComponent<UnityEngine.UI.Image>();
+        if (box == null)
+            foreach (Transform sibling in text.transform.parent)
+                if (sibling != text.transform && sibling.TryGetComponent(out UnityEngine.UI.Image image) && image.enabled) { box = image; break; }
+        if (box == null) return;
+        RectTransform rt = text.rectTransform;
+        var corners = new Vector3[4];
+        box.rectTransform.GetWorldCorners(corners);
+        float boxMin = float.MaxValue, boxMax = float.MinValue;
+        foreach (Vector3 corner in corners)
+        {
+            float x = rt.InverseTransformPoint(corner).x;
+            boxMin = Mathf.Min(boxMin, x);
+            boxMax = Mathf.Max(boxMax, x);
+        }
+        // Canvas units to the text's own units.
+        Vector3 a = rt.InverseTransformPoint(text.canvas != null ? text.canvas.rootCanvas.transform.TransformPoint(Vector3.zero) : Vector3.zero);
+        Vector3 b = rt.InverseTransformPoint(text.canvas != null ? text.canvas.rootCanvas.transform.TransformPoint(Vector3.right) : Vector3.right);
+        float pad = padding * Mathf.Max(0.0001f, Mathf.Abs(b.x - a.x));
+        Rect area = rt.rect;
+        Vector4 margin = text.margin;
+        margin.x = Mathf.Max(margin.x, boxMin + pad - area.xMin);
+        margin.z = Mathf.Max(margin.z, area.xMax - (boxMax - pad));
+        if (area.width - margin.x - margin.z < area.width * 0.3f) return;   // the box is far smaller: leave it
+        text.margin = margin;
     }
 
     public static void KeepInsideCanvas(TMP_Text text, float padding = 12f)
