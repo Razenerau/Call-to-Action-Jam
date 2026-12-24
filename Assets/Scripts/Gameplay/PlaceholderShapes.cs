@@ -62,6 +62,35 @@ public static class PlaceholderShapes
         }
     }
 
+    // Blocky pixel-art discs and rings of any size (n pixels across, white, sharp when stretched), made once each.
+    // A ring is `thickness` pixels wide.
+    private static readonly System.Collections.Generic.Dictionary<string, Sprite> _pixelShapes =
+        new System.Collections.Generic.Dictionary<string, Sprite>();
+
+    public static Sprite PixelDisc(int n) => PixelShape($"Pixel Disc {n}", n, 0);
+    public static Sprite PixelRing(int n, int thickness) => PixelShape($"Pixel Ring {n}-{thickness}", n, thickness);
+
+    private static Sprite PixelShape(string name, int n, int thickness)
+    {
+        if (_pixelShapes.TryGetValue(name, out Sprite made) && made != null) return made;
+        var tex = new Texture2D(n, n, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = name };
+        var pixels = new Color32[n * n];
+        float outer = n * 0.5f, inner = thickness > 0 ? outer - thickness : -1f;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+            {
+                float dx = x + 0.5f - outer, dy = y + 0.5f - outer, d = Mathf.Sqrt(dx * dx + dy * dy);
+                bool on = d <= outer && d > inner;
+                pixels[y * n + x] = new Color32(255, 255, 255, (byte)(on ? 255 : 0));
+            }
+        tex.SetPixels32(pixels);
+        tex.Apply();
+        made = Sprite.Create(tex, new Rect(0, 0, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+        made.name = name;
+        _pixelShapes[name] = made;
+        return made;
+    }
+
     // Soft edge, roughly one texel wide.
     private static float Edge(float signedDistance) => Mathf.Clamp01(signedDistance * Size + 0.5f);
 

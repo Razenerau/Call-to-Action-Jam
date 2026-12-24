@@ -65,8 +65,15 @@ public class CityView : MonoBehaviour
         public bool UnlockNotifications = true;
         [Tooltip("A window when a protest starts while you're on the clicker screen.")]
         public bool ProtestNotifications = true;
-        [Tooltip("While data is stolen: the counter shakes and a red \"-amount\" falls out of it.")]
+        [Tooltip("While data is stolen: the counter shakes and a red \"-amount\" floats away from it.")]
         public bool StolenDataEffects = true;
+        [Tooltip("Where the red \"-amount\" appears: its right end this far from the left end of the data counter " +
+                 "(x: right +, y: up +), so it stays clear of the data per second counter under it.")]
+        public Vector2 StolenNumberOffset = new Vector2(-16f, 0f);
+        [Tooltip("How far the red \"-amount\" floats while it fades (x: right +, y: up +).")]
+        public Vector2 StolenNumberMove = new Vector2(-30f, 45f);
+        [Tooltip("Size of the red \"-amount\" compared to the data counter's text.")]
+        public float StolenNumberSize = 0.6f;
 
         [Header("\"!\" alert windows")]
         public bool ProtestAlerts = true;
@@ -1633,19 +1640,24 @@ public class CityView : MonoBehaviour
         d.SetParent(_adLayer, false);
         d.localRotation = Quaternion.identity;
         d.localScale = Vector3.one;
-        d.anchorMin = d.anchorMax = d.pivot = new Vector2(0.5f, 0.5f);
-        d.sizeDelta = new Vector2(Mathf.Max(extent.x, 300f), extent.y);
+        // Its right end next to the left end of the counter, at the counter's height: beside it, not over the
+        // data per second counter below it.
+        d.anchorMin = d.anchorMax = new Vector2(0.5f, 0.5f);
+        d.pivot = new Vector2(1f, 0.5f);
+        d.sizeDelta = new Vector2(420f, extent.y);
         Vector2 layerCenter = _adLayer.rect.center;
-        d.anchoredPosition = center - layerCenter + new Vector2(0f, -extent.y * 0.8f);
+        float left = Mathf.Min(a.x, b.x);
+        d.anchoredPosition = new Vector2(left, center.y) - layerCenter + Config.StolenNumberOffset;
         float scale = rt.rect.height > 0f ? extent.y / rt.rect.height : 1f;
         drop.font = counter.font;
-        drop.fontSize = counter.fontSize * scale * 0.6f;
+        drop.fontSize = counter.fontSize * scale * Config.StolenNumberSize;
         drop.enableAutoSizing = false;
-        drop.alignment = TextAlignmentOptions.Center;
+        drop.enableWordWrapping = false;
+        drop.alignment = TextAlignmentOptions.MidlineRight;
         drop.raycastTarget = false;
         drop.color = new Color(1f, 0.25f, 0.2f);
         drop.text = "-" + Adding.FormatBytes(amount);
-        d.DOAnchorPosY(d.anchoredPosition.y - 120f, 1.1f).SetEase(Ease.OutQuad);
+        d.DOAnchorPos(d.anchoredPosition + Config.StolenNumberMove, 1.1f).SetEase(Ease.OutQuad);
         drop.DOFade(0f, 0.5f).SetDelay(0.6f).OnComplete(() => { if (go != null) Destroy(go); });
     }
 

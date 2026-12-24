@@ -12,17 +12,22 @@ public class VirtualJoystick : MonoBehaviour, IPointerDownHandler, IDragHandler,
 
     public Vector2 Value { get; private set; }
 
+    // Pixel art like the city: about this many canvas units per pixel.
+    public const float PixelSize = 9f;
+
     public static VirtualJoystick Create(Transform parent, Vector2 position, float size)
     {
-        Image baseImage = PlaceholderShapes.AddImage(parent, "Joystick", PlaceholderShapes.Circle,
+        int n = Mathf.Max(8, Mathf.RoundToInt(size / PixelSize));
+        Image baseImage = PlaceholderShapes.AddImage(parent, "Joystick", PlaceholderShapes.PixelDisc(n),
             new Color(1f, 1f, 1f, 0.15f), Vector2.one * size, position);
         baseImage.raycastTarget = true;
-        PlaceholderShapes.AddImage(baseImage.transform, "Ring", PlaceholderShapes.Ring, new Color(1f, 1f, 1f, 0.35f), Vector2.one * size, Vector2.zero)
+        PlaceholderShapes.AddImage(baseImage.transform, "Ring", PlaceholderShapes.PixelRing(n, 2), new Color(1f, 1f, 1f, 0.35f), Vector2.one * size, Vector2.zero)
             .raycastTarget = false;
 
         var stick = baseImage.gameObject.AddComponent<VirtualJoystick>();
-        Image knob = PlaceholderShapes.AddImage(baseImage.transform, "Knob", PlaceholderShapes.Circle,
-            new Color(0.85f, 0.85f, 0.9f, 0.95f), Vector2.one * size * 0.42f, Vector2.zero);
+        int k = Mathf.Max(4, Mathf.RoundToInt(n * 0.42f));
+        Image knob = PlaceholderShapes.AddImage(baseImage.transform, "Knob", PlaceholderShapes.PixelDisc(k),
+            new Color(0.85f, 0.85f, 0.9f, 0.95f), Vector2.one * size * k / n, Vector2.zero);
         knob.raycastTarget = false;
         stick.Knob = knob.rectTransform;
         stick.Range = size * 0.32f;
