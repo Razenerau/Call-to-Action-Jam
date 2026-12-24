@@ -254,10 +254,16 @@ public class ResearchTree : MonoBehaviour
     {
         if (PigeonsToPlace <= 0) return;
         PlacedPigeons.Add(meters);
-        if (GameManager.instance != null) GameManager.instance.AddPassiveIncome(PigeonBytesPerSecond);
+        UpdatePigeonIncome();
         PigeonPlaced?.Invoke(meters);
         Changed?.Invoke();
         SaveGame.SaveSoon();
+    }
+
+    // Pigeon income is always the active pigeons times Pigeon Bytes Per Second.
+    private void UpdatePigeonIncome()
+    {
+        if (GameManager.instance != null) GameManager.instance.SetPigeonIncome(PlacedPigeons.Count * PigeonBytesPerSecond);
     }
 
     // How far placed pigeons spot protests now.
@@ -292,7 +298,11 @@ public class ResearchTree : MonoBehaviour
         if (city == null || city.Model == null || city.IsLoading) return;
         string name = city.Model.CityName ?? "";
         if (name == _pigeonCity) return;
-        if (!string.IsNullOrEmpty(_pigeonCity)) PlacedPigeons.Clear();
+        if (!string.IsNullOrEmpty(_pigeonCity))
+        {
+            PlacedPigeons.Clear();
+            UpdatePigeonIncome();
+        }
         _pigeonCity = name;
     }
 

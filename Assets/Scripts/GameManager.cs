@@ -200,12 +200,20 @@ public class GameManager : MonoBehaviour {
                 }
             }
 
+            // The placed pigeons' part of it gets a timer of its own (it changes when the city does).
+            ResearchTree tree = ResearchTree.Instance != null ? ResearchTree.Instance : FindObjectOfType<ResearchTree>(true);
+            BigDouble pigeons = tree != null && data.Pigeons != null ? (BigDouble)(data.Pigeons.Count * tree.PigeonBytesPerSecond) : 0;
+            if (pigeons > perSecond) pigeons = perSecond;
+            BigDouble bought = perSecond - pigeons;
+
             // All the passive income bought so far, from one timer.
-            if (perSecond > 0 && ResourcePerSecondObjectToSpawn != null)
+            if (bought > 0 && ResourcePerSecondObjectToSpawn != null)
             {
                 GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
-                timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = perSecond;
+                timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = bought;
             }
+            PigeonIncome = pigeons;
+            if (pigeons > 0) PigeonTimer().ResourcePerSecond = pigeons;
             CurrentResourcePerSecond = perSecond;
 
             // The automations kept mining while the game was closed.
@@ -647,17 +655,34 @@ public class GameManager : MonoBehaviour {
         list.sizeDelta += new Vector2(0f, PigeonsActiveHeight);
     }
 
-    // More passive income from now on (a placed pigeon): its own timer, counted in the data per second
-    // (so it's saved and mined while away like the Automate upgrades).
-    public void AddPassiveIncome(BigDouble amount)
+    // What the placed pigeons mine per second. Counted in the data per second (so it's saved and mined while
+    // away like the Automate upgrades), with a timer of its own so it can go down again: in a new city no
+    // pigeons are placed yet.
+    public BigDouble PigeonIncome { get; private set; }
+    private ResourcePerSecondTimer _pigeonTimer;
+
+    public void SetPigeonIncome(BigDouble amount)
     {
-        if (amount <= 0) return;
-        if (ResourcePerSecondObjectToSpawn != null)
+        if (amount < 0) amount = 0;
+        BigDouble change = amount - PigeonIncome;
+        if (change.ToDouble() == 0) return;
+        PigeonIncome = amount;
+        PigeonTimer().ResourcePerSecond = amount;
+        SimpleResourcePerSecondIncrease(change);
+    }
+
+    private ResourcePerSecondTimer PigeonTimer()
+    {
+        if (_pigeonTimer == null)
         {
-            GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
-            timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = amount;
+            var go = ResourcePerSecondObjectToSpawn != null
+                ? Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"))
+                : new GameObject("Pigeon Income", typeof(ResourcePerSecondTimer));
+            go.name = "Pigeon Income";
+            if (go.transform.parent == null) go.transform.SetParent(RuntimeObjects.Group("Passive Income Timers"), false);
+            _pigeonTimer = go.GetComponent<ResourcePerSecondTimer>();
         }
-        SimpleResourcePerSecondIncrease(amount);
+        return _pigeonTimer;
     }
 
     // Adds to the passive income per second value
