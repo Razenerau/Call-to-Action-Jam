@@ -23,6 +23,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     // The price text's own settings, put back once the pigeons are there.
     private bool _savedAutoSize, _savedWrap;
     private float _savedMin, _savedMax, _savedSize;
+    private Vector4 _savedMargin;
 
     private void Update()
     {
@@ -40,6 +41,10 @@ public class UpgradeButtonReferences : MonoBehaviour
                     _savedMin = UpgradeButtonText.fontSizeMin;
                     _savedMax = UpgradeButtonText.fontSizeMax;
                     _savedSize = UpgradeButtonText.fontSize;
+                    _savedMargin = UpgradeButtonText.margin;
+                    // Clear of the button's border on both sides (6% of its width each).
+                    float side = UpgradeButtonText.rectTransform.rect.width * 0.06f;
+                    UpgradeButtonText.margin = new Vector4(_savedMargin.x + side, _savedMargin.y, _savedMargin.z + side, _savedMargin.w);
                     UpgradeButtonText.enableWordWrapping = false;
                     UpgradeButtonText.fontSizeMax = UpgradeButtonText.fontSize;
                     UpgradeButtonText.fontSizeMin = Mathf.Min(8f, UpgradeButtonText.fontSize);
@@ -64,6 +69,7 @@ public class UpgradeButtonReferences : MonoBehaviour
                 UpgradeButtonText.fontSizeMin = _savedMin;
                 UpgradeButtonText.fontSizeMax = _savedMax;
                 UpgradeButtonText.fontSize = _savedSize;
+                UpgradeButtonText.margin = _savedMargin;
                 UpgradeButtonText.text = Adding.FormatBytes(ResourceUpgrade.CurrentUpgradeCost);
             }
         }

@@ -1164,17 +1164,26 @@ public class CityView : MonoBehaviour
         if (_mapTitle != null)
             _mapTitle.text = placing ? "Tap the map where your pigeon should go."
                                      : "Drag to look around. Tap a pigeon to teleport there.";
-        if (!placing)
+        // No spot chosen (yet, or any more): no preview pigeon.
+        if (!placing || !_hasPlaceAt)
         {
-            _hasPlaceAt = false;
+            if (!placing) _hasPlaceAt = false;
             if (_placePreview != null) _placePreview.gameObject.SetActive(false);
-            return;
+            if (!placing) return;
         }
         string count = left == 1 ? "1 pigeon" : $"{left} pigeons";
         if (_placeText != null)
             _placeText.text = _hasPlaceAt ? $"{count} to place.\n<size=75%>Tap PLACE PIGEON to put one here.</size>"
-                                          : $"{count} to place.\n<size=75%>Tap an open area, or one right next to it.</size>";
+                                          : $"{count} to place.\n<size=75%>{WhereToPlace()}</size>";
         if (_placeButton != null) _placeButton.interactable = _hasPlaceAt;
+    }
+
+    private static string WhereToPlace()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0) return "Tap an open area.";
+        if (tree != null && !tree.PlaceNextToOpenAreas) return "Tap an open area.";
+        return "Tap an open area, or one right next to it.";
     }
 
     private void OnMapTapped(UnityEngine.EventSystems.PointerEventData data)
