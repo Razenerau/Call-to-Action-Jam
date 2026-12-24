@@ -1,0 +1,248 @@
+using System.Collections.Generic;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+// The research tree screen, opened with the Research button in the footer (see "Research Tree" in the planner
+// doc). The header shows the total data mined. The tree grows upward like a battle pass: the first items are
+// at the bottom. Tapping a box shows what it does at the bottom of the screen, with a button to research it.
+// Made in the scene by AI Takeover > Make research tree; everything here can be changed in the Inspector.
+public class ResearchScreen : MonoBehaviour
+{
+    public static ResearchScreen Instance { get; private set; }
+
+    [Header("Parts")]
+    [Tooltip("The screen itself (switched on while it's open).")]
+    public GameObject Panel;
+    public TextMeshProUGUI Header;
+    [Tooltip("What's being researched now.")]
+    public TextMeshProUGUI Status;
+    public ScrollRect Scroll;
+    [Tooltip("Holds the boxes (and the lines between them).")]
+    public RectTransform Content;
+    [Tooltip("The lines between boxes are made here when the game starts, from where the boxes are.")]
+    public RectTransform Lines;
+
+    [Header("Info at the bottom")]
+    public GameObject Info;
+    public TextMeshProUGUI InfoTitle;
+    public TextMeshProUGUI InfoText;
+    public Button InfoButton;
+    public TextMeshProUGUI InfoButtonText;
+
+    [Header("Footer button")]
+    [Tooltip("The Research button in the footer. Hidden until the tree opens (Phishing level 3).")]
+    public Button FooterButton;
+    [Tooltip("It grows and shrinks, like Hack and Automate, while nothing is being researched and something could be.")]
+    public bool PulseWhenIdle = true;
+
+    [Header("Lines between boxes")]
+    public float LineWidth = 8f;
+    public Color LineColor = new Color(1f, 1f, 1f, 0.18f);
+    public Color LineDoneColor = new Color(0.25f, 0.8f, 0.4f, 0.9f);
+
+    public bool IsOpen => Panel != null && Panel.activeSelf;
+
+    private readonly List<ResearchBox> _boxes = new List<ResearchBox>();
+    private readonly List<(Image line, ResearchItem from, ResearchItem to)> _lines = new List<(Image, ResearchItem, ResearchItem)>();
+    private ResearchBox _selected;
+    private Vector3 _footerScale;
+    private bool _footerPulsing;
+
+    private void Awake()
+    {
+        Instance = this;
+        if (Panel != null) Panel.SetActive(false);
+        if (Content != null) _boxes.AddRange(Content.GetComponentsInChildren<ResearchBox>(true));
+        foreach (ResearchBox box in _boxes)
+        {
+            ResearchBox b = box;
+            if (b.Button != null) b.Button.onClick.AddListener(() => Select(b));
+        }
+        if (FooterButton != null) FooterButton.onClick.AddListener(Toggle);
+        if (InfoButton != null) InfoButton.onClick.AddListener(ResearchSelected);
+        if (Info != null) Info.SetActive(false);
+    }
+
+    private void Start()
+    {
+        BuildLines();
+        if (FooterButton != null) FooterButtonLook.On(FooterButton);
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
+    #region Opening and closing
+
+    public void Toggle()
+    {
+        if (IsOpen) Close(); else Open();
+    }
+
+    public void Open()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (Panel == null || tree == null || !tree.Unlocked || !SceneTimer.timerIsRunning) return;
+        GameManager game = GameManager.instance;
+        if (game != null)
+        {
+            game.CloseUpgradeScreens();
+            if (game.MainGameCanvas != null) game.MainGameCanvas.SetActive(false);
+        }
+        if (CityManager.Instance != null && CityManager.Instance.IsOpen) CityManager.Instance.View.Close();
+        Panel.SetActive(true);
+        Refresh();
+        // Start at the bottom, where the tree begins.
+        if (Scroll != null) Scroll.verticalNormalizedPosition = 0f;
+    }
+
+    public void Close()
+    {
+        if (!IsOpen) return;
+        Panel.SetActive(false);
+        GameManager game = GameManager.instance;
+        if (game != null && game.MainGameCanvas != null && !game.UpgradeScreenOpen) game.MainGameCanvas.SetActive(true);
+    }
+
+    // Another screen opened (Hack, Automate or the city): just get out of the way.
+    public void Hide()
+    {
+        if (Panel != null) Panel.SetActive(false);
+    }
+
+    #endregion
+
+    private void Update()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        UpdateFooterButton(tree);
+        if (!IsOpen || tree == null) return;
+        GameManager game = GameManager.instance;
+        if ((game != null && game.UpgradeScreenOpen) || (CityManager.Instance != null && CityManager.Instance.IsOpen))
+        {
+            Hide();
+            return;
+        }
+        Refresh();
+    }
+
+    private void UpdateFooterButton(ResearchTree tree)
+    {
+        if (FooterButton == null) return;
+        bool show = tree != null && tree.Unlocked;
+        if (FooterButton.gameObject.activeSelf != show) FooterButton.gameObject.SetActive(show);
+        if (!show) return;
+        FooterButtonLook.On(FooterButton).SetReturning(IsOpen);
+        bool idle = false;
+        if (PulseWhenIdle && !IsOpen && tree.Active == null)
+            foreach (ResearchItem item in tree.Items)
+                if (tree.CanResearch(item)) { idle = true; break; }
+        if (GameManager.instance != null)
+            GameManager.instance.PulseButton((RectTransform)FooterButton.transform, idle, ref _footerScale, ref _footerPulsing);
+    }
+
+    private void Refresh()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        GameManager game = GameManager.instance;
+        if (Header != null && game != null) Header.text = $"DATA MINED\n{Adding.FormatBytesTitle(game.TotalResourceCount)}";
+        if (Status != null)
+            Status.text = tree.Active != null
+                ? $"Researching {tree.Active.Title}: {Mathf.FloorToInt(tree.Fraction(tree.Active) * 100f)}%"
+                : "Tap a box to choose what to research";
+        foreach (ResearchBox box in _boxes) box.Refresh(tree);
+        foreach (var (line, from, to) in _lines)
+            if (line != null) line.color = tree.IsDone(from) && tree.IsDone(to) ? LineDoneColor : LineColor;
+        if (_selected != null) ShowInfo(_selected);
+    }
+
+    #region Info and choosing
+
+    private void Select(ResearchBox box)
+    {
+        _selected = box;
+        ShowInfo(box);
+    }
+
+    private void ShowInfo(ResearchBox box)
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (Info == null || tree == null || box == null || box.Item == null) return;
+        ResearchItem item = box.Item;
+        bool revealed = tree.IsDone(item) || tree.IsRevealed(item);
+        Info.SetActive(true);
+        if (InfoTitle != null) InfoTitle.text = revealed ? item.Title : box.HiddenTitle;
+        if (InfoText != null)
+        {
+            string needs = "";
+            if (!tree.PrerequisitesDone(item))
+            {
+                var names = new List<string>();
+                foreach (ResearchItem p in item.Prerequisites)
+                    if (p != null && !tree.IsDone(p)) names.Add(tree.IsRevealed(p) ? p.Title : box.HiddenTitle);
+                needs = "\nNeeds: " + string.Join(", ", names);
+            }
+            int pigeons = item.Pigeons + tree.BonusPigeons(item);
+            string bonus = pigeons > 0 && revealed ? $"\nBonus: {pigeons} pigeon{(pigeons == 1 ? "" : "s")}" : "";
+            string data = revealed ? $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}" : "";
+            InfoText.text = (revealed ? item.Description : "Research what comes before it to find out.") + data + bonus + needs;
+        }
+        if (InfoButton != null)
+        {
+            bool can = tree.CanResearch(item) && tree.Active != item;
+            InfoButton.interactable = can;
+            if (InfoButtonText != null)
+                InfoButtonText.text = tree.IsDone(item) ? "DONE" : tree.Active == item ? "RESEARCHING" : can ? "RESEARCH" : "LOCKED";
+        }
+    }
+
+    private void ResearchSelected()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (_selected == null || tree == null) return;
+        tree.Choose(_selected.Item);
+        Refresh();
+    }
+
+    #endregion
+
+    #region Lines
+
+    // A line from each box to the boxes of its prerequisites, drawn behind the boxes.
+    public void BuildLines()
+    {
+        if (Lines == null) return;
+        for (int i = Lines.childCount - 1; i >= 0; i--) Destroy(Lines.GetChild(i).gameObject);
+        _lines.Clear();
+        var byItem = new Dictionary<ResearchItem, ResearchBox>();
+        foreach (ResearchBox box in _boxes) if (box.Item != null) byItem[box.Item] = box;
+        foreach (ResearchBox box in _boxes)
+        {
+            if (box.Item == null) continue;
+            foreach (ResearchItem p in box.Item.Prerequisites)
+            {
+                if (p == null || !byItem.TryGetValue(p, out ResearchBox from)) continue;
+                Vector2 a = Lines.InverseTransformPoint(from.transform.position);
+                Vector2 b = Lines.InverseTransformPoint(box.transform.position);
+                var go = new GameObject($"Line {p.Title} > {box.Item.Title}", typeof(RectTransform), typeof(Image));
+                var rt = (RectTransform)go.transform;
+                rt.SetParent(Lines, false);
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                Vector2 d = b - a;
+                rt.sizeDelta = new Vector2(d.magnitude, LineWidth);
+                rt.anchoredPosition = (a + b) * 0.5f - Lines.rect.center;
+                rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+                var image = go.GetComponent<Image>();
+                image.raycastTarget = false;
+                image.color = LineColor;
+                _lines.Add((image, p, box.Item));
+            }
+        }
+    }
+
+    #endregion
+}

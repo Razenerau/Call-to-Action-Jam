@@ -37,6 +37,19 @@ public class SaveData
     public List<ProtesterSave> Protesters = new List<ProtesterSave>();
     public int StreakCount;                              // the typing streak
     public List<DistrictSave> Districts = new List<DistrictSave>();
+
+    public bool HasResearch;                             // false in saves from before the research tree
+    public bool ResearchUnlocked;
+    public string ActiveResearch;
+    public List<ResearchSave> Research = new List<ResearchSave>();
+}
+
+[Serializable]
+public class ResearchSave
+{
+    public string Id;
+    public bool Done;
+    public double ProgressM; public long ProgressE;
 }
 
 [Serializable]
@@ -141,6 +154,7 @@ public static class SaveGame
         }
 
         if (KeyboardManager.Instance != null) data.StreakCount = KeyboardManager.Instance.StreakCount;
+        if (ResearchTree.Instance != null) ResearchTree.Instance.Capture(data);
 
         CityManager city = CityManager.Instance;
         if (city != null)
@@ -181,6 +195,9 @@ public static class SaveGame
         return data;
     }
 
+    // Saves within the next moment (the runner does it), e.g. right after a research item is picked.
+    public static void SaveSoon() => SaveGameRunner.Soon();
+
     public static void Split(BigDouble value, out double mantissa, out long exponent)
     {
         mantissa = value.Mantissa;
@@ -204,6 +221,14 @@ public class SaveGameRunner : MonoBehaviour
 {
     public float Interval = 5f;
     private float _timer;
+
+    private static SaveGameRunner _instance;
+    public static void Soon()
+    {
+        if (_instance != null) _instance._timer = Mathf.Min(_instance._timer, 0.2f);
+    }
+
+    private void Awake() => _instance = this;
 
     private void OnEnable() => GameManager.UpgradeBought += OnUpgradeBought;
     private void OnDisable() => GameManager.UpgradeBought -= OnUpgradeBought;

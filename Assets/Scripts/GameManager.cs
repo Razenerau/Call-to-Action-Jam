@@ -282,6 +282,9 @@ public class GameManager : MonoBehaviour {
     }
 
     // Closes the upgrade screens (when the city opens).
+    // Hack or Automate is open.
+    public bool UpgradeScreenOpen => (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
+
     public void CloseUpgradeScreens()
     {
         bool open = (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
@@ -428,6 +431,7 @@ public class GameManager : MonoBehaviour {
     // Opens the upgrade menu screen
     public void OnCodeUpgradeClicked() {
         if (!SceneTimer.timerIsRunning) return;
+        if (ResearchScreen.Instance != null) ResearchScreen.Instance.Hide();
 
         // Pressing the button again closes the screen (the button reads "Return" while it's open).
         if (!_codeUpgradeCanvas.activeSelf)
@@ -443,6 +447,7 @@ public class GameManager : MonoBehaviour {
     public void OnAIUpgradeClicked()
     {
         if (!SceneTimer.timerIsRunning) return;
+        if (ResearchScreen.Instance != null) ResearchScreen.Instance.Hide();
 
         if(!_AIUpgradeCanvas.activeSelf)
         {
