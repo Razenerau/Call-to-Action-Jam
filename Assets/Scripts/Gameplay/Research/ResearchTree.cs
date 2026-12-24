@@ -32,10 +32,24 @@ public class ResearchTree : MonoBehaviour
     [Header("Pigeons")]
     [Tooltip("Pigeons per populated district in all: what the Deploy Drones items give plus the bonus boxes.")]
     public float PigeonsPerDistrict = 3f;
+    [Tooltip("How far (meters) a placed pigeon spots protests, by Deploy Drones level: the first entry is for none " +
+             "done, the second for Deploy Drones I, then II, III, IV and V.")]
+    public float[] SpotRadiusByDronesLevel = { 0f, 0f, 25f, 35f, 50f, 50f };
+    [Tooltip("Protests this close to you (meters) show on the maps too.")]
+    public float PlayerSpotRadius = 50f;
+    [Tooltip("On: pigeons go in open areas and in locked areas right next to one. Off: open areas only.")]
+    public bool PlaceNextToOpenAreas = true;
+    [Tooltip("When Deploy Drones I is done, the city and its big map open so the first pigeon can be placed.")]
+    public bool OpenMapForFirstPigeon = true;
+    [Tooltip("Optional picture for placed pigeons on the big map. Empty: the placeholder pigeon.")]
+    public Sprite PlacedPigeonIcon;
+    public Color SpotAreaColor = new Color(0.3f, 0.85f, 1f, 0.18f);
 
-    [Header("Saves from before the research tree")]
-    [Tooltip("A save made before the research tree, whose city was already open, starts with these done.")]
-    public ResearchItem[] DoneForOldSavesWithCity = new ResearchItem[0];
+    [Header("Takeover III")]
+    [Tooltip("How many humans one pick-up lifts at most (the one you grab included).")]
+    public int CarryAtOnce = 3;
+    [Tooltip("Others standing this close (meters) to the one you grab come along.")]
+    public float CarryRadius = 3f;
 
     // Something changed: an item was picked, finished, or the tree opened.
     public static event Action Changed;
@@ -48,6 +62,11 @@ public class ResearchTree : MonoBehaviour
     private BigDouble _lastTotal;
 
     public ResearchItem Active { get; private set; }
+
+    // Pigeons placed on the map of the current city (meters). A new city starts with none placed.
+    public readonly List<Vector2> PlacedPigeons = new List<Vector2>();
+    private string _pigeonCity = "";
+    public static event Action<Vector2> PigeonPlaced;
 
     public bool Unlocked
     {
@@ -77,6 +96,21 @@ public class ResearchTree : MonoBehaviour
     }
 
     public static bool Has(ResearchEffect effect, int level = 1) => Level(effect) >= level;
+
+    // The level of this kind done in a save, before the tree has loaded it (offline earnings are worked out
+    // first thing). -1 when there's no research tree in the scene.
+    public static int SavedLevel(SaveData data, ResearchEffect effect)
+    {
+        ResearchTree tree = Instance != null ? Instance : FindObjectOfType<ResearchTree>(true);
+        if (tree == null) return -1;
+        var done = new HashSet<string>();
+        if (data != null && data.HasResearch)
+            foreach (ResearchSave r in data.Research) { if (r.Done) done.Add(r.Id); }
+        int level = 0;
+        foreach (ResearchItem item in tree.Items)
+            if (item != null && item.Effect == effect && done.Contains(item.Id)) level = Mathf.Max(level, item.Level);
+        return level;
+    }
 
     public bool IsDone(ResearchItem item) => item != null && _done.Contains(item.Id);
 
@@ -187,6 +221,61 @@ public class ResearchTree : MonoBehaviour
         return Mathf.Max(1, n);
     }
 
+    // Pigeons earned but not placed on this city's map yet.
+    public int PigeonsToPlace
+    {
+        get
+        {
+            SyncPigeonCity();
+            return Mathf.Max(0, PigeonsEarned - PlacedPigeons.Count);
+        }
+    }
+
+    public void PlacePigeon(Vector2 meters)
+    {
+        if (PigeonsToPlace <= 0) return;
+        PlacedPigeons.Add(meters);
+        PigeonPlaced?.Invoke(meters);
+        Changed?.Invoke();
+        SaveGame.SaveSoon();
+    }
+
+    // How far placed pigeons spot protests now.
+    public float SpotRadius
+    {
+        get
+        {
+            if (SpotRadiusByDronesLevel == null || SpotRadiusByDronesLevel.Length == 0) return 0f;
+            int level = Mathf.Clamp(Level(ResearchEffect.DeployDrones), 0, SpotRadiusByDronesLevel.Length - 1);
+            return SpotRadiusByDronesLevel[level];
+        }
+    }
+
+    // Whether a protest at this spot shows on the maps: close to you or to a placed pigeon. Without a research
+    // tree in the scene every protest shows.
+    public static bool Spotted(Vector2 at, Vector2 player)
+    {
+        ResearchTree tree = Instance;
+        if (tree == null) return true;
+        if ((at - player).sqrMagnitude <= tree.PlayerSpotRadius * tree.PlayerSpotRadius) return true;
+        float r = tree.SpotRadius;
+        if (r <= 0f) return false;
+        tree.SyncPigeonCity();
+        foreach (Vector2 p in tree.PlacedPigeons) if ((at - p).sqrMagnitude <= r * r) return true;
+        return false;
+    }
+
+    // Placed pigeons belong to one city: moving on to the next one lets them be placed again.
+    private void SyncPigeonCity()
+    {
+        CityManager city = CityManager.Instance;
+        if (city == null || city.Model == null || city.IsLoading) return;
+        string name = city.Model.CityName ?? "";
+        if (name == _pigeonCity) return;
+        if (!string.IsNullOrEmpty(_pigeonCity)) PlacedPigeons.Clear();
+        _pigeonCity = name;
+    }
+
     #endregion
 
     #region Choosing and progress
@@ -261,6 +350,8 @@ public class ResearchTree : MonoBehaviour
         data.HasResearch = true;
         data.ResearchUnlocked = _unlocked || Unlocked;
         data.ActiveResearch = Active != null ? Active.Id : "";
+        data.Pigeons = new List<Vector2>(PlacedPigeons);
+        data.PigeonCity = _pigeonCity;
         foreach (ResearchItem item in Items)
         {
             if (item == null) continue;
@@ -277,18 +368,15 @@ public class ResearchTree : MonoBehaviour
     {
         _done.Clear();
         _progress.Clear();
+        PlacedPigeons.Clear();
+        _pigeonCity = "";
         Active = null;
         if (data == null) return;
-        if (!data.HasResearch)
-        {
-            // A save from before the research tree: what the player already had counts as researched.
-            if (data.CityUnlocked)
-                foreach (ResearchItem item in DoneForOldSavesWithCity)
-                    if (item != null) _done.Add(item.Id);
-            _unlocked = data.CityUnlocked;
-            return;
-        }
+        if (!data.HasResearch) return;
         _unlocked = data.ResearchUnlocked;
+        PlacedPigeons.Clear();
+        if (data.Pigeons != null) PlacedPigeons.AddRange(data.Pigeons);
+        _pigeonCity = data.PigeonCity ?? "";
         foreach (ResearchSave r in data.Research)
         {
             if (r.Done) _done.Add(r.Id);

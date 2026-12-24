@@ -17,7 +17,9 @@ using UnityEngine;
 [Serializable]
 public class SaveData
 {
-    public int Version = 1;
+    // 2: saves with the research tree. Older saves are ignored (the game starts fresh).
+    public const int CurrentVersion = 2;
+    public int Version = CurrentVersion;
     public string SavedAt;
 
     public double DataM; public long DataE;              // data the player has now
@@ -42,6 +44,8 @@ public class SaveData
     public bool ResearchUnlocked;
     public string ActiveResearch;
     public List<ResearchSave> Research = new List<ResearchSave>();
+    public List<Vector2> Pigeons = new List<Vector2>();      // pigeons placed on the map (meters), in PigeonCity
+    public string PigeonCity;
 }
 
 [Serializable]
@@ -111,7 +115,7 @@ public static class SaveGame
         try
         {
             SaveData data = JsonUtility.FromJson<SaveData>(PlayerPrefs.GetString(Key));
-            return data != null && data.Version == 1 ? data : null;
+            return data != null && data.Version == SaveData.CurrentVersion ? data : null;
         }
         catch (Exception e)
         {

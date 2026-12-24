@@ -57,6 +57,46 @@ public class EnemyController : MonoBehaviour
     [Tooltip("Every kill also gives this many seconds of passive data (times the kill data boost).")]
     public float KillRewardSeconds = 3f;
 
+    [System.Serializable]
+    public class DroneLevelProtests
+    {
+        public string Name;
+        [Tooltip("Humans per protest, picked at random between the two.")]
+        public int MinPeople = 1, MaxPeople = 1;
+        [Tooltip("How far apart (meters) the humans of one protest stand. Small: a tight group; big: scattered.")]
+        public float Spread = 12f;
+        [Tooltip("Minutes from one protest to the next, picked at random between the two.")]
+        public float MinMinutes = 2f, MaxMinutes = 4f;
+        [Tooltip("At most this many protests at once.")]
+        public int MaxAtOnce = 2;
+    }
+
+    [Header("Protests with the research tree (by Deploy Drones level)")]
+    [Tooltip("With the research tree in the scene these replace the protest clock, sizes and limits above. " +
+             "The first entry is for Deploy Drones II (or Deploy Drones I plus CityManager's Protests Start After Bytes), then III, IV and V.")]
+    public DroneLevelProtests[] ProtestsByDronesLevel =
+    {
+        new DroneLevelProtests { Name = "Deploy Drones II", MinPeople = 1, MaxPeople = 1, Spread = 12f, MinMinutes = 2f, MaxMinutes = 4f, MaxAtOnce = 2 },
+        new DroneLevelProtests { Name = "Deploy Drones III", MinPeople = 1, MaxPeople = 3, Spread = 12f, MinMinutes = 1.5f, MaxMinutes = 3f, MaxAtOnce = 2 },
+        new DroneLevelProtests { Name = "Deploy Drones IV", MinPeople = 1, MaxPeople = 4, Spread = 8f, MinMinutes = 1f, MaxMinutes = 3f, MaxAtOnce = 3 },
+        new DroneLevelProtests { Name = "Deploy Drones V", MinPeople = 1, MaxPeople = 6, Spread = 8f, MinMinutes = 0.75f, MaxMinutes = 2f, MaxAtOnce = 4 },
+    };
+    [Tooltip("The first protest: this many humans...")]
+    public int FirstProtestPeople = 2;
+    [Tooltip("...this far (meters) from the first pigeon placed, picked at random between the two.")]
+    public float FirstProtestMinMeters = 25f, FirstProtestMaxMeters = 50f;
+
+    // The protest settings for the Deploy Drones level done now, or null without a research tree.
+    public DroneLevelProtests CurrentDroneProtests
+    {
+        get
+        {
+            if (ResearchTree.Instance == null || ProtestsByDronesLevel == null || ProtestsByDronesLevel.Length == 0) return null;
+            int level = ResearchTree.Level(ResearchEffect.DeployDrones);
+            return ProtestsByDronesLevel[Mathf.Clamp(level - 2, 0, ProtestsByDronesLevel.Length - 1)];
+        }
+    }
+
     [Header("Dragging")]
     [Tooltip("The arrow that holds an NPC while you drag it (Sprites/Drag Cursor). Filled in by itself in the editor.")]
     public Sprite DragCursor;
@@ -159,9 +199,11 @@ public class EnemyController : MonoBehaviour
         {
             // Counts down only once the city is open to the player, and (by default) while nobody protests.
             CityManager city = CityManager.Instance;
-            if (city == null || !city.CityAvailable || city.View == null || city.View.Street == null) return;
+            if (city == null || !city.ProtestsAllowed || city.View == null || city.View.Street == null) return;
             if (_nextProtest < 0f) _nextProtest = NextProtestWait();
-            if (WaitForProtestToEnd && city.View.Street.ActiveProtestGroups >= city.MaxProtestsAtOnce) return;
+            DroneLevelProtests drones = CurrentDroneProtests;
+            int maxAtOnce = drones != null ? Mathf.Max(1, drones.MaxAtOnce) : city.MaxProtestsAtOnce;
+            if ((WaitForProtestToEnd || drones != null) && city.View.Street.ActiveProtestGroups >= maxAtOnce) return;
             _nextProtest -= dt;
             if (_nextProtest > 0f) return;
             _nextProtest = NextProtestWait();
@@ -174,8 +216,12 @@ public class EnemyController : MonoBehaviour
         SpawnEnemy();
     }
 
-    private float NextProtestWait() =>
-        Random.Range(MinSecondsBetweenProtests, Mathf.Max(MinSecondsBetweenProtests, MaxSecondsBetweenProtests));
+    private float NextProtestWait()
+    {
+        DroneLevelProtests drones = CurrentDroneProtests;
+        if (drones != null) return 60f * Random.Range(drones.MinMinutes, Mathf.Max(drones.MinMinutes, drones.MaxMinutes));
+        return Random.Range(MinSecondsBetweenProtests, Mathf.Max(MinSecondsBetweenProtests, MaxSecondsBetweenProtests));
+    }
 
     // Only when the city isn't there to drive the clock.
     private void Update()
@@ -223,11 +269,20 @@ public class EnemyController : MonoBehaviour
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || !city.CityAvailable || city.View == null || city.View.Street == null) return;
         StreetView street = city.View.Street;
-        if (street.ProtesterCount >= MaxProtesters) return;
+        DroneLevelProtests drones = CurrentDroneProtests;
+        int cap = drones != null ? Mathf.Max(MaxProtesters, drones.MaxAtOnce * drones.MaxPeople) : MaxProtesters;
+        if (street.ProtesterCount >= cap) return;
 
-        // A group: bigger with every area unlocked (CityManager's protest sizes).
         int district = city.Model.PickBusyDistrict();
         if (district < 0) return;
+        if (drones != null)
+        {
+            // With the research tree: sizes and spread by Deploy Drones level.
+            int people = Random.Range(Mathf.Max(1, drones.MinPeople), Mathf.Max(drones.MinPeople, drones.MaxPeople) + 1);
+            if (street.StartGroupProtest(district, people, drones.Spread) > 0) ProtestStarted?.Invoke();
+            return;
+        }
+        // A group: bigger with every area unlocked (CityManager's protest sizes).
         if (street.StartGroupProtest(district, city.ProtestSize) > 0) ProtestStarted?.Invoke();
     }
 
@@ -238,6 +293,17 @@ public class EnemyController : MonoBehaviour
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
         int joined = city.View.Street.StartGroupProtest(district, count);
+        if (joined > 0) ProtestStarted?.Invoke();
+        return joined;
+    }
+
+    // The first protest with the research tree: a few humans a little way from the first pigeon placed.
+    // Returns how many joined (0 when no spot was found).
+    public int StartFirstProtestNear(Vector2 pigeon)
+    {
+        CityManager city = CityManager.Instance;
+        if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
+        int joined = city.View.Street.StartProtestNear(pigeon, FirstProtestMinMeters, FirstProtestMaxMeters, Mathf.Max(1, FirstProtestPeople), 3f);
         if (joined > 0) ProtestStarted?.Invoke();
         return joined;
     }

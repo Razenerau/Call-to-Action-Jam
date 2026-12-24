@@ -144,8 +144,10 @@ public class GameManager : MonoBehaviour {
     public bool EarnWhileAway = true;
     [Tooltip("The MENU button in the top left corner: back to the title screen, volume, erase progress.")]
     public bool ShowMenuButton = true;
-    [Tooltip("At most this many hours away count (0 = no limit).")]
+    [Tooltip("At most this many hours away count (0 = no limit). Only used when there's no research tree in the scene.")]
     public float MaxHoursAway = 0f;
+    [Tooltip("With the research tree: minutes away that count, for each Cloud Computing level (first: none researched).")]
+    public float[] CloudComputingMinutes = { 0f, 30f, 60f, 120f };
     // What the automations mined while the game was closed (shown in a "Welcome back" message).
     public double SecondsAway { get; private set; }
     public BigDouble EarnedWhileAway { get; private set; }
@@ -195,7 +197,10 @@ public class GameManager : MonoBehaviour {
                     System.Globalization.DateTimeStyles.RoundtripKind, out System.DateTime savedAt))
             {
                 double seconds = (System.DateTime.UtcNow - savedAt.ToUniversalTime()).TotalSeconds;
-                if (MaxHoursAway > 0f) seconds = System.Math.Min(seconds, MaxHoursAway * 3600.0);
+                int cloud = ResearchTree.SavedLevel(data, ResearchEffect.CloudComputing);
+                if (cloud >= 0 && CloudComputingMinutes != null && CloudComputingMinutes.Length > 0)
+                    seconds = System.Math.Min(seconds, CloudComputingMinutes[Mathf.Min(cloud, CloudComputingMinutes.Length - 1)] * 60.0);
+                else if (MaxHoursAway > 0f) seconds = System.Math.Min(seconds, MaxHoursAway * 3600.0);
                 if (seconds > 1.0)
                 {
                     BigDouble earned = perSecond * seconds;
@@ -236,6 +241,12 @@ public class GameManager : MonoBehaviour {
         }
         if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
         if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        // With the research tree, Automate (what the pigeons mine) shows once Deploy Drones I is done.
+        if (AutomateButton != null && ResearchTree.Instance != null)
+        {
+            bool show = ResearchTree.Has(ResearchEffect.DeployDrones, 1);
+            if (AutomateButton.gameObject.activeSelf != show) AutomateButton.gameObject.SetActive(show);
+        }
         bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
         bool automateOpen = _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
         Pulse(HackButton, hackOpen ? null : CodingUpgrades, ref _hackScale, ref _hackPulsing);

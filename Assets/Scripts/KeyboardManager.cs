@@ -45,6 +45,15 @@ public class KeyboardManager : MonoBehaviour
     private readonly TypingStreak _streak = new TypingStreak();
     private StreakTextFx _streakFx;
 
+    [Header("Research (Typing Streak and Longer Streak)")]
+    [Tooltip("Each Longer Streak level (I to IV) makes the streak timer last this much longer (0.05 = 5%).")]
+    public float LongerStreakPerLevel = 0.05f;
+    [Tooltip("Longer Streak V: when the timer bar is full, the streak freezes for this many seconds; any key mines data.")]
+    public float StreakFreezeSeconds = 15f;
+    [Tooltip("...and can freeze again only this many seconds after the last freeze ended.")]
+    public float StreakFreezeCooldown = 60f;
+    private float _freezeReadyAt;
+
     [Header("Streak timer")]
     [Tooltip("Seconds each correct key adds to the streak timer.")]
     public float StreakSecondsPerKey = 1f;
@@ -108,6 +117,19 @@ public class KeyboardManager : MonoBehaviour
     // The streak right now (saved with the game).
     public int StreakCount => _streak.Count;
 
+    // The timer settings and how many tiers the Typing Streak and Longer Streak research allow.
+    private void ApplyStreakSettings()
+    {
+        // Without a research tree in the scene: all tiers, and the timer as set here.
+        int longer = ResearchTree.Instance != null ? ResearchTree.Level(ResearchEffect.LongerStreak) : 0;
+        float factor = 1f + LongerStreakPerLevel * Mathf.Min(longer, 4);
+        _streak.SecondsPerKey = StreakSecondsPerKey * factor;
+        _streak.MaxSeconds = StreakMaxSeconds * factor;
+        _streak.MaxTiers = Mathf.Clamp(ResearchTree.Level(ResearchEffect.TypingStreak), 0, TypingStreak.TierStreaks.Length);
+    }
+
+    private bool CanFreeze => ResearchTree.Instance != null && ResearchTree.Level(ResearchEffect.LongerStreak) >= 5;
+
     private void Start()
     {
         ChooseLetter(14);
@@ -117,8 +139,7 @@ public class KeyboardManager : MonoBehaviour
         SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
         if (saved != null && saved.StreakCount > 0)
         {
-            _streak.SecondsPerKey = StreakSecondsPerKey;
-            _streak.MaxSeconds = StreakMaxSeconds;
+            ApplyStreakSettings();
             _streak.Restore(saved.StreakCount);
             if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         }
@@ -130,19 +151,22 @@ public class KeyboardManager : MonoBehaviour
         // The timer stands still before the game starts and while the city view or an upgrade screen is open
         // (no keys to type there).
         if (!SceneTimer.timerIsRunning || !StreakBackground.ClickerVisible) return;
-        _streak.SecondsPerKey = StreakSecondsPerKey;
-        _streak.MaxSeconds = StreakMaxSeconds;
+        ApplyStreakSettings();
+        bool wasFrozen = _streak.Frozen;
         if (_streak.Tick(Time.deltaTime)) OnTierDown();
+        if (wasFrozen && !_streak.Frozen) _freezeReadyAt = Time.time + StreakFreezeCooldown;
         UpdateStreakTimerBar();
     }
 
     public void OnKeyClick(string Letter)
     {
-        _streak.SecondsPerKey = StreakSecondsPerKey;
-        _streak.MaxSeconds = StreakMaxSeconds;
-        if (Letter == TargetLetter)
+        ApplyStreakSettings();
+        // While the streak is frozen (Longer Streak V) any key counts as the right one.
+        if (Letter == TargetLetter || _streak.Frozen)
         {
             bool tierUp = _streak.RegisterCorrect();
+            if (CanFreeze && !_streak.Frozen && _streak.Count > 0 && _streak.TimeFraction >= 0.999f && Time.time >= _freezeReadyAt)
+                _streak.Freeze(StreakFreezeSeconds);
             BigDouble gained = OnCorrectClicked();
             StartCoroutine(CorrectLetter());
             SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
@@ -274,7 +298,9 @@ public class KeyboardManager : MonoBehaviour
         if (!show) return;
         float fraction = Mathf.Clamp01(_streak.TimeFraction);
         _streakTimerBar.rectTransform.localScale = new Vector3(fraction, 1f, 1f);
-        _streakTimerBar.color = fraction < 0.3f ? StreakLostColor : StreakColor;
+        // Frozen (Longer Streak V): the bar glows in rainbow colors.
+        _streakTimerBar.color = _streak.Frozen ? Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 0.8f, 1f), 0.8f, 1f)
+                              : fraction < 0.3f ? StreakLostColor : StreakColor;
     }
 
     private void BuildStreakTimerBar()

@@ -85,6 +85,8 @@ public class StreetView : MonoBehaviour
         [Range(0f, 1f)] public float DropChance = 0.35f;
         [Tooltip("Seconds a dropped power-up waits to be picked up.")]
         public float DropLifetime = 25f;
+        [Tooltip("Synthesis V: this much is added to the drop chance (0.02 = 2%).")]
+        public float SynthesisVExtraChance = 0.02f;
 
         [Header("Explosion sounds")]
         [Tooltip("Every exploding gravestone (SFX/small NPC explosion).")]
@@ -687,13 +689,39 @@ public class StreetView : MonoBehaviour
     }
 
     // A group of humans of this district protest together, standing next to each other. Returns how many.
-    public int StartGroupProtest(int district, int count)
+    public int StartGroupProtest(int district, int count, float spread = 1.5f)
     {
         if (_map == null || district < 0 || district >= _city.Model.Districts.Count) return 0;
         Vector2? center = (Config.ProtestNearKillItem ? FootpathNearKillItem(district) : null) ?? RandomFootpath(district);
         if (center == null) return 0;
+        return StartProtestAt(district, center.Value, count, spread);
+    }
+
+    // A protest this far (meters, picked at random between the two) from a spot, e.g. the first pigeon, in an
+    // open area with humans. Falls back to an open area's usual spot. Returns how many joined.
+    public int StartProtestNear(Vector2 spot, float minMeters, float maxMeters, int count, float spread)
+    {
+        if (_map == null) return 0;
+        for (int attempt = 0; attempt < 300; attempt++)
+        {
+            Vector2 p = spot + Random.insideUnitCircle.normalized * Random.Range(minMeters, Mathf.Max(minMeters, maxMeters + attempt * 0.2f));
+            int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+            if (!_map.IsFootpath(x, y) || !_map.IsWalkable(x, y)) continue;
+            int d = _map.DistrictAt(p.x, p.y);
+            if (d < 0 || d >= _city.Model.Districts.Count) continue;
+            CityDistrict district = _city.Model.Districts[d];
+            if (!district.Unlocked || district.InCity <= 0) continue;
+            return StartProtestAt(d, p, count, spread);
+        }
+        int busy = _city.Model.PickBusyDistrict();
+        return busy >= 0 ? StartGroupProtest(busy, count, spread) : 0;
+    }
+
+    private int StartProtestAt(int district, Vector2 center, int count, float spread)
+    {
         var placed = new List<Vector2>();
         int group = ++_nextGroup;
+        spread = Mathf.Max(0.5f, spread);
         for (int i = 0; i < count; i++)
         {
             if (!_city.Model.TakeHumanFrom(district)) break;
@@ -702,7 +730,7 @@ public class StreetView : MonoBehaviour
             // Somewhere close to the others, on the pavement, not on top of anyone.
             for (int attempt = 0; attempt < 60; attempt++)
             {
-                Vector2 p = center.Value + Random.insideUnitCircle * (1.5f + attempt * 0.08f);
+                Vector2 p = center + Random.insideUnitCircle * (spread + attempt * 0.08f);
                 if (!_map.IsFootpath(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y)) || _map.DistrictAt(p.x, p.y) != district) continue;
                 bool crowded = false;
                 foreach (Vector2 o in placed) if ((o - p).sqrMagnitude < 1.1f * 1.1f) crowded = true;
@@ -903,6 +931,7 @@ public class StreetView : MonoBehaviour
         drag.DeathEffects = OnDeathEffects;
         drag.Dropped = OnHumanDropped;
         drag.DroppedOnDeadlyGround = OnHumanDroppedOnDeadlyGround;
+        drag.PickUpWith = PickUpWith;
         var limbs = new List<RectTransform>();
         foreach (RectTransform limb in new[] { art.LegL, art.LegR, art.ArmL, art.ArmR }) if (limb != null) limbs.Add(limb);
         drag.Limbs = limbs.ToArray();
@@ -995,6 +1024,24 @@ public class StreetView : MonoBehaviour
 
     #region Kills, gravestones and power-ups
 
+    // Takeover III: the humans standing close to the one picked up come along (nearest first).
+    private List<NpcDragKill> PickUpWith(NpcDragKill npc)
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree == null || !ResearchTree.Has(ResearchEffect.Takeover, 3) || tree.CarryAtOnce <= 1) return null;
+        Walker held = null;
+        foreach (Walker w in _walkers) if (w.Drag == npc) { held = w; break; }
+        if (held == null) return null;
+        float r2 = tree.CarryRadius * tree.CarryRadius;
+        var near = new List<Walker>();
+        foreach (Walker w in _walkers)
+            if (w != held && w.Rect != null && w.Drag != null && !w.Drag.IsBusy && (w.Pos - held.Pos).sqrMagnitude <= r2) near.Add(w);
+        near.Sort((a, b) => (a.Pos - held.Pos).sqrMagnitude.CompareTo((b.Pos - held.Pos).sqrMagnitude));
+        var result = new List<NpcDragKill>();
+        for (int i = 0; i < near.Count && result.Count < tree.CarryAtOnce - 1; i++) result.Add(near[i].Drag);
+        return result;
+    }
+
     private void OnHumanKilled(NpcDragKill npc)
     {
         Walker walker = null;
@@ -1035,10 +1082,23 @@ public class StreetView : MonoBehaviour
 
         Vector2 ground = NearestWalkable(at, 6);
         _city.Run(DropGrave(ground, chain));
-        if (Random.value < DropChance) SpawnPickup(ground, (BoostType)Random.Range(0, 4));
+        DropPowerUp(ground);
     }
 
     // Where a human let go of lands: a bit below where it hung (it falls), on the pavement of its own district.
+    // Synthesis research decides what can drop: I speed boosts, II kill data multipliers, III data x2,
+    // IV tap-to-kill tokens, and V makes drops 2% more likely. Without a research tree everything can drop.
+    private static readonly BoostType[] SynthesisOrder = { BoostType.Speed, BoostType.KillMultiplier, BoostType.DataMultiplier, BoostType.TapToKill };
+
+    private void DropPowerUp(Vector2 ground)
+    {
+        int level = ResearchTree.Level(ResearchEffect.Synthesis);
+        int kinds = Mathf.Min(level, SynthesisOrder.Length);
+        if (kinds <= 0) return;
+        float chance = DropChance + (level >= 5 ? Config.SynthesisVExtraChance : 0f);
+        if (Random.value < chance) SpawnPickup(ground, SynthesisOrder[Random.Range(0, kinds)]);
+    }
+
     private Vector3 OnHumanDropped(NpcDragKill npc, Vector3 feet)
     {
         Walker walker = null;
@@ -1171,13 +1231,23 @@ public class StreetView : MonoBehaviour
             hit.raycastTarget = true;
             var button = hit.gameObject.AddComponent<Button>();
             button.transition = Selectable.Transition.None;
-            button.onClick.AddListener(() => tapped = true);
+            // Takeover II (research) lets the player detonate gravestones; until then they just stand there.
+            button.onClick.AddListener(() =>
+            {
+                if (ResearchTree.Has(ResearchEffect.Takeover, 2)) tapped = true;
+                else Toast?.Invoke("Research Takeover II to detonate gravestones");
+            });
             var glows = new List<Tween>();
-            foreach (Image part in stone.GetComponentsInChildren<Image>())
-                glows.Add(part.DOColor(Color.Lerp(part.color, new Color(1f, 0.4f, 0.3f), 0.45f), 0.7f).SetLoops(-1, LoopType.Yoyo).SetTarget(grave));
+            bool glowing = false;
             while (!tapped)
             {
                 if (grave == null || _map == null) yield break;
+                if (!glowing && ResearchTree.Has(ResearchEffect.Takeover, 2))
+                {
+                    glowing = true;
+                    foreach (Image part in stone.GetComponentsInChildren<Image>())
+                        glows.Add(part.DOColor(Color.Lerp(part.color, new Color(1f, 0.4f, 0.3f), 0.45f), 0.7f).SetLoops(-1, LoopType.Yoyo).SetTarget(grave));
+                }
                 yield return null;
             }
             foreach (Tween t in glows) t.Kill();
@@ -1448,6 +1518,12 @@ public class StreetView : MonoBehaviour
     private void StartCar(int index)
     {
         if (_map == null || !Config.CarsDrive || _goneCars.Contains(index)) return;
+        // Takeover I (research) lets the player drive cars.
+        if (!ResearchTree.Has(ResearchEffect.Takeover, 1))
+        {
+            Toast?.Invoke("Research Takeover I to hack cars");
+            return;
+        }
         StreetDecor d = _map.Decor[index];
         int district = _map.DistrictAt(d.X, d.Y);
         if (district >= 0 && !_city.Model.Districts[district].Unlocked) return;

@@ -1,3 +1,4 @@
+using System;
 // Typing Streak rules (see "Typing Streak" in the planner doc).
 // Plain C# with no Unity calls so the rules are easy to read, tweak and test.
 //
@@ -19,10 +20,23 @@ public class TypingStreak
     public float TimeLeft { get; private set; }
     public float TimeFraction => MaxSeconds > 0f ? TimeLeft / MaxSeconds : 0f;
 
+    // How many tiers can be reached (the Typing Streak research: 0 = no streak at all, 6 = all of them).
+    public int MaxTiers = 6;
+    private int TopTier => Math.Min(MaxTiers, TierStreaks.Length) - 1;
+
+    // While frozen (Longer Streak V) the timer stays full and any key counts as correct.
+    public float FrozenLeft { get; private set; }
+    public bool Frozen => FrozenLeft > 0f;
+    public void Freeze(float seconds)
+    {
+        FrozenLeft = Math.Max(FrozenLeft, seconds);
+        TimeLeft = MaxSeconds;
+    }
+
     // Index into the tier arrays, or -1 before the first tier.
-    public int TierIndex => TierIndexFor(Count);
-    public double Multiplier => MultiplierFor(Count);
-    public bool IsMaxed => TierIndex == TierStreaks.Length - 1;
+    public int TierIndex => Math.Min(TierIndexFor(Count), TopTier);
+    public double Multiplier => TierIndex < 0 ? 1.0 : TierMultipliers[TierIndex];
+    public bool IsMaxed => TopTier >= 0 && TierIndex == TopTier;
 
     // Streak needed for the next tier, or -1 once maxed.
     public int NextTierStreak => IsMaxed ? -1 : TierStreaks[TierIndex + 1];
@@ -37,6 +51,7 @@ public class TypingStreak
     // Returns true when this key moved the streak into a new tier.
     public bool RegisterCorrect()
     {
+        if (MaxTiers <= 0) return false;
         int before = TierIndex;
         Count++;
         TimeLeft = System.Math.Min(MaxSeconds, TimeLeft + SecondsPerKey);
@@ -46,6 +61,7 @@ public class TypingStreak
     // Returns the streak that was lost.
     public int RegisterWrong()
     {
+        FrozenLeft = 0f;
         int lost = Count;
         Count = 0;
         TimeLeft = 0f;
@@ -56,6 +72,12 @@ public class TypingStreak
     // After a drop the timer is full again, so the player has time to pick the streak back up.
     public bool Tick(float dt)
     {
+        if (FrozenLeft > 0f)
+        {
+            FrozenLeft -= dt;
+            TimeLeft = MaxSeconds;
+            return false;
+        }
         if (Count == 0) return false;
         TimeLeft -= dt;
         if (TimeLeft > 0f) return false;

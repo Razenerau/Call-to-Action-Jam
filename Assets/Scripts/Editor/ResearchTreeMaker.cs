@@ -57,9 +57,10 @@ public static class ResearchTreeMaker
         new Row("Longer Streak IV", 1, ResearchEffect.LongerStreak, 4, 9f, DataUnit.GB, "Longer Streak III", 0, "The streak lasts another 5% longer."),
         new Row("Longer Streak V", 1, ResearchEffect.LongerStreak, 5, 50f, DataUnit.GB, "Longer Streak IV", 0, "When the streak timer bar is full, the streak freezes for 15 seconds: any key mines data, and the bar glows rainbow."),
         new Row("Deploy Drones I", 2, ResearchEffect.DeployDrones, 1, 1f, DataUnit.GB, "Typing Streak III", 1, "Hack into the city: choose where on the map your first pigeon goes. Pigeons mine data by themselves, and the Automate tab opens: its upgrades make pigeons mine more."),
-        new Row("Deploy Drones II", 2, ResearchEffect.DeployDrones, 2, 2f, DataUnit.GB, "Deploy Drones I", 0, "Pigeons spot protests within 25 m."),
-        new Row("Deploy Drones III", 2, ResearchEffect.DeployDrones, 3, 9.5f, DataUnit.GB, "Deploy Drones II", 2, "Pigeons spot protests within 35 m. Get 2 pigeons."),
-        new Row("Deploy Drones IV", 2, ResearchEffect.DeployDrones, 4, 15f, DataUnit.GB, "Deploy Drones III", 3, "Pigeons spot protests within 50 m. Get 3 pigeons."),
+        new Row("Deploy Drones II", 2, ResearchEffect.DeployDrones, 2, 2f, DataUnit.GB, "Deploy Drones I", 0, "Pigeons spot protests within 25 m. Protests begin: one human at a time, every 2 to 4 minutes."),
+        new Row("Deploy Drones III", 2, ResearchEffect.DeployDrones, 3, 9.5f, DataUnit.GB, "Deploy Drones II", 2, "Pigeons spot protests within 35 m. Get 2 pigeons. Protests grow to 1 to 3 humans, every 1.5 to 3 minutes."),
+        new Row("Deploy Drones IV", 2, ResearchEffect.DeployDrones, 4, 15f, DataUnit.GB, "Deploy Drones III", 3, "Pigeons spot protests within 50 m. Get 3 pigeons. Protests grow to 1 to 4 humans, every 1 to 3 minutes."),
+        new Row("Deploy Drones V", 2, ResearchEffect.DeployDrones, 5, 25f, DataUnit.GB, "Deploy Drones IV", 0, "Protests grow to 1 to 6 humans, every 45 seconds to 2 minutes."),
         new Row("Synthesis I", 3, ResearchEffect.Synthesis, 1, 850f, DataUnit.MB, "Deploy Drones II", 0, "Killed humans can drop speed boosts."),
         new Row("Synthesis II", 3, ResearchEffect.Synthesis, 2, 1.3f, DataUnit.GB, "Synthesis I", 0, "Killed humans can drop kill data multipliers."),
         new Row("Synthesis III", 3, ResearchEffect.Synthesis, 3, 2.5f, DataUnit.GB, "Synthesis II", 0, "Killed humans can drop data x2 multipliers."),
@@ -75,8 +76,6 @@ public static class ResearchTreeMaker
 
     private static readonly string[] BranchIcons = { "Typing Streak", "Longer Streak", "Deploy Drones", "Synthesis", "Cloud Computing", "Takeover" };
 
-    // Saves made before the research tree, with the city already open, start with these done.
-    private static readonly string[] DoneForOldSaves = { "Typing Streak I", "Typing Streak II", "Typing Streak III", "Deploy Drones I" };
 
     [MenuItem("AI Takeover/Make research tree", true)]
     private static bool CanMake() => !Application.isPlaying;
@@ -88,6 +87,7 @@ public static class ResearchTreeMaker
         List<ResearchItem> items = MakeItems(made);
         GameObject boxPrefab = MakeBoxPrefab(made);
         PlaceInScene(items, boxPrefab, made);
+        PlacePigeonBar(made);
         AssetDatabase.SaveAssets();
         Debug.Log(made.Count == 0 ? "The research tree is all there already."
                                   : "Research tree: made " + string.Join(", ", made) + ". Save the scene to keep it.");
@@ -428,6 +428,18 @@ public static class ResearchTreeMaker
 
     #region Scene
 
+    // The bar on the city's big map for placing pigeons (when the city's objects are in the scene).
+    private static void PlacePigeonBar(List<string> made)
+    {
+        CityManager city = Object.FindObjectOfType<CityManager>(true);
+        if (city == null || city.Host == null) return;
+        if (CityView.PlacePigeonBarInScene(city, Object.FindObjectOfType<KeyboardManager>(true)))
+        {
+            made.Add("the pigeon placement bar on the big map");
+            EditorSceneManager.MarkSceneDirty(city.gameObject.scene);
+        }
+    }
+
     private static void PlaceInScene(List<ResearchItem> items, GameObject boxPrefab, List<string> made)
     {
         if (Object.FindObjectOfType<ResearchTree>(true) != null) return;
@@ -454,9 +466,6 @@ public static class ResearchTreeMaker
             root.SetSiblingIndex(game.MainGameCanvas.transform.GetSiblingIndex() + 1);
         var tree = rootGo.AddComponent<ResearchTree>();
         tree.Items = items.ToArray();
-        var old = new List<ResearchItem>();
-        foreach (ResearchItem item in items) if (System.Array.IndexOf(DoneForOldSaves, item.Title) >= 0) old.Add(item);
-        tree.DoneForOldSavesWithCity = old.ToArray();
         var screen = rootGo.AddComponent<ResearchScreen>();
 
         Image panel = AddImage(root, "Research Screen", square, new Color(0.05f, 0.05f, 0.08f, 1f), Vector2.zero, Vector2.one);
