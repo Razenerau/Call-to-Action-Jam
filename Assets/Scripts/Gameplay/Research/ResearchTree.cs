@@ -43,6 +43,8 @@ public class ResearchTree : MonoBehaviour
     public bool OpenMapForFirstPigeon = true;
     [Tooltip("Optional picture for placed pigeons on the big map. Empty: the placeholder pigeon.")]
     public Sprite PlacedPigeonIcon;
+    [Tooltip("Size of a placed pigeon on the big map (canvas units). Small enough for its spotting circle to show around it.")]
+    public float PlacedPigeonIconSize = 44f;
     public Color SpotAreaColor = new Color(0.3f, 0.85f, 1f, 0.18f);
 
     [Header("Takeover III")]

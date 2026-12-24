@@ -48,7 +48,7 @@ public class EnemyController : MonoBehaviour
     public float SpawnInterval = 1f;
     [Tooltip("Each protester steals this share of the player's data per second.")]
     public float StealPerSecond = 0.02f;
-    [Tooltip("After the \"Welcome back\" window is closed, protesters don't steal for this many seconds...")]
+    [Tooltip("After the \"Welcome back\" window is closed (or after loading a save, when there's no window), protesters don't steal for this many seconds...")]
     public float WelcomeBackGraceSeconds = 20f;
     [Tooltip("...and then their stealing builds up from nothing to full strength over this many seconds.")]
     public float WelcomeBackRampSeconds = 10f;

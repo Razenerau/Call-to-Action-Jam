@@ -965,6 +965,7 @@ public class CityView : MonoBehaviour
         _hasPlaceAt = false;
         RefreshDrones();
         Canvas.ForceUpdateCanvases();
+        KeepClearOfMenu(_mapTitle);
         CenterBigMap(_street.PlayerPosition);
         UpdateMarkers();
     }
@@ -1083,6 +1084,17 @@ public class CityView : MonoBehaviour
             tap.Tapped = OnMapTapped;
         }
         if (_placeBar == null) BuildPlacementBar();
+        // The big map covers the city completely (its header shouldn't show through)...
+        var backdrop = _bigMap.GetComponent<Image>();
+        if (backdrop != null && backdrop.color.a < 1f) { Color c = backdrop.color; c.a = 1f; backdrop.color = c; }
+        // ...and the placement bar sits above the neighborhood progress bar.
+        BuildProgressBars();
+        if (_cityBar != null && _placeBar != null && _placeBar.anchorMin.y == 0f && _placeBar.anchorMax.y == 0f)
+        {
+            float top = _cityBar.anchoredPosition.y + _cityBar.rect.height * (1f - _cityBar.pivot.y) + 10f;
+            float bottom = _placeBar.anchoredPosition.y - _placeBar.rect.height * _placeBar.pivot.y;
+            if (bottom < top) _placeBar.anchoredPosition += new Vector2(0f, top - bottom);
+        }
         if (_placeButton != null)
         {
             _placeButton.onClick.RemoveListener(ConfirmPigeon);
@@ -1257,10 +1269,8 @@ public class CityView : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         Color area = tree != null ? tree.SpotAreaColor : new Color(0.3f, 0.85f, 1f, 0.18f);
-        Image circle = PlaceholderShapes.AddImage(holder, "Spot Area", PlaceholderShapes.Circle, new Color(area.r, area.g, area.b, area.a * alpha), Vector2.zero, Vector2.zero);
-        Image ring = PlaceholderShapes.AddImage(circle.transform, "Edge", PlaceholderShapes.Ring, new Color(area.r, area.g, area.b, Mathf.Min(1f, area.a * 3f) * alpha), Vector2.zero, Vector2.zero);
-        Stretch(ring.rectTransform);
-        float size = Config.PigeonIconSize;
+        PlaceholderShapes.AddImage(holder, "Spot Area", PlaceholderShapes.Circle, new Color(area.r, area.g, area.b, area.a * alpha), Vector2.zero, Vector2.zero);
+        float size = tree != null ? tree.PlacedPigeonIconSize : Config.PigeonIconSize * 0.6f;
         Image icon = PlaceholderShapes.AddImage(holder, "Icon", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f, 0.95f * alpha), new Vector2(size, size), Vector2.zero);
         if (tree != null && tree.PlacedPigeonIcon != null)
         {
@@ -1269,16 +1279,21 @@ public class CityView : MonoBehaviour
             icon.preserveAspect = true;
         }
         else PlaceholderShapes.BuildPigeon(icon.transform, "Pigeon", size * 0.58f, new Vector2(-size * 0.04f, 0f));
+        // The circle's edge on top, so it shows even when the circle is barely bigger than the icon.
+        PlaceholderShapes.AddImage(holder, "Spot Edge", PlaceholderShapes.Ring, new Color(area.r, area.g, area.b, Mathf.Min(1f, Mathf.Max(0.7f, area.a * 4f)) * alpha), Vector2.zero, Vector2.zero);
         return icon;
     }
 
     private void SizeSpotArea(RectTransform holder)
     {
-        Transform circle = holder.Find("Spot Area");
-        if (circle == null) return;
         float radius = ResearchTree.Instance != null ? ResearchTree.Instance.SpotRadius : 0f;
-        circle.gameObject.SetActive(radius > 0f);
-        ((RectTransform)circle).sizeDelta = Vector2.one * radius * 2f * BigMapScale;
+        foreach (string part in new[] { "Spot Area", "Spot Edge" })
+        {
+            Transform circle = holder.Find(part);
+            if (circle == null) continue;
+            circle.gameObject.SetActive(radius > 0f);
+            ((RectTransform)circle).sizeDelta = Vector2.one * radius * 2f * BigMapScale;
+        }
     }
 
     #endregion
@@ -1404,7 +1419,13 @@ public class CityView : MonoBehaviour
         if (_welcomeShown || !SceneTimer.timerIsRunning || GameManager.instance == null) return;
         _welcomeShown = true;
         GameManager game = GameManager.instance;
-        if (game.EarnedWhileAway <= 0) return;
+        if (game.EarnedWhileAway <= 0)
+        {
+            // Loaded without a "Welcome back" window (nothing mined while away): the protesters coming back
+            // still take the same break before they steal, counted from the load.
+            if (game.SaveProgress && SaveGame.Loaded != null) _welcomeClosedAt = Time.time;
+            return;
+        }
         System.TimeSpan away = System.TimeSpan.FromSeconds(game.SecondsAway);
         string time = away.TotalDays >= 1 ? $"{(int)away.TotalDays} d {away.Hours} h"
                     : away.TotalHours >= 1 ? $"{(int)away.TotalHours} h {away.Minutes} min"
@@ -1456,8 +1477,14 @@ public class CityView : MonoBehaviour
 
     private void UpdateBannerAndBoosts()
     {
-        // The City button looks switched off until the player buys Key Loggers.
-        if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
+        // The City button looks switched off until the player buys Key Loggers. With the research tree it is
+        // hidden until Deploy Drones I instead.
+        if (ResearchTree.Instance != null && _city.CityButton != null)
+        {
+            if (_city.CityButton.gameObject.activeSelf != _city.CityAvailable) _city.CityButton.gameObject.SetActive(_city.CityAvailable);
+            if (_cityButtonGroup != null) _cityButtonGroup.alpha = 1f;
+        }
+        else if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
         UpdateCityButtonAlarm();
         if (_city.CityButton != null) FooterButtonLook.On(_city.CityButton).SetReturning(IsOpen);
 
@@ -1600,13 +1627,19 @@ public class CityView : MonoBehaviour
 
     private void KeepHeaderClearOfMenu()
     {
-        if (DOTween.IsTweening(_phoneHolder)) return;
+        KeepClearOfMenu(_header);
+        if (IsMapOpen) KeepClearOfMenu(_mapTitle);
+    }
+
+    private void KeepClearOfMenu(TextMeshProUGUI text)
+    {
+        if (text == null || DOTween.IsTweening(_phoneHolder)) return;
         if (_menu == null) _menu = FindObjectOfType<GameMenu>();
         RectTransform button = _menu != null ? _menu.MenuButton : null;
         float left = 0f, right = 0f;
         if (button != null && button.gameObject.activeInHierarchy)
         {
-            RectTransform header = _header.rectTransform;
+            RectTransform header = text.rectTransform;
             Rect area = header.rect;
             var corners = new Vector3[4];
             button.GetWorldCorners(corners);
@@ -1625,9 +1658,9 @@ public class CityView : MonoBehaviour
                 else right = area.xMax - xMin + gap;
             }
         }
-        Vector4 margin = _header.margin;
+        Vector4 margin = text.margin;
         if (Mathf.Abs(margin.x - left) > 1f || Mathf.Abs(margin.z - right) > 1f)
-            _header.margin = new Vector4(left, margin.y, right, margin.w);
+            text.margin = new Vector4(left, margin.y, right, margin.w);
     }
 
     #endregion
@@ -1897,6 +1930,8 @@ public class CityView : MonoBehaviour
         // On the notifications layer, on top of everything, and upright: the counter sits under mirrored
         // parents in the scene, so a copy made next to it came out backwards and behind other things.
         if (_adLayer == null) return;
+        // Not over the research screen's header, which sits right next to the counter.
+        if (ResearchScreen.Instance != null && ResearchScreen.Instance.IsOpen) return;
         _adLayer.SetAsLastSibling();
         var corners = new Vector3[4];
         rt.GetWorldCorners(corners);

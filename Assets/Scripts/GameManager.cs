@@ -65,7 +65,7 @@ public class GameManager : MonoBehaviour {
     public float PulseAmount = 0.08f;
     [Tooltip("Pulses per second.")]
     public float PulseSpeed = 1.5f;
-    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton under MainGame are used.")]
+    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton on the canvas are used, wherever they are.")]
     public RectTransform HackButton, AutomateButton;
     private Vector3 _hackScale, _automateScale;
     private bool _hackPulsing, _automatePulsing;
@@ -107,6 +107,16 @@ public class GameManager : MonoBehaviour {
         LoadProgress();
 
         KeepFooterVisible();
+        if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
+        if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        // The footer buttons' old Animators would set their size every frame (and leave them too big):
+        // the pulse in PulseButton does that job now, so they're switched off before they first run.
+        foreach (string name in FooterButtonNames)
+        {
+            RectTransform button = FindFooterButton(name);
+            Animator animator = button != null ? button.GetComponent<Animator>() : null;
+            if (animator != null) animator.enabled = false;
+        }
 
         // The MENU button in the top left corner (title screen, volume, erase progress).
         GameMenu.ApplySavedVolume();
@@ -238,6 +248,8 @@ public class GameManager : MonoBehaviour {
             _countersFitted = true;
             KeepInsideCanvas(_resourceCountText);
             KeepInsideCanvas(_resourcePerSecondCountText);
+            ShrinkToFit(_resourceCountText);
+            ShrinkToFit(_resourcePerSecondCountText);
         }
         if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
         if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
@@ -271,6 +283,16 @@ public class GameManager : MonoBehaviour {
         RectTransform automate = FindFooterButton("AIUpgradeScreenButton");
         RectTransform city = FindFooterButton("CityScreenButton");
         if (hack == null && automate == null && city == null) return;
+        // Only the ones inside MainGame need moving (in the scene they may already sit elsewhere, like "Menu Buttons").
+        bool inside = false;
+        foreach (RectTransform button in new[] { hack, city, automate })
+            if (button != null && button.parent == mainGame) inside = true;
+        if (!inside)
+        {
+            HackButton = hack != null ? hack : HackButton;
+            AutomateButton = automate != null ? automate : AutomateButton;
+            return;
+        }
 
         Transform existing = mainGame.parent.Find("Footer");
         RectTransform footer = existing as RectTransform;
@@ -287,7 +309,7 @@ public class GameManager : MonoBehaviour {
             footer.SetSiblingIndex(mainGame.GetSiblingIndex() + 1);
         }
         foreach (RectTransform button in new[] { hack, city, automate })
-            if (button != null) button.SetParent(footer, false);
+            if (button != null && button.parent == mainGame) button.SetParent(footer, false);
         HackButton = hack != null ? hack : HackButton;
         AutomateButton = automate != null ? automate : AutomateButton;
     }
@@ -302,11 +324,18 @@ public class GameManager : MonoBehaviour {
         if (open) OnResumeClicked();
     }
 
+    private static readonly string[] FooterButtonNames = { "CodeUpgradeScreenButton", "AIUpgradeScreenButton", "CityScreenButton", "ResearchScreenButton" };
+
+    // A footer button by name (spaces around it ignored), anywhere on the canvas, switched on or off.
     private RectTransform FindFooterButton(string name)
     {
         if (MainGameCanvas == null) return null;
         foreach (Transform child in MainGameCanvas.transform)
             if (child.name.Trim() == name) return child as RectTransform;
+        Canvas canvas = MainGameCanvas.GetComponentInParent<Canvas>(true);
+        if (canvas == null) return null;
+        foreach (RectTransform rt in canvas.rootCanvas.GetComponentsInChildren<RectTransform>(true))
+            if (rt.name.Trim() == name && rt.GetComponent<UnityEngine.UI.Button>() != null) return rt;
         return null;
     }
 
@@ -406,6 +435,16 @@ public class GameManager : MonoBehaviour {
     // When a text's box (with its margins) reaches past the left or right edge of its canvas, the margin on
     // that side is pulled in so it ends padding units inside the edge. Auto-sized text then shrinks to fit
     // instead of being cut off. Texts that already fit are left as they are.
+    // A long number gets smaller instead of running out of its box (down to half its size, on one line).
+    public static void ShrinkToFit(TMP_Text text)
+    {
+        if (text == null || text.enableAutoSizing) return;
+        text.fontSizeMax = text.fontSize;
+        text.fontSizeMin = Mathf.Max(6f, text.fontSize * 0.5f);
+        text.enableWordWrapping = false;
+        text.enableAutoSizing = true;
+    }
+
     public static void KeepInsideCanvas(TMP_Text text, float padding = 12f)
     {
         if (text == null || text.canvas == null) return;

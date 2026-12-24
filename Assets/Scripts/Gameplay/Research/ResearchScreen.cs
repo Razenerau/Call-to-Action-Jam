@@ -108,10 +108,8 @@ public class ResearchScreen : MonoBehaviour
     }
 
     // Another screen opened (Hack, Automate or the city): just get out of the way.
-    public void Hide()
-    {
-        if (Panel != null) Panel.SetActive(false);
-    }
+    // The clicker screen comes back unless an upgrade screen is taking its place.
+    public void Hide() => Close();
 
     #endregion
 
