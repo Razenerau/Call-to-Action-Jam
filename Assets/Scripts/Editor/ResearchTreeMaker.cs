@@ -435,9 +435,33 @@ public static class ResearchTreeMaker
         if (city == null || city.Host == null) return;
         if (CityView.PlacePigeonBarInScene(city, Object.FindObjectOfType<KeyboardManager>(true)))
         {
+            // Its shapes only exist in memory, so the scene couldn't keep them: point it at the saved pictures.
+            var shapes = new Dictionary<Sprite, Sprite>
+            {
+                { PlaceholderShapes.Square, Shape("Square", PlaceholderShapes.Square) },
+                { PlaceholderShapes.Circle, Shape("Circle", PlaceholderShapes.Circle) },
+                { PlaceholderShapes.Ring, Shape("Ring", PlaceholderShapes.Ring) },
+                { PlaceholderShapes.RoundedSquare, Shape("Rounded Square", PlaceholderShapes.RoundedSquare) },
+            };
+            foreach (Image image in Object.FindObjectsOfType<Image>(true))
+            {
+                if (image.sprite == null || AssetDatabase.Contains(image.sprite)) continue;
+                if (!UnderPigeonBar(image.transform)) continue;
+                if (shapes.TryGetValue(image.sprite, out Sprite file) && file != null)
+                {
+                    image.sprite = file;
+                    EditorUtility.SetDirty(image);
+                }
+            }
             made.Add("the pigeon placement bar on the big map");
             EditorSceneManager.MarkSceneDirty(city.gameObject.scene);
         }
+    }
+
+    private static bool UnderPigeonBar(Transform t)
+    {
+        for (; t != null; t = t.parent) if (t.name == "Pigeon Placement") return true;
+        return false;
     }
 
     private static void PlaceInScene(List<ResearchItem> items, GameObject boxPrefab, List<string> made)
