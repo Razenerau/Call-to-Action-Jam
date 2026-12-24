@@ -46,7 +46,7 @@ public class ButtonsView : MonoBehaviour
         }
         foreach (ResourceUpgrade upgrade in AIUpgradesList)
         {
-            if (upgrade.CurrentUpgradeCost <= resourceCount)
+            if (upgrade.CurrentUpgradeCost <= resourceCount && upgrade.HasEnoughPigeons)
             {
                 AutomateButton.GetComponent<Image>().color = SelectedColor;
                 AutomateButton.GetComponent<Animator>().enabled = true;

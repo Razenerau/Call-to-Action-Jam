@@ -39,6 +39,9 @@ public class ResearchTree : MonoBehaviour
     public float PlayerSpotRadius = 50f;
     [Tooltip("On: pigeons go in open areas and in locked areas right next to one. Off: open areas only.")]
     public bool PlaceNextToOpenAreas = true;
+    [Tooltip("On: the first pigeon can only go in an open area (the first protest starts near it, on an open area's pavement). " +
+             "Later pigeons follow Place Next To Open Areas.")]
+    public bool FirstPigeonInOpenArea = true;
     [Tooltip("When Deploy Drones I is done, the city and its big map open so the first pigeon can be placed.")]
     public bool OpenMapForFirstPigeon = true;
     [Tooltip("Optional picture for placed pigeons on the big map. Empty: the placeholder pigeon.")]

@@ -702,19 +702,46 @@ public class StreetView : MonoBehaviour
     public int StartProtestNear(Vector2 spot, float minMeters, float maxMeters, int count, float spread)
     {
         if (_map == null) return 0;
+        maxMeters = Mathf.Max(minMeters, maxMeters);
         for (int attempt = 0; attempt < 300; attempt++)
         {
-            Vector2 p = spot + Random.insideUnitCircle.normalized * Random.Range(minMeters, Mathf.Max(minMeters, maxMeters + attempt * 0.2f));
-            int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
-            if (!_map.IsFootpath(x, y) || !_map.IsWalkable(x, y)) continue;
-            int d = _map.DistrictAt(p.x, p.y);
-            if (d < 0 || d >= _city.Model.Districts.Count) continue;
-            CityDistrict district = _city.Model.Districts[d];
-            if (!district.Unlocked || district.InCity <= 0) continue;
-            return StartProtestAt(d, p, count, spread);
+            Vector2 p = spot + Random.insideUnitCircle.normalized * Random.Range(minMeters, maxMeters);
+            if (ProtestSpot(p, out int d)) return StartProtestAt(d, p, count, spread);
         }
+        // Nothing in range: the spot closest to the range (open area, pavement, humans left), up to 400 m away.
+        float best = float.MaxValue;
+        Vector2 found = default;
+        int foundDistrict = -1;
+        const int far = 400;
+        int cx = Mathf.FloorToInt(spot.x), cy = Mathf.FloorToInt(spot.y);
+        for (int y = Mathf.Max(0, cy - far); y <= Mathf.Min(_map.Size - 1, cy + far); y++)
+            for (int x = Mathf.Max(0, cx - far); x <= Mathf.Min(_map.Size - 1, cx + far); x++)
+            {
+                var p = new Vector2(x + 0.5f, y + 0.5f);
+                float dist = Vector2.Distance(p, spot);
+                float off = dist < minMeters ? minMeters - dist : Mathf.Max(0f, dist - maxMeters);
+                if (off >= best || !ProtestSpot(p, out int d)) continue;
+                best = off;
+                found = p;
+                foundDistrict = d;
+            }
+        if (foundDistrict >= 0) return StartProtestAt(foundDistrict, found, count, spread);
         int busy = _city.Model.PickBusyDistrict();
         return busy >= 0 ? StartGroupProtest(busy, count, spread) : 0;
+    }
+
+    // Pavement in an open area that still has humans to protest.
+    private bool ProtestSpot(Vector2 p, out int district)
+    {
+        district = -1;
+        int x = Mathf.FloorToInt(p.x), y = Mathf.FloorToInt(p.y);
+        if (!_map.IsFootpath(x, y) || !_map.IsWalkable(x, y)) return false;
+        int d = _map.DistrictAt(p.x, p.y);
+        if (d < 0 || d >= _city.Model.Districts.Count) return false;
+        CityDistrict area = _city.Model.Districts[d];
+        if (!area.Unlocked || area.InCity <= 0) return false;
+        district = d;
+        return true;
     }
 
     private int StartProtestAt(int district, Vector2 center, int count, float spread)

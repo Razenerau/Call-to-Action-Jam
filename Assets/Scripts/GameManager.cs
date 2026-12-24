@@ -355,7 +355,7 @@ public class GameManager : MonoBehaviour {
         bool affordable = false;
         if (PulseUpgradeButtons && upgrades != null)
             foreach (ResourceUpgrade u in upgrades)
-                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost) { affordable = true; break; }
+                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost && u.HasEnoughPigeons) { affordable = true; break; }
         PulseButton(button, affordable, ref normal, ref pulsing);
     }
 
@@ -585,6 +585,7 @@ public class GameManager : MonoBehaviour {
         if (tree == null) return;
         if (PigeonsActiveText == null) PigeonsActiveText = MakePigeonsActiveText(_AIUpgradeCanvas, _resourceCountText != null ? _resourceCountText.font : null);
         if (PigeonsActiveText == null) return;
+        if (_AIUpgradeCanvas != null) PutAtTopOfList(PigeonsActiveText.rectTransform, _AIUpgradeCanvas);
         int active = tree.PlacedPigeons.Count, waiting = tree.PigeonsToPlace;
         string text = $"PIGEONS ACTIVE: {active}";
         if (waiting > 0) text += $"\n<size=60%>{waiting} more to place on the City map</size>";
@@ -597,17 +598,17 @@ public class GameManager : MonoBehaviour {
     {
         if (automateScreen == null) return null;
         foreach (TextMeshProUGUI found in automateScreen.GetComponentsInChildren<TextMeshProUGUI>(true))
-            if (found.name == "Pigeons Active") return found;
+            if (found.name == "Pigeons Active")
+            {
+                PutAtTopOfList(found.rectTransform, automateScreen);
+                return found;
+            }
         Transform scroll = automateScreen.transform.Find("Scroll View");
         Transform parent = scroll != null ? scroll : automateScreen.transform;
         var go = new GameObject("Pigeons Active", typeof(RectTransform));
         var rt = (RectTransform)go.transform;
         rt.SetParent(parent, false);
-        rt.anchorMin = new Vector2(0f, 1f);
-        rt.anchorMax = new Vector2(1f, 1f);
-        rt.pivot = new Vector2(0.5f, 1f);
-        rt.sizeDelta = new Vector2(-40f, 100f);
-        rt.anchoredPosition = new Vector2(0f, -10f);
+        PutAtTopOfList(rt, automateScreen);
         var text = go.AddComponent<TextMeshProUGUI>();
         if (font != null) text.font = font;
         text.text = "PIGEONS ACTIVE: 0";
@@ -619,6 +620,31 @@ public class GameManager : MonoBehaviour {
         text.color = new Color(0.3f, 0.85f, 1f);
         text.raycastTarget = false;
         return text;
+    }
+
+    // Room for the pigeons line above the first upgrade (canvas units).
+    public const float PigeonsActiveHeight = 110f;
+
+    // Puts the pigeons line at the top of the upgrade list (Scroll View > Viewport > Content), so it scrolls
+    // with the list, stays inside the screen's window and pushes the first upgrade down to make room.
+    private static void PutAtTopOfList(RectTransform rt, GameObject automateScreen)
+    {
+        Transform content = automateScreen.transform.Find("Scroll View/Viewport/Content");
+        if (content == null || rt.parent == content) return;
+        rt.SetParent(content, false);
+        rt.SetAsFirstSibling();
+        var layout = rt.GetComponent<UnityEngine.UI.LayoutElement>();
+        if (layout == null) layout = rt.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+        layout.ignoreLayout = true;
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.sizeDelta = new Vector2(-40f, PigeonsActiveHeight - 10f);
+        rt.anchoredPosition = new Vector2(0f, -5f);
+        var grid = content.GetComponent<UnityEngine.UI.LayoutGroup>();
+        if (grid != null) grid.padding.top += Mathf.RoundToInt(PigeonsActiveHeight);
+        var list = (RectTransform)content;
+        list.sizeDelta += new Vector2(0f, PigeonsActiveHeight);
     }
 
     // More passive income from now on (a placed pigeon): its own timer, counted in the data per second

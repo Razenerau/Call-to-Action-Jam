@@ -463,9 +463,12 @@ public static class ResearchTreeMaker
     private static void PlacePigeonsActive(List<string> made)
     {
         GameManager game = Object.FindObjectOfType<GameManager>(true);
-        if (game == null || game.PigeonsActiveText != null) return;
+        if (game == null) return;
         GameObject automate = game.AutomateScreen;
         if (automate == null) return;
+        Transform content = automate.transform.Find("Scroll View/Viewport/Content");
+        if (game.PigeonsActiveText != null && (content == null || game.PigeonsActiveText.transform.parent == content)) return;
+        bool existed = game.PigeonsActiveText != null;
         TMP_FontAsset font = game.ResourceCountText != null ? game.ResourceCountText.font : null;
         if (font == null)
             foreach (string guid in AssetDatabase.FindAssets("PressStart2P t:TMP_FontAsset"))
@@ -474,8 +477,15 @@ public static class ResearchTreeMaker
         if (text == null) return;
         game.PigeonsActiveText = text;
         EditorUtility.SetDirty(game);
+        EditorUtility.SetDirty(text.gameObject);
+        if (text.transform.parent != null)
+        {
+            EditorUtility.SetDirty(text.transform.parent);
+            var grid = text.transform.parent.GetComponent<UnityEngine.UI.LayoutGroup>();
+            if (grid != null) EditorUtility.SetDirty(grid);
+        }
         EditorSceneManager.MarkSceneDirty(game.gameObject.scene);
-        made.Add("the PIGEONS ACTIVE line on the Automate screen");
+        made.Add(existed ? "moved the PIGEONS ACTIVE line to the top of the Automate list" : "the PIGEONS ACTIVE line on the Automate screen");
     }
 
     private static bool UnderPigeonBar(Transform t)

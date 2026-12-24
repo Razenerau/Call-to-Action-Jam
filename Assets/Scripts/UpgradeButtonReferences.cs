@@ -20,6 +20,9 @@ public class UpgradeButtonReferences : MonoBehaviour
     
 
     private bool _waitingForPigeons;
+    // The price text's own settings, put back once the pigeons are there.
+    private bool _savedAutoSize, _savedWrap;
+    private float _savedMin, _savedMax, _savedSize;
 
     private void Update()
     {
@@ -29,8 +32,22 @@ public class UpgradeButtonReferences : MonoBehaviour
         {
             if (UpgradeButtonText != null)
             {
+                if (!_waitingForPigeons)
+                {
+                    // One line that shrinks to fit the button.
+                    _savedAutoSize = UpgradeButtonText.enableAutoSizing;
+                    _savedWrap = UpgradeButtonText.enableWordWrapping;
+                    _savedMin = UpgradeButtonText.fontSizeMin;
+                    _savedMax = UpgradeButtonText.fontSizeMax;
+                    _savedSize = UpgradeButtonText.fontSize;
+                    UpgradeButtonText.enableWordWrapping = false;
+                    UpgradeButtonText.fontSizeMax = UpgradeButtonText.fontSize;
+                    UpgradeButtonText.fontSizeMin = Mathf.Min(8f, UpgradeButtonText.fontSize);
+                    UpgradeButtonText.enableAutoSizing = true;
+                }
                 int need = ResourceUpgrade.PigeonsRequired;
-                UpgradeButtonText.text = need == 1 ? "NEEDS 1 PIGEON" : $"NEEDS {need} PIGEONS";
+                string text = need == 1 ? "NEEDS 1 PIGEON" : $"NEEDS {need} PIGEONS";
+                if (UpgradeButtonText.text != text) UpgradeButtonText.text = text;
             }
             _waitingForPigeons = true;
             UpgradeButton.interactable = false;
@@ -40,7 +57,15 @@ public class UpgradeButtonReferences : MonoBehaviour
         if (_waitingForPigeons)
         {
             _waitingForPigeons = false;
-            if (UpgradeButtonText != null) UpgradeButtonText.text = Adding.FormatBytes(ResourceUpgrade.CurrentUpgradeCost);
+            if (UpgradeButtonText != null)
+            {
+                UpgradeButtonText.enableAutoSizing = _savedAutoSize;
+                UpgradeButtonText.enableWordWrapping = _savedWrap;
+                UpgradeButtonText.fontSizeMin = _savedMin;
+                UpgradeButtonText.fontSizeMax = _savedMax;
+                UpgradeButtonText.fontSize = _savedSize;
+                UpgradeButtonText.text = Adding.FormatBytes(ResourceUpgrade.CurrentUpgradeCost);
+            }
         }
         if(ResourceUpgrade.CurrentUpgradeCost <= GameManager.instance.CurrentResourceCount)
         {

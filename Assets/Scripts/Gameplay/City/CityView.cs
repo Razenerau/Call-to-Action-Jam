@@ -1183,6 +1183,13 @@ public class CityView : MonoBehaviour
         if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_map, data.position, data.pressEventCamera, out Vector2 local)) return;
         Vector2 meters = (local - _map.rect.min) / BigMapScale;
         int d = _city.Street.DistrictAt(meters.x, meters.y);
+        ResearchTree tree = ResearchTree.Instance;
+        bool first = tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0;
+        if (first && (d < 0 || d >= _city.Model.Districts.Count || !_city.Model.Districts[d].Unlocked))
+        {
+            ShowToast("Your first pigeon goes in an open area");
+            return;
+        }
         if (!CanPlaceIn(d))
         {
             ShowToast("Pigeons go in open areas, or right next to one");
