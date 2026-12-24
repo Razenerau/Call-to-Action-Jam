@@ -339,6 +339,8 @@ public class ResearchTree : MonoBehaviour
     {
         GameManager game = GameManager.instance;
         if (game == null || !game.ProgressLoaded) return;
+        // A new city takes the old pigeons (and their income) away straight away.
+        SyncPigeonCity();
         if (!_started)
         {
             _started = true;
