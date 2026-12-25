@@ -191,8 +191,8 @@ public class CityManager : MonoBehaviour
     // Fills empty sound slots with the sounds in the SFX folder.
     private void OnValidate()
     {
-        bool changed = SoundManager.FillClip(ref StreetSettings.ExplosionSound, "Assets/SFX/small NPC explosion.mp3");
-        changed |= SoundManager.FillClip(ref StreetSettings.ChainExplosionSound, "Assets/SFX/Chained Explosion.mp3");
+        bool changed = SoundManager.FillClip(ref StreetSettings.ExplosionSound, "Assets/SFX/Humans/small NPC explosion.mp3");
+        changed |= SoundManager.FillClip(ref StreetSettings.ChainExplosionSound, "Assets/SFX/Humans/Chained Explosion.mp3");
         if (Ambience.Tracks == null || Ambience.Tracks.Length < 4) System.Array.Resize(ref Ambience.Tracks, 4);
         for (int i = 0; i < Ambience.Tracks.Length; i++)
             changed |= SoundManager.FillClip(ref Ambience.Tracks[i], $"Assets/SFX/Dead City Ambience/Extinct {i + 1}.mp3");
@@ -297,6 +297,8 @@ public class CityManager : MonoBehaviour
     private IEnumerator OpenMapToPlacePigeon()
     {
         while (View == null || !IsReady || _loading || !SceneTimer.timerIsRunning) yield return null;
+        // After the Research Complete window and the next pick.
+        while (ResearchCompleteWindow.Showing || (ResearchScreen.Instance != null && ResearchScreen.Instance.MustChoose)) yield return null;
         // Out of the research screen and the upgrade menus first.
         ResearchScreen.Instance?.Hide();
         OpenCity();

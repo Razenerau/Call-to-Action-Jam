@@ -43,6 +43,24 @@ public class ResearchScreen : MonoBehaviour
 
     public bool IsOpen => Panel != null && Panel.activeSelf;
 
+    [Header("Sounds")]
+    public AudioClip ResearchSelectedSound;
+    public float ResearchSelectedVolume = 1f;
+    [Tooltip("Shown while the tree can't be closed (after a research is complete) until the next item is chosen.")]
+    public string ChooseNextText = "Choose your next research";
+
+    // After a research is complete: the tree stays open until the next item is chosen.
+    private bool _mustChoose;
+    private System.Action _onChosen;
+    public bool MustChoose => _mustChoose;
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (SoundManager.FillClip(ref ResearchSelectedSound, "Assets/SFX/Research/Research Selected.mp3")) SoundManager.MarkChanged(this);
+    }
+#endif
+
     private readonly List<ResearchBox> _boxes = new List<ResearchBox>();
     private readonly List<(Image line, ResearchItem from, ResearchItem to)> _lines = new List<(Image, ResearchItem, ResearchItem)>();
     private ResearchBox _selected;
@@ -99,9 +117,35 @@ public class ResearchScreen : MonoBehaviour
         if (Scroll != null) Scroll.verticalNormalizedPosition = 0f;
     }
 
+    // Opens the tree, which can't be closed until an item is chosen; then `chosen` runs.
+    public void OpenToChoose(System.Action chosen)
+    {
+        _mustChoose = true;
+        _onChosen = chosen;
+        Open();
+        if (!IsOpen) ChoiceMade();
+    }
+
+    private void ChoiceMade()
+    {
+        _mustChoose = false;
+        System.Action done = _onChosen;
+        _onChosen = null;
+        done?.Invoke();
+    }
+
     public void Close()
     {
         if (!IsOpen) return;
+        if (_mustChoose)
+        {
+            if (ResearchCompleteWindow.SomethingToResearch())
+            {
+                if (Status != null) Status.text = ChooseNextText;
+                return;
+            }
+            ChoiceMade();
+        }
         Panel.SetActive(false);
         GameManager game = GameManager.instance;
         if (game != null && game.MainGameCanvas != null && !game.UpgradeScreenOpen) game.MainGameCanvas.SetActive(true);
@@ -119,6 +163,23 @@ public class ResearchScreen : MonoBehaviour
         UpdateFooterButton(tree);
         if (!IsOpen || tree == null) return;
         GameManager game = GameManager.instance;
+        if (_mustChoose)
+        {
+            if (tree.Active != null || !ResearchCompleteWindow.SomethingToResearch()) ChoiceMade();
+            else
+            {
+                // No leaving for another screen before choosing: it's closed again and the tree stays.
+                if (game != null && game.UpgradeScreenOpen)
+                {
+                    game.CloseUpgradeScreens();
+                    if (game.MainGameCanvas != null) game.MainGameCanvas.SetActive(false);
+                }
+                if (CityManager.Instance != null && CityManager.Instance.IsOpen) CityManager.Instance.View.Close();
+                Refresh();
+                if (Status != null) Status.text = ChooseNextText;
+                return;
+            }
+        }
         if ((game != null && game.UpgradeScreenOpen) || (CityManager.Instance != null && CityManager.Instance.IsOpen))
         {
             Hide();
@@ -201,7 +262,9 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         if (_selected == null || tree == null) return;
+        bool can = tree.CanResearch(_selected.Item) && tree.Active != _selected.Item;
         tree.Choose(_selected.Item);
+        if (can) SoundManager.PlayClip(ResearchSelectedSound, ResearchSelectedVolume, 1f, "Research");
         Refresh();
     }
 

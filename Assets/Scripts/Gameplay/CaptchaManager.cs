@@ -81,6 +81,29 @@ public class CaptchaManager : MonoBehaviour
         public float[] PercentOfTotal;
     }
 
+    [Header("Sounds")]
+    public AudioClip FlapSound;
+    public AudioClip EatSound;
+    [Tooltip("Losing a life.")]
+    public AudioClip DeathSound;
+    public float SoundVolume = 1f;
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        bool changed = SoundManager.FillClip(ref FlapSound, "Assets/SFX/Captchas/Flappy Bird Jump.mp3");
+        changed |= SoundManager.FillClip(ref EatSound, "Assets/SFX/Captchas/Snake Eat.mp3");
+        changed |= SoundManager.FillClip(ref DeathSound, "Assets/SFX/Typing/WRONG KEY.mp3");
+        if (changed) SoundManager.MarkChanged(this);
+    }
+#endif
+
+    private void Play(AudioClip clip, SoundType fallback, float pitch = 1f)
+    {
+        if (clip != null) SoundManager.PlayClip(clip, SoundVolume, pitch, "Captcha");
+        else SoundManager.PlaySound(fallback, SoundVolume, pitch);
+    }
+
     [Header("Look")]
     public Color BoardColor = new Color(0.02f, 0.02f, 0.02f, 1f);
     public Color EdgeColor = new Color(1f, 1f, 1f, 0.8f);
@@ -241,7 +264,7 @@ public class CaptchaManager : MonoBehaviour
     }
 
     private static bool InClicker =>
-        SceneTimer.timerIsRunning && StreakBackground.ClickerVisible &&
+        SceneTimer.timerIsRunning && StreakBackground.ClickerVisible && !ResearchCompleteWindow.Showing && Time.timeScale > 0f &&
         (DevPanel.Instance == null || !DevPanel.Instance.IsOpen);
 
     private void Update()
@@ -590,7 +613,7 @@ public class CaptchaManager : MonoBehaviour
             if (head == s.Fruit && s.Eaten < _goal)
             {
                 s.Eaten++;
-                SoundManager.PlaySound(SoundType.CORRECT);
+                Play(EatSound, SoundType.CORRECT);
                 if (s.Eaten < _goal) PlaceFruit(s);
                 else s.FruitImage.gameObject.SetActive(false);
             }
@@ -703,6 +726,7 @@ public class CaptchaManager : MonoBehaviour
             UpdateInfo();
         }
         _birdVy = FlapSpeed;
+        Play(FlapSound, SoundType.CORRECT);
         if (_harder)
         {
             Rect r = _sky.rect;
@@ -846,7 +870,7 @@ public class CaptchaManager : MonoBehaviour
     private void LoseLife()
     {
         _lives--;
-        SoundManager.PlaySound(SoundType.WRONG);
+        Play(DeathSound, SoundType.WRONG);
         if (_lives <= 0)
         {
             UpdateInfo();

@@ -50,6 +50,7 @@ public static class SceneObjectsPlacer
             Canvas canvas = game.MainGameCanvas.GetComponentInParent<Canvas>(true);
             if (canvas != null) made |= DevPanel.PlaceInScene(canvas.rootCanvas);
             if (canvas != null) made |= CaptchaManager.PlaceInScene(canvas.rootCanvas);
+            if (canvas != null && Object.FindObjectOfType<ResearchTree>(true) != null) made |= ResearchCompleteWindow.PlaceInScene(canvas.rootCanvas);
         }
         if (!made)
         {

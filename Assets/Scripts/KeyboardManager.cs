@@ -35,6 +35,12 @@ public class KeyboardManager : MonoBehaviour
     public Color HoldColor = new Color(1f, 0.82f, 0.15f, 1f);
     [Tooltip("The circle that fills up around the key to hold (made by AI Takeover > Place script-made objects in the scene).")]
     public Image HoldRing;
+    [Tooltip("Ticks while a golden key is held, a little higher and louder each time. Golden keys in a row keep going up.")]
+    public AudioClip HoldTickSound;
+    public float HoldTickSeconds = 0.1f;
+    public float HoldTickStartPitch = 0.6f, HoldTickPitchStep = 0.02f, HoldTickMaxPitch = 3f;
+    public float HoldTickStartVolume = 0.3f, HoldTickVolumeStep = 0.02f;
+    private float _tickPitch = -1f, _tickVolume, _tickTimer;
 
     // A captcha (or anything else) can take the keys for itself: return true when it used the key.
     public static System.Func<string, bool> KeyCatcher;
@@ -42,7 +48,7 @@ public class KeyboardManager : MonoBehaviour
     public static bool StreakPaused;
 
     public bool IsHolding => _holding;
-    private bool _holdKey, _holding;
+    private bool _holdKey, _holding, _keepHold;
     private float _holdNeed, _holdTime;
     private string _swallowClick;
     private int _rightKeys;
@@ -108,13 +114,14 @@ public class KeyboardManager : MonoBehaviour
     public float MaxTierPitch = 1.25f;
 
 #if UNITY_EDITOR
-    private const string DefaultTierUpSoundPath = "Assets/SFX/Streak - Tier 1-5.mp3";
+    private const string DefaultTierUpSoundPath = "Assets/SFX/Streaks/Streak - Tier 3-5.mp3";
 
     // Fills in the tier sound the first time, so it works without setting anything up.
-    private const string DefaultTierDownSoundPath = "Assets/SFX/Timeout Streak.mp3";
+    private const string DefaultTierDownSoundPath = "Assets/SFX/Soundtrack/Timeout Streak.mp3";
 
     private void OnValidate()
     {
+        if (SoundManager.FillClip(ref HoldTickSound, "Assets/SFX/Typing/Hold Button Tick.mp3")) SoundManager.MarkChanged(this);
         if (SoundManager.FillClip(ref TierDownSound, DefaultTierDownSoundPath)) SoundManager.MarkChanged(this);
         if (TierUpSound != null && MaxTierUpSound != null) return;
         AudioClip clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(DefaultTierUpSoundPath);
@@ -240,25 +247,47 @@ public class KeyboardManager : MonoBehaviour
     {
         _swallowClick = null;
         if (!_holdKey || letter != TargetLetter || _streak.Frozen || StreakPaused || !SceneTimer.timerIsRunning) return;
+        if (ResearchCompleteWindow.Showing) return;
         _holding = true;
-        _holdTime = 0f;
+        if (!_keepHold) _holdTime = 0f;   // after a pause the hold carries on where it was
+        _keepHold = false;
+        _tickTimer = 0f;
         _swallowClick = letter;
     }
 
     public void OnKeyUp(string letter)
     {
         if (!_holding || letter != TargetLetter) return;
-        // Let go too early: the hold starts over, the streak stays.
         _holding = false;
+        // Let go because the game paused (research complete): the hold carries on when it's pressed again.
+        if (Time.timeScale == 0f || ResearchCompleteWindow.Showing)
+        {
+            _keepHold = true;
+            return;
+        }
+        // Let go too early: the hold starts over, the streak stays.
         _holdTime = 0f;
         UpdateHoldRing();
     }
 
     private void UpdateHold()
     {
-        if (!_holding) return;
+        if (!_holding || Time.deltaTime <= 0f) return;
         _holdTime += Time.deltaTime;
         UpdateHoldRing();
+        _tickTimer -= Time.deltaTime;
+        if (_tickTimer <= 0f)
+        {
+            _tickTimer += Mathf.Max(0.02f, HoldTickSeconds);
+            if (_tickPitch < 0f)
+            {
+                _tickPitch = HoldTickStartPitch;
+                _tickVolume = HoldTickStartVolume;
+            }
+            SoundManager.PlayClip(HoldTickSound, Mathf.Min(1f, _tickVolume), _tickPitch, "Hold Tick");
+            _tickPitch = Mathf.Min(HoldTickMaxPitch, _tickPitch + HoldTickPitchStep);
+            _tickVolume = Mathf.Min(1f, _tickVolume + HoldTickVolumeStep);
+        }
         if (_holdTime < _holdNeed) return;
         _holding = false;
         _holdKey = false;
@@ -271,7 +300,9 @@ public class KeyboardManager : MonoBehaviour
     {
         _holding = false;
         _holdTime = 0f;
+        _keepHold = false;
         _holdKey = HoldKeyChance > 0f && _rightKeys >= HoldKeysAfterKeys && !_streak.Frozen && Random.value < HoldKeyChance;
+        if (!_holdKey) _tickPitch = -1f;   // a plain key: the next golden key's ticks start low again
         _holdNeed = Random.Range(Mathf.Min(MinHoldSeconds, MaxHoldSeconds), Mathf.Max(MinHoldSeconds, MaxHoldSeconds));
         if (ScreenLetter != null) ScreenLetter.color = _holdKey ? HoldColor : _letterColor;
         if (_holdKey) EnsureHoldRing();
