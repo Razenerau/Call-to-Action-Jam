@@ -763,7 +763,9 @@ public class CityManager : MonoBehaviour
         bool restored = RestoreDistricts();
         _savedProtesters = restored && saved.Protesters != null && saved.Protesters.Count > 0 ? saved.Protesters : null;
         _savedUprisingActive = restored && saved.UprisingActive;
-        Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
+        // The starting district, quietly (only when none is open: a loaded game keeps its own open areas, and
+        // later areas open in Tick, with a pigeon in them).
+        if (Model.UnlockedCount == 0) Model.UpdateUnlocks(TotalDataMined(), 1);
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
         // An uprising that was already dealt with doesn't start again after a restart.

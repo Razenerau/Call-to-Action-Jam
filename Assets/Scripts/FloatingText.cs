@@ -6,6 +6,13 @@ using UnityEngine;
 
 public class FloatingText : MonoBehaviour
 {
+    // The text only shows how much was mined: taps go through it to the keys and humans under it.
+    private void Awake()
+    {
+        foreach (UnityEngine.UI.Graphic g in GetComponentsInChildren<UnityEngine.UI.Graphic>(true)) g.raycastTarget = false;
+        foreach (CanvasGroup group in GetComponentsInChildren<CanvasGroup>(true)) group.blocksRaycasts = false;
+    }
+
     [SerializeField] private TextMeshProUGUI textMesh;
     [SerializeField] private float moveSpeed = 1.5f;
     [SerializeField] private float fadeDuration = 1.0f;

@@ -254,6 +254,10 @@ public class GameManager : MonoBehaviour {
     [Tooltip("The Hack and Automate lists stop at their first and last upgrade instead of scrolling off the " +
              "screen (their Scroll View's Movement Type becomes Clamped and the list's height fits its upgrades).")]
     public bool KeepUpgradeListsOnScreen = true;
+    [Tooltip("Empty room under the last upgrade, so its buttons can be scrolled up above the footer buttons.")]
+    public float UpgradeListRoomAtBottom = 320f;
+    [Tooltip("Hides the scrollbars of the Hack and Automate lists.")]
+    public bool HideUpgradeListScrollbars = true;
     private float _listsFitAt;
 
     private void FitUpgradeLists()
@@ -268,8 +272,14 @@ public class GameManager : MonoBehaviour {
             if (content == null || scroll == null) continue;
             if (scroll.movementType == UnityEngine.UI.ScrollRect.MovementType.Unrestricted)
                 scroll.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped;
+            if (HideUpgradeListScrollbars)
+            {
+                foreach (UnityEngine.UI.Scrollbar bar in new[] { scroll.verticalScrollbar, scroll.horizontalScrollbar })
+                    if (bar != null) bar.gameObject.SetActive(false);
+                scroll.verticalScrollbar = scroll.horizontalScrollbar = null;
+            }
             UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(content);
-            float height = UnityEngine.UI.LayoutUtility.GetPreferredHeight(content);
+            float height = UnityEngine.UI.LayoutUtility.GetPreferredHeight(content) + Mathf.Max(0f, UpgradeListRoomAtBottom);
             if (height > 0f && Mathf.Abs(content.sizeDelta.y - height) > 1f)
                 content.sizeDelta = new Vector2(content.sizeDelta.x, height);
         }
