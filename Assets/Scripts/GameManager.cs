@@ -194,8 +194,9 @@ public class GameManager : MonoBehaviour {
                 foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
                 {
                     if (button.ResourceUpgrade == null) continue;
+                    // Same format as after buying (Phishing's price of 1.16 B was shown as "1 Bytes" after a load).
                     if (button.UpgradeButtonText != null)
-                        button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost, false);
+                        button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost);
                     if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
                 }
             }
