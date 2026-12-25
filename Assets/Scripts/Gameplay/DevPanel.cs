@@ -20,8 +20,8 @@ public class DevPanel : MonoBehaviour
 
     [Tooltip("Typing this opens the panel (letters only, any case).")]
     public string Code = "QUIRKY";
-    [Tooltip("Off: it only opens in the Unity editor and in Development Builds. On: in the released game too.")]
-    public bool WorksInReleasedGame = false;
+    [Tooltip("Off: it only opens in the Unity editor. On: in built games too (browser and others).")]
+    public bool WorksOutsideEditor = false;
     [Tooltip("The computer's keyboard can type the code too, not only the in-game keyboard.")]
     public bool ComputerKeyboardToo = true;
 
@@ -196,7 +196,7 @@ public class DevPanel : MonoBehaviour
     private void OnEnable() => KeyboardManager.KeyTyped += OnKeyTyped;
     private void OnDisable() => KeyboardManager.KeyTyped -= OnKeyTyped;
 
-    private bool Allowed => WorksInReleasedGame || Application.isEditor || Debug.isDebugBuild;
+    private bool Allowed => WorksOutsideEditor || Application.isEditor;
 
     private void OnKeyTyped(string letter)
     {

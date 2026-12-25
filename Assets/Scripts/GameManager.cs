@@ -250,8 +250,33 @@ public class GameManager : MonoBehaviour {
 
     private bool _countersFitted;
 
+    [Tooltip("The Hack and Automate lists stop at their first and last upgrade instead of scrolling off the " +
+             "screen (their Scroll View's Movement Type becomes Clamped and the list's height fits its upgrades).")]
+    public bool KeepUpgradeListsOnScreen = true;
+    private float _listsFitAt;
+
+    private void FitUpgradeLists()
+    {
+        if (!KeepUpgradeListsOnScreen || Time.unscaledTime < _listsFitAt) return;
+        _listsFitAt = Time.unscaledTime + 0.5f;
+        foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
+        {
+            if (parent == null || !parent.gameObject.activeInHierarchy) continue;
+            var content = parent as RectTransform;
+            var scroll = parent.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+            if (content == null || scroll == null) continue;
+            if (scroll.movementType == UnityEngine.UI.ScrollRect.MovementType.Unrestricted)
+                scroll.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped;
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            float height = UnityEngine.UI.LayoutUtility.GetPreferredHeight(content);
+            if (height > 0f && Mathf.Abs(content.sizeDelta.y - height) > 1f)
+                content.sizeDelta = new Vector2(content.sizeDelta.x, height);
+        }
+    }
+
     private void Update()
     {
+        FitUpgradeLists();
         if (!_countersFitted)
         {
             // Once the canvas has its size: the data counters may not run past the edge of the screen.

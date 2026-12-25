@@ -980,8 +980,10 @@ public class CityView : MonoBehaviour
         CityDistrict district = _city.Model.Districts[spot.District];
         if (!district.Unlocked)
         {
-            ShowToast(district.UnlockAt <= MinedSoFar() ? $"{district.Name} opens soon"
-                                                        : $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
+            bool pigeon = _city.CanOpen(spot.District);
+            ShowToast(district.UnlockAt > MinedSoFar() ? $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total" +
+                                                         (pigeon ? "" : " and place a pigeon there")
+                      : pigeon ? $"{district.Name} opens soon" : $"{district.Name} is locked: place a pigeon there");
             return;
         }
         CloseMap();
@@ -1154,6 +1156,7 @@ public class CityView : MonoBehaviour
     private void OnResearchChanged()
     {
         if (IsMapOpen) RefreshDrones();
+        _dirty = true;   // a pigeon placed: the area labels say what's still needed
     }
 
     private void UpdatePlacementBar()
@@ -1593,7 +1596,9 @@ public class CityView : MonoBehaviour
             {
                 double left = district.UnlockAt - MinedSoFar();
                 // Already paid for but waiting its turn (areas open one at a time).
-                label.text = left > 0 ? $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(left)} more</size>" : "Locked\n<size=75%>opening soon</size>";
+                bool pigeon = _city.CanOpen(d);
+                label.text = left > 0 ? $"Locked\n<size=75%>{(pigeon ? "" : "pigeon + ")}mine {Adding.FormatBytesTitle(left)} more</size>"
+                           : pigeon ? "Locked\n<size=75%>opening soon</size>" : "Locked\n<size=75%>needs a pigeon</size>";
                 label.color = new Color(1f, 1f, 1f, 0.45f);
             }
             else label.text = "";

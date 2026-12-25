@@ -452,6 +452,13 @@ public class CityManager : MonoBehaviour
     }
 
     // Every frame, from CityRunner.
+    // With the research tree an area also needs a pigeon in it before it opens (the first area is open for free).
+    public bool CanOpen(int district)
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        return tree == null || !tree.AreasNeedAPigeon || tree.HasPigeonIn(district);
+    }
+
     public void Tick()
     {
         _lockedHintTimer -= Time.deltaTime;
@@ -459,7 +466,7 @@ public class CityManager : MonoBehaviour
         if (Model == null) return;
         // One area at a time, with a pause between two.
         _unlockWait -= Time.deltaTime;
-        if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1) > 0) _unlockWait = SecondsBetweenUnlocks;
+        if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1, CanOpen) > 0) _unlockWait = SecondsBetweenUnlocks;
         // The protesters of the saved game come back once the streets are there.
         if (_savedProtesters != null && !_loading && View != null && View.Street != null && View.Street.HasMap)
         {

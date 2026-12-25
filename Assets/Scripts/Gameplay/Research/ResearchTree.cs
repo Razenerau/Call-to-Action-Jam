@@ -42,6 +42,9 @@ public class ResearchTree : MonoBehaviour
     [Tooltip("On: the first pigeon can only go in an open area (the first protest starts near it, on an open area's pavement). " +
              "Later pigeons follow Place Next To Open Areas.")]
     public bool FirstPigeonInOpenArea = true;
+    [Tooltip("An area opens only once a pigeon is placed in it and its data amount is mined (the first area is open " +
+             "for free). Off: areas open with data alone.")]
+    public bool AreasNeedAPigeon = true;
     [Tooltip("When Deploy Drones I is done, the city and its big map open so the first pigeon can be placed.")]
     public bool OpenMapForFirstPigeon = true;
     [Tooltip("Optional picture for placed pigeons on the big map. Empty: the placeholder pigeon.")]
@@ -248,6 +251,17 @@ public class ResearchTree : MonoBehaviour
             SyncPigeonCity();
             return Mathf.Max(0, PigeonsEarned - PlacedPigeons.Count);
         }
+    }
+
+    // A pigeon is placed in this district of the current city.
+    public bool HasPigeonIn(int district)
+    {
+        CityManager city = CityManager.Instance;
+        if (city == null || city.Street == null) return false;
+        SyncPigeonCity();
+        foreach (Vector2 p in PlacedPigeons)
+            if (city.Street.DistrictAt(p.x, p.y) == district) return true;
+        return false;
     }
 
     public void PlacePigeon(Vector2 meters)
