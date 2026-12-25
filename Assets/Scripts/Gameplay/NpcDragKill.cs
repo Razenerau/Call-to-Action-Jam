@@ -34,6 +34,11 @@ public class NpcDragKill : MonoBehaviour,
     // Set by the city view: called first when an NPC is let go of off any kill spot (its feet, in its parent's
     // space). Returning true means the ground there kills it (water) and the city view takes it from here.
     public System.Func<NpcDragKill, Vector3, bool> DroppedOnDeadlyGround;
+    // Set by the city view (Takeover III): others picked up together with this one. They hang next to it,
+    // follow the pointer and share its fate: killed with it, or dropped with it.
+    public System.Func<NpcDragKill, System.Collections.Generic.List<NpcDragKill>> PickUpWith;
+    [Tooltip("Takeover III: how close the others hang to the one you hold, compared to how far apart they stood.")]
+    public float CarrySpacing = 0.6f;
 
     [Header("Rag doll")]
     [Tooltip("Arms and legs (pivot at the shoulder or hip) that dangle and flail while the NPC is held.")]
@@ -104,6 +109,9 @@ public class NpcDragKill : MonoBehaviour,
     private Quaternion[] _limbRest;
     private Quaternion _headRest;
     private RectTransform _cursor;
+    private readonly System.Collections.Generic.List<NpcDragKill> _carried = new System.Collections.Generic.List<NpcDragKill>();
+    private NpcDragKill _carrier;
+    private Vector3 _carryOffset;
 
     // The arrow that holds the NPC: the Drag Cursor sprite from the Sprites folder (set on EnemyController).
     // Its tip is at this point of the picture.
@@ -135,7 +143,9 @@ public class NpcDragKill : MonoBehaviour,
     public void BeginDeath()
     {
         Init();
-        if (IsHeld) KillZone.SetAllHighlighted(false, ZoneGroup);
+        if (IsHeld && _carrier == null) KillZone.SetAllHighlighted(false, ZoneGroup);
+        DropCarried();
+        _carrier = null;
         IsHeld = false;
         IsLanding = false;
         IsDying = true;
@@ -170,6 +180,8 @@ public class NpcDragKill : MonoBehaviour,
         IsDying = false;
         IsLanding = false;
         Stolen = 0;
+        _carrier = null;
+        _carried.Clear();
         HideCursor();
         ResetPose(0f);
         if (_animator != null) _animator.enabled = true;
@@ -197,12 +209,44 @@ public class NpcDragKill : MonoBehaviour,
             return;
         }
 
+        Vector3 head = StartHold();
+        _pressScreenPosition = eventData.position;
+        KillZone.SetAllHighlighted(true, ZoneGroup);
+        _cursorLocal = TryGetLocalPoint(eventData, out Vector3 local) ? local : head;
+        _lastCursor = _cursorLocal;
+        ShowCursor();
+        ApplyHang();
+
+        // Takeover III: the ones standing close by come along.
+        _carried.Clear();
+        if (PickUpWith != null)
+        {
+            System.Collections.Generic.List<NpcDragKill> others = PickUpWith(this);
+            if (others != null)
+                foreach (NpcDragKill other in others)
+                {
+                    if (other == null || other == this || other.IsBusy || other.transform.parent != transform.parent) continue;
+                    Vector3 otherHead = other.StartHold();
+                    other._carrier = this;
+                    other._carryOffset = (otherHead - head) * CarrySpacing;
+                    other._cursorLocal = other._lastCursor = _cursorLocal + other._carryOffset;
+                    other.ApplyHang();
+                    _carried.Add(other);
+                }
+        }
+        transform.SetAsLastSibling();
+    }
+
+    // Lifts the NPC off the ground (picked up, or carried along with another). Returns its head (parent space).
+    private Vector3 StartHold()
+    {
+        Init();
         // Caught again while still falling: keep the size it had on the ground.
         bool wasLanding = IsLanding;
         IsLanding = false;
         IsHeld = true;
         _hasPickup = true;
-        _pressScreenPosition = eventData.position;
+        _carrier = null;
         _pickupLocalPosition = transform.localPosition;
         if (!wasLanding)
         {
@@ -222,21 +266,17 @@ public class NpcDragKill : MonoBehaviour,
         Vector3 head = transform.parent.InverseTransformPoint(_rect.TransformPoint(new Vector3(_rect.rect.center.x, _rect.rect.yMax - _rect.rect.height * 0.06f, 0f)));
         _hangOffset = (transform.localPosition - head) * HeldScale;
         transform.localScale = _pickupScale * HeldScale;
-        KillZone.SetAllHighlighted(true, ZoneGroup);
-        _cursorLocal = TryGetLocalPoint(eventData, out Vector3 local) ? local : head;
-        _lastCursor = _cursorLocal;
         _velocity = Vector2.zero;
         _angle = 0f;
         _angularVelocity = 0f;
         _heldTime = 0f;
         PrepareLimbs();
-        ShowCursor();
-        ApplyHang();
+        return head;
     }
 
     public void OnDrag(PointerEventData eventData)
     {
-        if (!IsHeld) return;
+        if (!IsHeld || _carrier != null) return;
         if (TryGetLocalPoint(eventData, out Vector3 local)) _cursorLocal = local;
         ApplyHang();
         KillZone.UpdateHover(WorldCenter, ZoneGroup);
@@ -244,7 +284,7 @@ public class NpcDragKill : MonoBehaviour,
 
     public void OnPointerUp(PointerEventData eventData)
     {
-        if (!IsHeld) return;
+        if (!IsHeld || _carrier != null) return;
         KillZone.SetAllHighlighted(false, ZoneGroup);
         HideCursor();
 
@@ -258,6 +298,7 @@ public class NpcDragKill : MonoBehaviour,
             ResetPose(0f);
             transform.localRotation = Quaternion.identity;
             zone.Kill(this);
+            KillCarried();
             return;
         }
 
@@ -273,28 +314,36 @@ public class NpcDragKill : MonoBehaviour,
                 ResetPose(0f);
                 DeathEffects?.Invoke(this, WorldCenter, true);
                 Killed(this);
+                KillCarried();
                 return;
             }
             if (EnemyController.Instance != null)
             {
+                KillCarried();
                 EnemyController.Instance.OnEnemyKilled(gameObject);
                 return;
             }
         }
 
         // Dropped somewhere that kills by itself, like water.
+        DropCarried();
         if (DroppedOnDeadlyGround != null)
         {
             transform.SetSiblingIndex(_pickupSiblingIndex);
             if (DroppedOnDeadlyGround(this, transform.localPosition)) return;
         }
+        Land();
+    }
 
-        // Dropped on regular ground: it falls to the ground right where it was let go, unharmed.
+    // Dropped on regular ground: it falls to the ground right where it was let go, unharmed.
+    private void Land()
+    {
         IsHeld = false;
         IsLanding = true;
         _hasPickup = false;
+        _carrier = null;
         transform.DOKill();
-        transform.SetSiblingIndex(_pickupSiblingIndex);
+        transform.SetSiblingIndex(Mathf.Min(_pickupSiblingIndex, transform.parent.childCount - 1));
         Vector3 feet = transform.localPosition;
         Vector3 ground = Dropped != null ? Dropped(this, feet) : feet + Vector3.down * (_rect.rect.height * 0.3f * _pickupScale.y);
         _pickupLocalPosition = ground;
@@ -308,10 +357,56 @@ public class NpcDragKill : MonoBehaviour,
         });
     }
 
+    // Takeover III: the ones carried along are let go too, each where it hangs (water still drowns them).
+    private void DropCarried()
+    {
+        foreach (NpcDragKill other in _carried)
+        {
+            if (other == null || other._carrier != this || !other.IsHeld) continue;
+            other._carrier = null;
+            if (other.DroppedOnDeadlyGround != null)
+            {
+                other.transform.SetSiblingIndex(Mathf.Min(other._pickupSiblingIndex, other.transform.parent.childCount - 1));
+                if (other.DroppedOnDeadlyGround(other, other.transform.localPosition)) continue;
+            }
+            other.Land();
+        }
+        _carried.Clear();
+    }
+
+    // Takeover III: the ones carried along die with the one dropped on a kill spot.
+    private void KillCarried()
+    {
+        foreach (NpcDragKill other in _carried)
+        {
+            if (other == null || other._carrier != this || !other.IsHeld) continue;
+            other._carrier = null;
+            other.IsHeld = false;
+            other.IsDying = true;
+            other.ResetPose(0f);
+            other.transform.DOKill();
+            if (other.Killed != null)
+            {
+                NpcDragKill dying = other;
+                dying.DeathEffects?.Invoke(dying, dying.WorldCenter, true);
+                dying.transform.DOPunchRotation(new Vector3(0f, 0f, 25f), 0.2f);
+                dying.transform.DOScale(0f, 0.22f).SetEase(Ease.InBack).OnComplete(() => dying.Killed?.Invoke(dying));
+            }
+            else if (EnemyController.Instance != null) EnemyController.Instance.OnEnemyKilled(other.gameObject);
+        }
+        _carried.Clear();
+    }
+
     private void Update()
     {
         if (!IsHeld) return;
         float dt = Mathf.Max(Time.unscaledDeltaTime, 0.0001f);
+        if (_carrier != null)
+        {
+            // Carried along (Takeover III): hangs next to the one being held.
+            if (!_carrier.IsHeld || _carrier.IsDying) { _carrier = null; Land(); return; }
+            _cursorLocal = _carrier._cursorLocal + _carryOffset;
+        }
         _heldTime += dt;
 
         // How fast the pointer moves (smoothed), and the body swinging behind it on a spring.

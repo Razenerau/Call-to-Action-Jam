@@ -65,8 +65,15 @@ public class CityView : MonoBehaviour
         public bool UnlockNotifications = true;
         [Tooltip("A window when a protest starts while you're on the clicker screen.")]
         public bool ProtestNotifications = true;
-        [Tooltip("While data is stolen: the counter shakes and a red \"-amount\" falls out of it.")]
+        [Tooltip("While data is stolen: the counter shakes and a red \"-amount\" floats away from it.")]
         public bool StolenDataEffects = true;
+        [Tooltip("Where the red \"-amount\" appears: its right end this far from the left end of the data counter " +
+                 "(x: right +, y: up +), so it stays clear of the data per second counter under it.")]
+        public Vector2 StolenNumberOffset = new Vector2(-16f, 0f);
+        [Tooltip("How far the red \"-amount\" floats while it fades (x: right +, y: up +).")]
+        public Vector2 StolenNumberMove = new Vector2(-30f, 45f);
+        [Tooltip("Size of the red \"-amount\" compared to the data counter's text.")]
+        public float StolenNumberSize = 0.6f;
 
         [Header("\"!\" alert windows")]
         public bool ProtestAlerts = true;
@@ -147,8 +154,19 @@ public class CityView : MonoBehaviour
     [SerializeField] private CanvasGroup _toastGroup;
     [SerializeField] private Button _mapButton, _backButton, _minimapButton, _closeMapButton, _popupButton;
     [SerializeField] private CityPicker _picker;
+    [Tooltip("The bar at the bottom of the big map for placing pigeons (Deploy Drones research).")]
+    [SerializeField] private RectTransform _placeBar;
+    [SerializeField] private TextMeshProUGUI _placeText;
+    [SerializeField] private Button _placeButton;
 
-    private RectTransform _labelLayer, _pigeonLayer, _markerLayer;
+    private RectTransform _labelLayer, _pigeonLayer, _markerLayer, _droneLayer;
+    private RectTransform _placePreview;
+    private Vector2 _placeAt;
+    private bool _hasPlaceAt;
+    private string _droneState;
+    private TextMeshProUGUI _mapTitle;
+    private readonly List<Color> _labelColors = new List<Color>();
+    private readonly HashSet<int> _hiddenProtestDistricts = new HashSet<int>();
     private RectTransform _mapPlayer;
     private Texture2D _mapTexture;
     private MapImage _mapImage;
@@ -312,6 +330,8 @@ public class CityView : MonoBehaviour
         OnClick(_backButton, Close);
         OnClick(_minimapButton, OpenMap);
         OnClick(_closeMapButton, CloseMap);
+        EnsurePlacementBar();
+        ResearchTree.Changed += OnResearchChanged;
         OnClick(_popupButton, () =>
         {
             _popup.gameObject.SetActive(false);
@@ -748,6 +768,7 @@ public class CityView : MonoBehaviour
     {
         EnemyController.ProtestStarted -= OnProtestStarted;
         EnemyController.DataStolen -= OnDataStolen;
+        ResearchTree.Changed -= OnResearchChanged;
         Boosts.Started -= OnBoostStarted;
     }
 
@@ -805,8 +826,12 @@ public class CityView : MonoBehaviour
         ground.texture = _mapTexture;
         ground.raycastTarget = false;
         _labelLayer = NewLayer("District Names");
+        _droneLayer = NewLayer("Placed Pigeons");
         _pigeonLayer = NewLayer("Teleport Pigeons");
         _markerLayer = NewLayer("Protests");
+        _droneState = null;
+        _placePreview = null;
+        _hasPlaceAt = false;
 
         for (int d = 0; d < map.Districts.Count; d++)
         {
@@ -852,6 +877,7 @@ public class CityView : MonoBehaviour
         _city.Model.Changed += () => _dirty = true;
         _dirty = true;
         RefreshDistricts();
+        RefreshDrones();
     }
 
     #endregion
@@ -935,7 +961,11 @@ public class CityView : MonoBehaviour
         KillZone.SetAllHighlighted(false, 1);
         _bigMap.gameObject.SetActive(true);
         _bigMap.SetAsLastSibling();
+        EnsurePlacementBar();
+        _hasPlaceAt = false;
+        RefreshDrones();
         Canvas.ForceUpdateCanvases();
+        KeepClearOfMenu(_mapTitle);
         CenterBigMap(_street.PlayerPosition);
         UpdateMarkers();
     }
@@ -950,8 +980,10 @@ public class CityView : MonoBehaviour
         CityDistrict district = _city.Model.Districts[spot.District];
         if (!district.Unlocked)
         {
-            ShowToast(district.UnlockAt <= MinedSoFar() ? $"{district.Name} opens soon"
-                                                        : $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
+            bool pigeon = _city.CanOpen(spot.District);
+            ShowToast(district.UnlockAt > MinedSoFar() ? $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total" +
+                                                         (pigeon ? "" : " and place a pigeon there")
+                      : pigeon ? $"{district.Name} opens soon" : $"{district.Name} is locked: place a pigeon there");
             return;
         }
         CloseMap();
@@ -980,6 +1012,16 @@ public class CityView : MonoBehaviour
         _minimapImage.uvRect = new Rect((p.x - r) / size, (p.y - r) / size, 2f * r / size, 2f * r / size);
 
         _street.GetProtesters(_protesters);
+        // With the research tree, only protests close to you or to a placed pigeon show. The areas with
+        // protests nobody sees flash red on the big map instead.
+        _hiddenProtestDistricts.Clear();
+        for (int i = _protesters.Count - 1; i >= 0; i--)
+        {
+            if (ResearchTree.Spotted(_protesters[i], p)) continue;
+            int d = _city.Street.DistrictAt(_protesters[i].x, _protesters[i].y);
+            if (d >= 0) _hiddenProtestDistricts.Add(d);
+            _protesters.RemoveAt(i);
+        }
         float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 8f);
         float half = MinimapSize * 0.5f;
         for (int i = 0; i < _protesters.Count; i++)
@@ -1008,7 +1050,272 @@ public class CityView : MonoBehaviour
         }
         for (int i = _protesters.Count; i < _bigDots.Count; i++) _bigDots[i].gameObject.SetActive(false);
         if (_mapPlayer != null) _mapPlayer.SetAsLastSibling();
+
+        float flash = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 7f);
+        for (int d = 0; d < _labels.Count && d < _labelColors.Count; d++)
+        {
+            bool hidden = _hiddenProtestDistricts.Contains(d);
+            _labels[d].color = hidden ? Color.Lerp(Color.white, new Color(1f, 0.2f, 0.15f), flash) : _labelColors[d];
+            if (d < _labelBacks.Count)
+            {
+                if (hidden && _labels[d].text.Length == 0) _labels[d].text = "PROTEST";
+                else if (!hidden && _labels[d].text == "PROTEST") _labels[d].text = "";
+                _labelBacks[d].enabled = _labels[d].text.Length > 0;
+                _labelBacks[d].color = hidden ? new Color(0.6f * flash, 0f, 0f, 0.5f + 0.3f * flash) : new Color(0f, 0f, 0f, 0.5f);
+            }
+        }
+        if (_placePreview != null) _placePreview.SetAsLastSibling();
     }
+
+    #region Placing pigeons (Deploy Drones research)
+
+    // The bar at the bottom of the big map that says how many pigeons are left to place, with the button that
+    // confirms the spot. Made here when it isn't in the scene (AI Takeover > Make research tree puts it there).
+    private void EnsurePlacementBar()
+    {
+        if (_bigMap == null) return;
+        if (_mapTitle == null)
+        {
+            Transform title = _bigMap.Find("Title");
+            if (title != null) _mapTitle = title.GetComponent<TextMeshProUGUI>();
+        }
+        if (_bigMapScroll != null && _bigMapScroll.viewport != null)
+        {
+            MapTap tap = _bigMapScroll.viewport.GetComponent<MapTap>();
+            if (tap == null) tap = _bigMapScroll.viewport.gameObject.AddComponent<MapTap>();
+            tap.Tapped = OnMapTapped;
+        }
+        if (_placeBar == null) BuildPlacementBar();
+        // The big map covers the city completely (its header shouldn't show through)...
+        var backdrop = _bigMap.GetComponent<Image>();
+        if (backdrop != null && backdrop.color.a < 1f) { Color c = backdrop.color; c.a = 1f; backdrop.color = c; }
+        // ...and the placement bar sits above the neighborhood progress bar.
+        BuildProgressBars();
+        if (_cityBar != null && _placeBar != null && _placeBar.anchorMin.y == 0f && _placeBar.anchorMax.y == 0f)
+        {
+            float top = _cityBar.anchoredPosition.y + _cityBar.rect.height * (1f - _cityBar.pivot.y) + 10f;
+            float bottom = _placeBar.anchoredPosition.y - _placeBar.rect.height * _placeBar.pivot.y;
+            if (bottom < top) _placeBar.anchoredPosition += new Vector2(0f, top - bottom);
+        }
+        if (_placeButton != null)
+        {
+            _placeButton.onClick.RemoveListener(ConfirmPigeon);
+            _placeButton.onClick.AddListener(ConfirmPigeon);
+        }
+        UpdatePlacementBar();
+    }
+
+    private void BuildPlacementBar()
+    {
+        Image bar = PlaceholderShapes.AddImage(_bigMap, "Pigeon Placement", PlaceholderShapes.Square, new Color(0.04f, 0.04f, 0.07f, 0.92f), Vector2.zero, Vector2.zero);
+        bar.raycastTarget = true;
+        _placeBar = bar.rectTransform;
+        _placeBar.anchorMin = new Vector2(0f, 0f);
+        _placeBar.anchorMax = new Vector2(1f, 0f);
+        _placeBar.pivot = new Vector2(0.5f, 0f);
+        _placeBar.sizeDelta = new Vector2(-24f, 150f);
+        _placeBar.anchoredPosition = new Vector2(0f, 12f);
+
+        _placeText = NewText(_placeBar, "Text", 30, TextAlignmentOptions.MidlineLeft);
+        _placeText.rectTransform.anchorMin = Vector2.zero;
+        _placeText.rectTransform.anchorMax = new Vector2(0.62f, 1f);
+        _placeText.rectTransform.offsetMin = new Vector2(24f, 10f);
+        _placeText.rectTransform.offsetMax = new Vector2(-10f, -10f);
+
+        Image button = PlaceholderShapes.AddImage(_placeBar, "Place Button", PlaceholderShapes.Square, new Color(0.25f, 0.75f, 0.35f), Vector2.zero, Vector2.zero);
+        button.raycastTarget = true;
+        button.rectTransform.anchorMin = new Vector2(0.64f, 0f);
+        button.rectTransform.anchorMax = new Vector2(1f, 1f);
+        button.rectTransform.offsetMin = new Vector2(0f, 20f);
+        button.rectTransform.offsetMax = new Vector2(-20f, -20f);
+        _placeButton = button.gameObject.AddComponent<Button>();
+        TextMeshProUGUI label = NewText(button.transform, "Label", 32, TextAlignmentOptions.Center);
+        label.text = "PLACE\nPIGEON";
+        label.color = new Color(0.05f, 0.08f, 0.05f);
+        Stretch(label.rectTransform);
+        label.rectTransform.offsetMin = new Vector2(8f, 6f);
+        label.rectTransform.offsetMax = new Vector2(-8f, -6f);
+        _placeBar.gameObject.SetActive(false);
+    }
+
+#if UNITY_EDITOR
+    // In the editor, not playing: puts the pigeon placement bar on the big map in the scene. True when made.
+    public static bool PlacePigeonBarInScene(CityManager city, KeyboardManager keyboard)
+    {
+        CityView view = city != null && city.Host != null ? city.Host.GetComponent<CityView>() : null;
+        if (view == null || view._bigMap == null || view._placeBar != null) return false;
+        Prepare(city, keyboard);
+        view.BuildPlacementBar();
+        UnityEditor.EditorUtility.SetDirty(view);
+        return true;
+    }
+#endif
+
+    private static int ToPlace => ResearchTree.Instance != null ? ResearchTree.Instance.PigeonsToPlace : 0;
+
+    private void OnResearchChanged()
+    {
+        if (IsMapOpen) RefreshDrones();
+        _dirty = true;   // a pigeon placed: the area labels say what's still needed
+    }
+
+    private void UpdatePlacementBar()
+    {
+        int left = ToPlace;
+        bool placing = left > 0 && IsMapOpen;
+        if (_placeBar != null) _placeBar.gameObject.SetActive(placing);
+        if (_mapTitle != null)
+            _mapTitle.text = placing ? "Tap the map where your pigeon should go."
+                                     : "Drag to look around. Tap a pigeon to teleport there.";
+        // No spot chosen (yet, or any more): no preview pigeon.
+        if (!placing || !_hasPlaceAt)
+        {
+            if (!placing) _hasPlaceAt = false;
+            if (_placePreview != null) _placePreview.gameObject.SetActive(false);
+            if (!placing) return;
+        }
+        string count = left == 1 ? "1 pigeon" : $"{left} pigeons";
+        if (_placeText != null)
+            _placeText.text = _hasPlaceAt ? $"{count} to place.\n<size=75%>Tap PLACE PIGEON to put one here.</size>"
+                                          : $"{count} to place.\n<size=75%>{WhereToPlace()}</size>";
+        if (_placeButton != null) _placeButton.interactable = _hasPlaceAt;
+    }
+
+    private static string WhereToPlace()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0) return "Tap an open area.";
+        if (tree != null && !tree.PlaceNextToOpenAreas) return "Tap an open area.";
+        return "Tap an open area, or one right next to it.";
+    }
+
+    private void OnMapTapped(UnityEngine.EventSystems.PointerEventData data)
+    {
+        if (ToPlace <= 0 || _map == null || _city.Street == null) return;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(_map, data.position, data.pressEventCamera, out Vector2 local)) return;
+        Vector2 meters = (local - _map.rect.min) / BigMapScale;
+        int d = _city.Street.DistrictAt(meters.x, meters.y);
+        ResearchTree tree = ResearchTree.Instance;
+        bool first = tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0;
+        if (first && (d < 0 || d >= _city.Model.Districts.Count || !_city.Model.Districts[d].Unlocked))
+        {
+            ShowToast("Your first pigeon goes in an open area");
+            return;
+        }
+        if (!CanPlaceIn(d))
+        {
+            ShowToast("Pigeons go in open areas, or right next to one");
+            return;
+        }
+        _placeAt = meters;
+        _hasPlaceAt = true;
+        ShowPreview(meters);
+        UpdatePlacementBar();
+    }
+
+    private bool CanPlaceIn(int d)
+    {
+        CityModel model = _city.Model;
+        if (model == null || d < 0 || d >= model.Districts.Count) return false;
+        if (model.Districts[d].Unlocked) return true;
+        if (ResearchTree.Instance == null || !ResearchTree.Instance.PlaceNextToOpenAreas) return false;
+        var unlocked = new bool[model.Districts.Count];
+        for (int i = 0; i < unlocked.Length; i++) unlocked[i] = model.Districts[i].Unlocked;
+        return NextToUnlocked(d, unlocked);
+    }
+
+    private void ConfirmPigeon()
+    {
+        if (!_hasPlaceAt || ResearchTree.Instance == null || ToPlace <= 0) return;
+        ResearchTree.Instance.PlacePigeon(_placeAt);
+        _hasPlaceAt = false;
+        if (_placePreview != null) _placePreview.gameObject.SetActive(false);
+        ShowToast(ToPlace > 0 ? "Pigeon deployed! Place the next one" : "Pigeon deployed!");
+        RefreshDrones();
+    }
+
+    private void ShowPreview(Vector2 meters)
+    {
+        if (_markerLayer == null) return;
+        if (_placePreview == null)
+        {
+            _placePreview = NewRect(_markerLayer, "Pigeon Preview");
+            _placePreview.anchorMin = _placePreview.anchorMax = Vector2.zero;
+            MakeDrone(_placePreview, 0.75f);
+        }
+        _placePreview.gameObject.SetActive(true);
+        _placePreview.anchoredPosition = meters * BigMapScale;
+        SizeSpotArea(_placePreview);
+        _placePreview.DOKill();
+        _placePreview.localScale = Vector3.one;
+        _placePreview.DOPunchScale(Vector3.one * 0.2f, 0.25f, 6);
+    }
+
+    // The placed pigeons on the big map, each with the circle it spots protests in. Tap one to go there.
+    private void RefreshDrones()
+    {
+        if (_droneLayer == null) return;
+        ResearchTree tree = ResearchTree.Instance;
+        int count = tree != null ? tree.PlacedPigeons.Count : 0;
+        float radius = tree != null ? tree.SpotRadius : 0f;
+        string state = count + "/" + radius;
+        if (state != _droneState)
+        {
+            _droneState = state;
+            for (int i = _droneLayer.childCount - 1; i >= 0; i--) Destroy(_droneLayer.GetChild(i).gameObject);
+            for (int i = 0; i < count; i++)
+            {
+                Vector2 at = tree.PlacedPigeons[i];
+                RectTransform drone = NewRect(_droneLayer, "Pigeon " + (i + 1));
+                drone.anchorMin = drone.anchorMax = Vector2.zero;
+                drone.anchoredPosition = at * BigMapScale;
+                Image icon = MakeDrone(drone, 1f);
+                icon.raycastTarget = true;
+                icon.gameObject.AddComponent<Button>().onClick.AddListener(() =>
+                {
+                    if (ToPlace > 0) return;
+                    CloseMap();
+                    _street.TeleportTo(at, _root);
+                });
+                SizeSpotArea(drone);
+            }
+        }
+        UpdatePlacementBar();
+    }
+
+    // A pigeon icon over its spotting circle (sized by SizeSpotArea).
+    private Image MakeDrone(RectTransform holder, float alpha)
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        Color area = tree != null ? tree.SpotAreaColor : new Color(0.3f, 0.85f, 1f, 0.18f);
+        PlaceholderShapes.AddImage(holder, "Spot Area", PlaceholderShapes.Circle, new Color(area.r, area.g, area.b, area.a * alpha), Vector2.zero, Vector2.zero);
+        float size = tree != null ? tree.PlacedPigeonIconSize : Config.PigeonIconSize * 0.6f;
+        Image icon = PlaceholderShapes.AddImage(holder, "Icon", PlaceholderShapes.Circle, new Color(0.3f, 0.85f, 1f, 0.95f * alpha), new Vector2(size, size), Vector2.zero);
+        if (tree != null && tree.PlacedPigeonIcon != null)
+        {
+            icon.sprite = tree.PlacedPigeonIcon;
+            icon.color = new Color(1f, 1f, 1f, alpha);
+            icon.preserveAspect = true;
+        }
+        else PlaceholderShapes.BuildPigeon(icon.transform, "Pigeon", size * 0.58f, new Vector2(-size * 0.04f, 0f));
+        // The circle's edge on top, so it shows even when the circle is barely bigger than the icon.
+        PlaceholderShapes.AddImage(holder, "Spot Edge", PlaceholderShapes.Ring, new Color(area.r, area.g, area.b, Mathf.Min(1f, Mathf.Max(0.7f, area.a * 4f)) * alpha), Vector2.zero, Vector2.zero);
+        return icon;
+    }
+
+    private void SizeSpotArea(RectTransform holder)
+    {
+        float radius = ResearchTree.Instance != null ? ResearchTree.Instance.SpotRadius : 0f;
+        foreach (string part in new[] { "Spot Area", "Spot Edge" })
+        {
+            Transform circle = holder.Find(part);
+            if (circle == null) continue;
+            circle.gameObject.SetActive(radius > 0f);
+            ((RectTransform)circle).sizeDelta = Vector2.one * radius * 2f * BigMapScale;
+        }
+    }
+
+    #endregion
 
     // A red dot with a white ring and "!" that all follow the dot's size (set from the settings each frame).
     private RectTransform MakeProtestDot(RectTransform parent, float size)
@@ -1091,6 +1398,8 @@ public class CityView : MonoBehaviour
         if (IsMapOpen)
         {
             UpdateMarkers();
+            // The map may have opened while the phone was still sliding in: keep the title clear of MENU.
+            KeepClearOfMenu(_mapTitle);
             return;
         }
 
@@ -1131,7 +1440,13 @@ public class CityView : MonoBehaviour
         if (_welcomeShown || !SceneTimer.timerIsRunning || GameManager.instance == null) return;
         _welcomeShown = true;
         GameManager game = GameManager.instance;
-        if (game.EarnedWhileAway <= 0) return;
+        if (game.EarnedWhileAway <= 0)
+        {
+            // Loaded without a "Welcome back" window (nothing mined while away): the protesters coming back
+            // still take the same break before they steal, counted from the load.
+            if (game.SaveProgress && SaveGame.Loaded != null) _welcomeClosedAt = Time.time;
+            return;
+        }
         System.TimeSpan away = System.TimeSpan.FromSeconds(game.SecondsAway);
         string time = away.TotalDays >= 1 ? $"{(int)away.TotalDays} d {away.Hours} h"
                     : away.TotalHours >= 1 ? $"{(int)away.TotalHours} h {away.Minutes} min"
@@ -1183,8 +1498,14 @@ public class CityView : MonoBehaviour
 
     private void UpdateBannerAndBoosts()
     {
-        // The City button looks switched off until the player buys Key Loggers.
-        if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
+        // The City button looks switched off until the player buys Key Loggers. With the research tree it is
+        // hidden until Deploy Drones I instead.
+        if (ResearchTree.Instance != null && _city.CityButton != null)
+        {
+            if (_city.CityButton.gameObject.activeSelf != _city.CityAvailable) _city.CityButton.gameObject.SetActive(_city.CityAvailable);
+            if (_cityButtonGroup != null) _cityButtonGroup.alpha = 1f;
+        }
+        else if (_cityButtonGroup != null) _cityButtonGroup.alpha = _city.CityAvailable ? 1f : 0.45f;
         UpdateCityButtonAlarm();
         if (_city.CityButton != null) FooterButtonLook.On(_city.CityButton).SetReturning(IsOpen);
 
@@ -1275,11 +1596,15 @@ public class CityView : MonoBehaviour
             {
                 double left = district.UnlockAt - MinedSoFar();
                 // Already paid for but waiting its turn (areas open one at a time).
-                label.text = left > 0 ? $"Locked\n<size=75%>mine {Adding.FormatBytesTitle(left)} more</size>" : "Locked\n<size=75%>opening soon</size>";
+                bool pigeon = _city.CanOpen(d);
+                label.text = left > 0 ? $"Locked\n<size=75%>{(pigeon ? "" : "pigeon + ")}mine {Adding.FormatBytesTitle(left)} more</size>"
+                           : pigeon ? "Locked\n<size=75%>opening soon</size>" : "Locked\n<size=75%>needs a pigeon</size>";
                 label.color = new Color(1f, 1f, 1f, 0.45f);
             }
             else label.text = "";
             if (d < _labelBacks.Count) _labelBacks[d].enabled = label.text.Length > 0;
+            while (_labelColors.Count <= d) _labelColors.Add(Color.white);
+            _labelColors[d] = label.color;
         }
 
         foreach (var (icon, district) in _pigeons)
@@ -1325,13 +1650,19 @@ public class CityView : MonoBehaviour
 
     private void KeepHeaderClearOfMenu()
     {
-        if (DOTween.IsTweening(_phoneHolder)) return;
+        KeepClearOfMenu(_header);
+        if (IsMapOpen) KeepClearOfMenu(_mapTitle);
+    }
+
+    private void KeepClearOfMenu(TextMeshProUGUI text)
+    {
+        if (text == null || DOTween.IsTweening(_phoneHolder)) return;
         if (_menu == null) _menu = FindObjectOfType<GameMenu>();
         RectTransform button = _menu != null ? _menu.MenuButton : null;
         float left = 0f, right = 0f;
         if (button != null && button.gameObject.activeInHierarchy)
         {
-            RectTransform header = _header.rectTransform;
+            RectTransform header = text.rectTransform;
             Rect area = header.rect;
             var corners = new Vector3[4];
             button.GetWorldCorners(corners);
@@ -1350,9 +1681,9 @@ public class CityView : MonoBehaviour
                 else right = area.xMax - xMin + gap;
             }
         }
-        Vector4 margin = _header.margin;
+        Vector4 margin = text.margin;
         if (Mathf.Abs(margin.x - left) > 1f || Mathf.Abs(margin.z - right) > 1f)
-            _header.margin = new Vector4(left, margin.y, right, margin.w);
+            text.margin = new Vector4(left, margin.y, right, margin.w);
     }
 
     #endregion
@@ -1622,6 +1953,8 @@ public class CityView : MonoBehaviour
         // On the notifications layer, on top of everything, and upright: the counter sits under mirrored
         // parents in the scene, so a copy made next to it came out backwards and behind other things.
         if (_adLayer == null) return;
+        // Not over the research screen's header, which sits right next to the counter.
+        if (ResearchScreen.Instance != null && ResearchScreen.Instance.IsOpen) return;
         _adLayer.SetAsLastSibling();
         var corners = new Vector3[4];
         rt.GetWorldCorners(corners);
@@ -1633,19 +1966,24 @@ public class CityView : MonoBehaviour
         d.SetParent(_adLayer, false);
         d.localRotation = Quaternion.identity;
         d.localScale = Vector3.one;
-        d.anchorMin = d.anchorMax = d.pivot = new Vector2(0.5f, 0.5f);
-        d.sizeDelta = new Vector2(Mathf.Max(extent.x, 300f), extent.y);
+        // Its right end next to the left end of the counter, at the counter's height: beside it, not over the
+        // data per second counter below it.
+        d.anchorMin = d.anchorMax = new Vector2(0.5f, 0.5f);
+        d.pivot = new Vector2(1f, 0.5f);
+        d.sizeDelta = new Vector2(420f, extent.y);
         Vector2 layerCenter = _adLayer.rect.center;
-        d.anchoredPosition = center - layerCenter + new Vector2(0f, -extent.y * 0.8f);
+        float left = Mathf.Min(a.x, b.x);
+        d.anchoredPosition = new Vector2(left, center.y) - layerCenter + Config.StolenNumberOffset;
         float scale = rt.rect.height > 0f ? extent.y / rt.rect.height : 1f;
         drop.font = counter.font;
-        drop.fontSize = counter.fontSize * scale * 0.6f;
+        drop.fontSize = counter.fontSize * scale * Config.StolenNumberSize;
         drop.enableAutoSizing = false;
-        drop.alignment = TextAlignmentOptions.Center;
+        drop.enableWordWrapping = false;
+        drop.alignment = TextAlignmentOptions.MidlineRight;
         drop.raycastTarget = false;
         drop.color = new Color(1f, 0.25f, 0.2f);
         drop.text = "-" + Adding.FormatBytes(amount);
-        d.DOAnchorPosY(d.anchoredPosition.y - 120f, 1.1f).SetEase(Ease.OutQuad);
+        d.DOAnchorPos(d.anchoredPosition + Config.StolenNumberMove, 1.1f).SetEase(Ease.OutQuad);
         drop.DOFade(0f, 0.5f).SetDelay(0.6f).OnComplete(() => { if (go != null) Destroy(go); });
     }
 

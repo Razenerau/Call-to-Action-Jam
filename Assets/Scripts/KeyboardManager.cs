@@ -23,6 +23,31 @@ public class KeyboardManager : MonoBehaviour
     public Color wrongColor;
     public Color defaultColor;
 
+    [Header("Hold keys")]
+    [Tooltip("Share of keys that have to be held down instead of tapped (0.1 = 1 in 10).")]
+    [Range(0f, 1f)] public float HoldKeyChance = 0.1f;
+    [Tooltip("A held key has to be held this long (a random time between the two, in seconds).")]
+    public float MinHoldSeconds = 1.5f, MaxHoldSeconds = 3f;
+    [Tooltip("A held key gives this many times one key's data for every second it's held.")]
+    public float HoldDataPerSecond = 3f;
+    [Tooltip("No hold keys until this many keys were typed right (the first keys show where to tap).")]
+    public int HoldKeysAfterKeys = 10;
+    public Color HoldColor = new Color(1f, 0.82f, 0.15f, 1f);
+    [Tooltip("The circle that fills up around the key to hold (made by AI Takeover > Place script-made objects in the scene).")]
+    public Image HoldRing;
+
+    // A captcha (or anything else) can take the keys for itself: return true when it used the key.
+    public static System.Func<string, bool> KeyCatcher;
+    // While true the streak timer stands still (a captcha is open).
+    public static bool StreakPaused;
+
+    public bool IsHolding => _holding;
+    private bool _holdKey, _holding;
+    private float _holdNeed, _holdTime;
+    private string _swallowClick;
+    private int _rightKeys;
+    private Color _letterColor = Color.white;
+
     [Header("Floating text")]
     public GameObject floatingTextPrefab;
     public GameObject FloatingTextObject;
@@ -44,6 +69,15 @@ public class KeyboardManager : MonoBehaviour
     public StreakTextFx.Settings StreakTextEffects = new StreakTextFx.Settings();
     private readonly TypingStreak _streak = new TypingStreak();
     private StreakTextFx _streakFx;
+
+    [Header("Research (Typing Streak and Longer Streak)")]
+    [Tooltip("Each Longer Streak level (I to IV) makes the streak timer last this much longer (0.05 = 5%).")]
+    public float LongerStreakPerLevel = 0.05f;
+    [Tooltip("Longer Streak V: when the timer bar is full, the streak freezes for this many seconds; any key mines data.")]
+    public float StreakFreezeSeconds = 15f;
+    [Tooltip("...and can freeze again only this many seconds after the last freeze ended.")]
+    public float StreakFreezeCooldown = 60f;
+    private float _freezeReadyAt;
 
     [Header("Streak timer")]
     [Tooltip("Seconds each correct key adds to the streak timer.")]
@@ -108,8 +142,22 @@ public class KeyboardManager : MonoBehaviour
     // The streak right now (saved with the game).
     public int StreakCount => _streak.Count;
 
+    // The timer settings and how many tiers the Typing Streak and Longer Streak research allow.
+    private void ApplyStreakSettings()
+    {
+        // Without a research tree in the scene: all tiers, and the timer as set here.
+        int longer = ResearchTree.Instance != null ? ResearchTree.Level(ResearchEffect.LongerStreak) : 0;
+        float factor = 1f + LongerStreakPerLevel * Mathf.Min(longer, 4);
+        _streak.SecondsPerKey = StreakSecondsPerKey * factor;
+        _streak.MaxSeconds = StreakMaxSeconds * factor;
+        _streak.MaxTiers = Mathf.Clamp(ResearchTree.Level(ResearchEffect.TypingStreak), 0, TypingStreak.TierStreaks.Length);
+    }
+
+    private bool CanFreeze => ResearchTree.Instance != null && ResearchTree.Level(ResearchEffect.LongerStreak) >= 5;
+
     private void Start()
     {
+        if (ScreenLetter != null) _letterColor = ScreenLetter.color;
         ChooseLetter(14);
         EnsureStreakText();
         EnsureStreakBackground();
@@ -117,8 +165,7 @@ public class KeyboardManager : MonoBehaviour
         SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
         if (saved != null && saved.StreakCount > 0)
         {
-            _streak.SecondsPerKey = StreakSecondsPerKey;
-            _streak.MaxSeconds = StreakMaxSeconds;
+            ApplyStreakSettings();
             _streak.Restore(saved.StreakCount);
             if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         }
@@ -130,26 +177,34 @@ public class KeyboardManager : MonoBehaviour
         // The timer stands still before the game starts and while the city view or an upgrade screen is open
         // (no keys to type there).
         if (!SceneTimer.timerIsRunning || !StreakBackground.ClickerVisible) return;
-        _streak.SecondsPerKey = StreakSecondsPerKey;
-        _streak.MaxSeconds = StreakMaxSeconds;
-        if (_streak.Tick(Time.deltaTime)) OnTierDown();
+        UpdateHold();
+        if (StreakPaused) return;
+        ApplyStreakSettings();
+        bool wasFrozen = _streak.Frozen;
+        if (!_holding && _streak.Tick(Time.deltaTime)) OnTierDown();
+        if (wasFrozen && !_streak.Frozen) _freezeReadyAt = Time.time + StreakFreezeCooldown;
         UpdateStreakTimerBar();
     }
 
+    // Every key typed on the in-game keyboard, right or wrong (the developer panel listens for its code).
+    public static event System.Action<string> KeyTyped;
+
     public void OnKeyClick(string Letter)
     {
-        _streak.SecondsPerKey = StreakSecondsPerKey;
-        _streak.MaxSeconds = StreakMaxSeconds;
-        if (Letter == TargetLetter)
+        KeyTyped?.Invoke(Letter);
+        if (KeyCatcher != null && KeyCatcher(Letter)) return;
+        // The click that ends a hold (it was counted when the key was held long enough).
+        if (_swallowClick != null && _swallowClick == Letter)
         {
-            bool tierUp = _streak.RegisterCorrect();
-            BigDouble gained = OnCorrectClicked();
-            StartCoroutine(CorrectLetter());
-            SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
-            SpawnDataGainedText(gained, KeyFrame.transform);
-            UpdateStreakUI(tierUp);
-            if (tierUp) OnTierUp();
-            if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+            _swallowClick = null;
+            return;
+        }
+        if (_holdKey && Letter == TargetLetter && !_streak.Frozen) return;   // it has to be held, not tapped
+        ApplyStreakSettings();
+        // While the streak is frozen (Longer Streak V) any key counts as the right one.
+        if (Letter == TargetLetter || _streak.Frozen)
+        {
+            Correct(1.0);
         }
         else
         {
@@ -162,6 +217,118 @@ public class KeyboardManager : MonoBehaviour
         ChooseLetter();
     }
 
+    // A right key: the streak goes up and `times` keys' worth of data is mined.
+    private void Correct(double times)
+    {
+        _rightKeys++;
+        bool tierUp = _streak.RegisterCorrect();
+        if (CanFreeze && !_streak.Frozen && _streak.Count > 0 && _streak.TimeFraction >= 0.999f && Time.time >= _freezeReadyAt)
+            _streak.Freeze(StreakFreezeSeconds);
+        BigDouble gained = OnCorrectClicked(times);
+        StartCoroutine(CorrectLetter());
+        SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
+        SpawnDataGainedText(gained, KeyFrame.transform);
+        UpdateStreakUI(tierUp);
+        if (tierUp) OnTierUp();
+        if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+    }
+
+    #region Hold keys
+
+    // Called by the keys when they're pressed and let go.
+    public void OnKeyDown(string letter)
+    {
+        _swallowClick = null;
+        if (!_holdKey || letter != TargetLetter || _streak.Frozen || StreakPaused || !SceneTimer.timerIsRunning) return;
+        _holding = true;
+        _holdTime = 0f;
+        _swallowClick = letter;
+    }
+
+    public void OnKeyUp(string letter)
+    {
+        if (!_holding || letter != TargetLetter) return;
+        // Let go too early: the hold starts over, the streak stays.
+        _holding = false;
+        _holdTime = 0f;
+        UpdateHoldRing();
+    }
+
+    private void UpdateHold()
+    {
+        if (!_holding) return;
+        _holdTime += Time.deltaTime;
+        UpdateHoldRing();
+        if (_holdTime < _holdNeed) return;
+        _holding = false;
+        _holdKey = false;
+        Correct(HoldDataPerSecond * _holdNeed);
+        ChooseLetter();
+    }
+
+    // Decides if the new key has to be held, and shows the circle around it.
+    private void PickHold(int index)
+    {
+        _holding = false;
+        _holdTime = 0f;
+        _holdKey = HoldKeyChance > 0f && _rightKeys >= HoldKeysAfterKeys && !_streak.Frozen && Random.value < HoldKeyChance;
+        _holdNeed = Random.Range(Mathf.Min(MinHoldSeconds, MaxHoldSeconds), Mathf.Max(MinHoldSeconds, MaxHoldSeconds));
+        if (ScreenLetter != null) ScreenLetter.color = _holdKey ? HoldColor : _letterColor;
+        if (_holdKey) EnsureHoldRing();
+        if (HoldRing == null) return;
+        Transform ring = HoldRing.transform.parent != null ? HoldRing.transform.parent : HoldRing.transform;
+        ring.gameObject.SetActive(_holdKey);
+        if (!_holdKey || index < 0 || index >= KeyList.Count || KeyList[index] == null) return;
+        var key = KeyList[index].transform as RectTransform;
+        ring.position = key.position;
+        if (ring is RectTransform r && key != null)
+        {
+            Vector3 k = key.lossyScale, p = r.parent != null ? r.parent.lossyScale : Vector3.one;
+            float size = Mathf.Max(key.rect.width * k.x / Mathf.Max(0.0001f, p.x), key.rect.height * k.y / Mathf.Max(0.0001f, p.y));
+            r.sizeDelta = Vector2.one * size * 1.35f;
+        }
+        ring.SetAsLastSibling();
+        UpdateHoldRing();
+    }
+
+    private void UpdateHoldRing()
+    {
+        if (HoldRing == null) return;
+        HoldRing.color = HoldColor;
+        HoldRing.fillAmount = _holdNeed > 0f ? Mathf.Clamp01(_holdTime / _holdNeed) : 0f;
+    }
+
+    private void EnsureHoldRing()
+    {
+        if (HoldRing == null) HoldRing = MakeHoldRing();
+    }
+
+    // A faint circle with a bright one on top that fills up while the key is held.
+    private Image MakeHoldRing()
+    {
+        Transform parent = KeyFrame != null ? KeyFrame.transform.parent : null;
+        if (parent == null) return null;
+        Image back = PlaceholderShapes.AddImage(parent, "Hold Ring", PlaceholderShapes.Ring, new Color(1f, 1f, 1f, 0.3f), new Vector2(160f, 160f), Vector2.zero);
+        back.raycastTarget = false;
+        var ignore = back.gameObject.AddComponent<LayoutElement>();
+        ignore.ignoreLayout = true;
+        Image fill = PlaceholderShapes.AddImage(back.rectTransform, "Fill", PlaceholderShapes.Ring, HoldColor, Vector2.zero, Vector2.zero);
+        fill.raycastTarget = false;
+        RectTransform f = fill.rectTransform;
+        f.anchorMin = Vector2.zero;
+        f.anchorMax = Vector2.one;
+        f.offsetMin = f.offsetMax = Vector2.zero;
+        fill.type = Image.Type.Filled;
+        fill.fillMethod = Image.FillMethod.Radial360;
+        fill.fillOrigin = (int)Image.Origin360.Top;
+        fill.fillClockwise = true;
+        fill.fillAmount = 0f;
+        back.gameObject.SetActive(false);
+        return fill;
+    }
+
+    #endregion
+
     // Current typing streak multiplier (1 when there is no streak).
     public double StreakMultiplier => _streak.Multiplier;
 
@@ -171,6 +338,7 @@ public class KeyboardManager : MonoBehaviour
         TargetLetter = Letters[rand];
 
         UpdateUI(rand);
+        PickHold(rand);
     }
 
     private void ChooseLetter(int letterNum)
@@ -209,9 +377,9 @@ public class KeyboardManager : MonoBehaviour
     }
 
     // Adds the data for one correct key (boosted by the typing streak) and returns how much was added.
-    public BigDouble OnCorrectClicked()
+    public BigDouble OnCorrectClicked(double times = 1.0)
     {
-        BigDouble gained = GameManager.instance.IncreaseCount(_streak.Multiplier);
+        BigDouble gained = GameManager.instance.IncreaseCount(_streak.Multiplier * times);
         GameObject resourceObject = Frame.gameObject;
 
         // DOTween animations: Scale up slightly on click, then shrink back to normal size
@@ -274,7 +442,9 @@ public class KeyboardManager : MonoBehaviour
         if (!show) return;
         float fraction = Mathf.Clamp01(_streak.TimeFraction);
         _streakTimerBar.rectTransform.localScale = new Vector3(fraction, 1f, 1f);
-        _streakTimerBar.color = fraction < 0.3f ? StreakLostColor : StreakColor;
+        // Frozen (Longer Streak V): the bar glows in rainbow colors.
+        _streakTimerBar.color = _streak.Frozen ? Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 0.8f, 1f), 0.8f, 1f)
+                              : fraction < 0.3f ? StreakLostColor : StreakColor;
     }
 
     private void BuildStreakTimerBar()
@@ -313,6 +483,11 @@ public class KeyboardManager : MonoBehaviour
         {
             StreakBackground = StreakBackground.PlaceInScene(image, ScreenLetter.font);
             made = true;
+        }
+        if (HoldRing == null && KeyFrame != null)
+        {
+            HoldRing = MakeHoldRing();
+            made |= HoldRing != null;
         }
         if (made) UnityEditor.EditorUtility.SetDirty(this);
         return made;

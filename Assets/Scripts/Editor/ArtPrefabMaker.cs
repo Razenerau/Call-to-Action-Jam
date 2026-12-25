@@ -58,6 +58,76 @@ public static class ArtPrefabMaker
             : $"Made {made.Count} art prefabs in {ArtLibrary.AssetFolder}: {string.Join(", ", made)}. Open one and change its sprites to use your own art.");
     }
 
+    // AI Takeover > Pixelate tree and joystick: the Tree prefab and the city joystick in the open scene get the
+    // pixel art versions of their placeholder pictures. Only pictures that are still the old smooth placeholder
+    // circles are changed, so your own art stays. Save the scene afterwards.
+    [MenuItem("AI Takeover/Pixelate tree and joystick", true)]
+    private static bool CanPixelate() => !Application.isPlaying;
+
+    [MenuItem("AI Takeover/Pixelate tree and joystick")]
+    public static void PixelateTreeAndJoystick()
+    {
+        var done = new List<string>();
+        Sprite circle = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Placeholders/Circle.png");
+        Sprite ring = AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/Placeholders/Ring.png");
+        bool IsOld(Sprite sprite) => sprite == null || sprite == circle || sprite == ring ||
+                                     sprite == PlaceholderShapes.Circle || sprite == PlaceholderShapes.Ring;
+
+        // The tree: made again when its crown is still the placeholder circle.
+        string treePath = $"{ArtLibrary.AssetFolder}/{ArtLibrary.Tree}.prefab";
+        GameObject tree = AssetDatabase.LoadAssetAtPath<GameObject>(treePath);
+        if (tree != null)
+        {
+            bool old = true;
+            foreach (Image image in tree.GetComponentsInChildren<Image>(true)) old &= IsOld(image.sprite);
+            if (old)
+            {
+                AssetDatabase.DeleteAsset(treePath);
+                _saved.Clear();
+                Save(done, ArtLibrary.Tree, StreetArt.BuildTree);
+            }
+            else Debug.Log("The Tree prefab has your own art, so it was left as it is.");
+        }
+        else
+        {
+            _saved.Clear();
+            Save(done, ArtLibrary.Tree, StreetArt.BuildTree);
+        }
+
+        // The joystick: its disc, ring and knob.
+        foreach (VirtualJoystick stick in Object.FindObjectsOfType<VirtualJoystick>(true))
+        {
+            var rt = (RectTransform)stick.transform;
+            int n = Mathf.Max(8, Mathf.RoundToInt(rt.rect.width / VirtualJoystick.PixelSize));
+            bool changed = false;
+            foreach (Image image in stick.GetComponentsInChildren<Image>(true))
+            {
+                if (!IsOld(image.sprite)) continue;
+                Sprite pixel;
+                if (image.gameObject == stick.gameObject) pixel = PlaceholderShapes.PixelDisc(n);
+                else if (image.name == "Ring") pixel = PlaceholderShapes.PixelRing(n, 2);
+                else
+                {
+                    int k = Mathf.Max(4, Mathf.RoundToInt(image.rectTransform.rect.width / VirtualJoystick.PixelSize));
+                    pixel = PlaceholderShapes.PixelDisc(k);
+                }
+                Undo.RecordObject(image, "Pixelate joystick");
+                image.sprite = SceneObjectsPlacer.ShapeFile($"Joystick {image.name}", pixel, SpriteFolder);
+                EditorUtility.SetDirty(image);
+                changed = true;
+            }
+            if (changed)
+            {
+                done.Add("Joystick");
+                UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(stick.gameObject.scene);
+            }
+        }
+
+        AssetDatabase.SaveAssets();
+        Debug.Log(done.Count == 0 ? "Nothing to pixelate: the tree and joystick already have pixel or custom art."
+                                  : $"Pixelated: {string.Join(", ", done)}. Save the scene to keep the joystick.");
+    }
+
     private static void Save<T>(List<string> made, string name, System.Func<Transform, T> build) where T : Component
     {
         string path = $"{ArtLibrary.AssetFolder}/{name}.prefab";

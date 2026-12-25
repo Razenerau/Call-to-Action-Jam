@@ -7,20 +7,57 @@ public static class StreetArt
 {
     #region Trees
 
-    // A tree crown, centered on (0, 0). Seen from above, drawn over the people.
+    // A tree crown, centered on (0, 0). Seen from above, drawn over the people. Pixel art at the city's scale
+    // (StreetPainter.PixelsPerMeter): a light patch on the top left and a darker rim, in shades of grey that the
+    // crown's green multiplies.
     public static ArtPiece BuildTree(Transform parent)
     {
         RectTransform root = ArtLibrary.Root(parent, ArtLibrary.Tree);
         ArtPiece art = root.gameObject.AddComponent<ArtPiece>();
-        Color green = TreeGreen;
         const float r = 3.7f;
-        RectTransform crown = ArtLibrary.Part(root, "Crown", PlaceholderShapes.Circle, green, new Vector2(r, r * 0.9f), Vector2.zero);
-        RectTransform light = ArtLibrary.Part(crown, "Light", PlaceholderShapes.Circle, PlaceholderShapes.Shade(green, 1.25f),
-            new Vector2(r * 0.55f, r * 0.45f), Vector2.zero);
-        light.anchorMin = light.anchorMax = new Vector2(0.5f, 0.5f);
-        light.anchoredPosition = new Vector2(-r * 0.12f, r * 0.15f) * ArtLibrary.UnitsPerMeter;
-        art.Tinted = ArtPiece.Images(crown, light);
+        Sprite sprite = TreeCrownSprite(Mathf.RoundToInt(r * StreetPainter.PixelsPerMeter), Mathf.RoundToInt(r * 0.9f * StreetPainter.PixelsPerMeter));
+        // The sprite's middle grey is CrownGrey, so the crown shows TreeGreen there.
+        Color green = TreeGreen / CrownGrey;
+        green.a = 1f;
+        RectTransform crown = ArtLibrary.Part(root, "Crown", sprite, green, new Vector2(r, r * 0.9f), Vector2.zero);
+        art.Tinted = ArtPiece.Images(crown);
         return art;
+    }
+
+    private const float CrownGrey = 0.8f;
+
+    private static Sprite _crown;
+
+    private static Sprite TreeCrownSprite(int w, int h)
+    {
+        if (_crown != null) return _crown;
+        uint Grey(float v) { uint c = (uint)Mathf.RoundToInt(Mathf.Clamp01(v) * 255f); return (c << 16) | (c << 8) | c; }
+        const uint clear = 0xFF00FF;
+        uint mid = Grey(CrownGrey), lightC = Grey(1f), dark = Grey(CrownGrey * 0.78f);
+        var px = new uint[w * h];
+        float cx = w * 0.5f, cy = h * 0.5f;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                float dx = (x + 0.5f - cx) / cx, dy = (y + 0.5f - cy) / cy;
+                // A slightly bumpy outline, like leaves.
+                float angle = Mathf.Atan2(dy, dx);
+                float edge = 1f - 0.07f * (0.5f + 0.5f * Mathf.Sin(angle * 7f));
+                float d = Mathf.Sqrt(dx * dx + dy * dy);
+                uint c = clear;
+                if (d <= edge)
+                {
+                    c = d > edge - 0.16f ? dark : mid;
+                    // The light patch, up and to the left.
+                    float lx = dx + 0.24f, ly = dy - 0.3f;
+                    if (lx * lx + ly * ly < 0.11f) c = lightC;
+                    // A few darker clumps.
+                    else if (((x * 7 + y * 13) % 17 == 0) && d < edge - 0.2f) c = dark;
+                }
+                px[y * w + x] = c;
+            }
+        _crown = ArtLibrary.PixelSprite("Tree Crown", px, w, h, clear);
+        return _crown;
     }
 
     private static Color TreeGreen => Color.HSVToRGB(0.31f, 0.55f, 0.56f);

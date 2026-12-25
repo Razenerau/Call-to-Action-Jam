@@ -111,8 +111,27 @@ public class CityManager : MonoBehaviour
     public bool CampaignWon { get; private set; }
     public bool InCampaign => Campaign && !CampaignWon && Neighborhood != null;
 
-    // False until the player buys Key Loggers (always true with LockCityUntilUpgrade off).
+    // False until the player buys Key Loggers (always true with LockCityUntilUpgrade off). With the research tree
+    // in the scene: until Deploy Drones I is researched.
     public bool CityAvailable => !LockCityUntilUpgrade || _cityUnlocked;
+
+    [Header("With the research tree")]
+    [Tooltip("Protests start with Deploy Drones II, or once this much data (bytes) has been mined after Deploy Drones I.")]
+    public float ProtestsStartAfterBytes = 25f * 1024f;
+    private double _minedSinceUnlock;
+    private double _lastTotalMined = -1;
+
+    // Protests may start: the city is open and, with the research tree, Deploy Drones II is done or enough data
+    // has been mined since Deploy Drones I.
+    public bool ProtestsAllowed
+    {
+        get
+        {
+            if (!CityAvailable) return false;
+            if (ResearchTree.Instance == null || ResearchTree.Has(ResearchEffect.DeployDrones, 2)) return true;
+            return _minedSinceUnlock >= ProtestsStartAfterBytes;
+        }
+    }
 
     private CityRunner _runner;
     private bool _cityUnlocked;
@@ -165,6 +184,7 @@ public class CityManager : MonoBehaviour
         _runner.City = this;
         GhostTownAmbience.Create(this, _runner.gameObject);
         GameManager.UpgradeBought += OnUpgradeBought;
+        ResearchTree.Completed += OnResearchDone;
     }
 
 #if UNITY_EDITOR
@@ -184,6 +204,7 @@ public class CityManager : MonoBehaviour
     private void Demote()
     {
         GameManager.UpgradeBought -= OnUpgradeBought;
+        ResearchTree.Completed -= OnResearchDone;
         if (_runner != null && _runner != SceneRunner) Destroy(_runner.gameObject);
         _runner = null;
         _duplicate = true;
@@ -196,6 +217,7 @@ public class CityManager : MonoBehaviour
     {
         if (_duplicate) return;
         GameManager.UpgradeBought -= OnUpgradeBought;
+        ResearchTree.Completed -= OnResearchDone;
         if (_runner != null && _runner != SceneRunner) Destroy(_runner.gameObject);
         if (Instance == this) Instance = null;
     }
@@ -221,7 +243,7 @@ public class CityManager : MonoBehaviour
             if (_lockedHintTimer <= 0f)
             {
                 _lockedHintTimer = 4f;
-                View.ShowToast($"Buy {UnlockUpgradeTitle} to hack into the city");
+                View.ShowToast(ResearchTree.Instance != null ? "Research Deploy Drones I to hack into the city" : $"Buy {UnlockUpgradeTitle} to hack into the city");
             }
             return;
         }
@@ -230,14 +252,66 @@ public class CityManager : MonoBehaviour
 
     private void OnUpgradeBought(ResourceUpgrade upgrade)
     {
+        // With the research tree the city opens with Deploy Drones I instead (OnResearchDone).
+        if (ResearchTree.Instance != null) return;
         if (_cityUnlocked || upgrade == null || string.IsNullOrEmpty(UnlockUpgradeTitle)) return;
         if (!string.Equals(upgrade.Title?.Trim(), UnlockUpgradeTitle.Trim(), System.StringComparison.OrdinalIgnoreCase)) return;
+        UnlockCity($"Your key loggers reached {(Model != null ? Model.CityName : "the city")}.\nTap City at the bottom to go there.");
+    }
+
+    private void OnResearchDone(ResearchItem item)
+    {
+        if (_duplicate || item == null || item.Effect != ResearchEffect.DeployDrones || _cityUnlocked) return;
+        UnlockCity($"Your pigeon drones reached {(Model != null ? Model.CityName : "the city")}.\nTap City at the bottom to go there.");
+    }
+
+    private void UnlockCity(string message)
+    {
         _cityUnlocked = true;
+        _minedSinceUnlock = 0;
         if (!LockCityUntilUpgrade) return;
-        if (View != null && ViewSettings.UnlockNotifications)
-            View.ShowAd("CITY VIEW UNLOCKED", $"Your key loggers reached {(Model != null ? Model.CityName : "the city")}.\nTap City at the bottom to go there.",
-                new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
         Run(FirstProtest());
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree != null && tree.OpenMapForFirstPigeon && tree.PigeonsToPlace > 0)
+        {
+            // Deploy Drones I: straight to the big map to place the first pigeon.
+            Run(OpenMapToPlacePigeon());
+            return;
+        }
+        if (View != null && ViewSettings.UnlockNotifications)
+            View.ShowAd("CITY VIEW UNLOCKED", message, new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
+    }
+
+    // The developer panel: open the city now, and go to the big map to place a pigeon.
+    public void DevUnlockCity()
+    {
+        if (!_cityUnlocked) UnlockCity($"{(Model != null ? Model.CityName : "The city")} is open.\nTap City at the bottom to go there.");
+    }
+
+    public void DevPlacePigeon()
+    {
+        if (!_cityUnlocked) DevUnlockCity();
+        else Run(OpenMapToPlacePigeon());
+    }
+
+    private IEnumerator OpenMapToPlacePigeon()
+    {
+        while (View == null || !IsReady || _loading || !SceneTimer.timerIsRunning) yield return null;
+        // Out of the research screen and the upgrade menus first.
+        ResearchScreen.Instance?.Hide();
+        OpenCity();
+        yield return new WaitForSecondsRealtime(Mathf.Max(0.1f, ViewSettings.OpenSeconds + 0.1f));
+        if (View.IsOpen) View.OpenMap();
+    }
+
+    // Data mined since the city opened (for ProtestsAllowed).
+    private void CountMinedSinceUnlock()
+    {
+        GameManager game = GameManager.instance;
+        if (game == null || !game.ProgressLoaded) return;
+        double total = game.TotalResourceCount.ToDouble();
+        if (_lastTotalMined >= 0 && _cityUnlocked && total > _lastTotalMined) _minedSinceUnlock += total - _lastTotalMined;
+        _lastTotalMined = total;
     }
 
     // The whole map is open: a few seconds later every human still alive goes out to protest.
@@ -261,12 +335,19 @@ public class CityManager : MonoBehaviour
     private IEnumerator FirstProtest()
     {
         float wait = FirstProtestDelay;
-        while (wait > 0f || !SceneTimer.timerIsRunning || !IsReady || _loading)
+        while (wait > 0f || !SceneTimer.timerIsRunning || !IsReady || _loading || !ProtestsAllowed)
         {
             wait -= Time.deltaTime;
             yield return null;
         }
         if (EnemyController.Instance == null || Map == null) yield break;
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree != null)
+        {
+            // With the research tree: a couple of humans a little way from the first pigeon, once it's placed.
+            while (tree.PlacedPigeons.Count == 0 || !SceneTimer.timerIsRunning || _loading) yield return null;
+            if (EnemyController.Instance.StartFirstProtestNear(tree.PlacedPigeons[0]) > 0) yield break;
+        }
         EnemyController.Instance.StartGroupProtest(Map.StartDistrict, ProtestSize);
     }
 
@@ -371,13 +452,21 @@ public class CityManager : MonoBehaviour
     }
 
     // Every frame, from CityRunner.
+    // With the research tree an area also needs a pigeon in it before it opens (the first area is open for free).
+    public bool CanOpen(int district)
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        return tree == null || !tree.AreasNeedAPigeon || tree.HasPigeonIn(district);
+    }
+
     public void Tick()
     {
         _lockedHintTimer -= Time.deltaTime;
+        CountMinedSinceUnlock();
         if (Model == null) return;
         // One area at a time, with a pause between two.
         _unlockWait -= Time.deltaTime;
-        if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1) > 0) _unlockWait = SecondsBetweenUnlocks;
+        if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1, CanOpen) > 0) _unlockWait = SecondsBetweenUnlocks;
         // The protesters of the saved game come back once the streets are there.
         if (_savedProtesters != null && !_loading && View != null && View.Street != null && View.Street.HasMap)
         {

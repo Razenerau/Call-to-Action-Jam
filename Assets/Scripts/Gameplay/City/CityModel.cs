@@ -60,7 +60,8 @@ public class CityModel
 
     // Unlocks every district whose threshold is reached. Returns how many were unlocked now.
     // Unlocks districts whose cost has been mined, cheapest first, at most maxCount of them in one go.
-    public int UpdateUnlocks(double totalDataMined, int maxCount = int.MaxValue)
+    // `allowed`: districts that may open (with the research tree: the ones with a pigeon in them).
+    public int UpdateUnlocks(double totalDataMined, int maxCount = int.MaxValue, Func<int, bool> allowed = null)
     {
         int count = 0;
         while (count < maxCount)
@@ -70,6 +71,7 @@ public class CityModel
             {
                 CityDistrict d = Districts[i];
                 if (d.Unlocked || totalDataMined < d.UnlockAt) continue;
+                if (allowed != null && !allowed(i)) continue;
                 if (next < 0 || d.UnlockAt < Districts[next].UnlockAt) next = i;
             }
             if (next < 0) break;

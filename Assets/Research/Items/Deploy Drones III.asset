@@ -1,0 +1,27 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
+  m_Name: Deploy Drones III
+  m_EditorClassIdentifier: 
+  Title: Deploy Drones III
+  Description: Pigeons spot protests within 35 m. Get 2 pigeons. Protests grow to
+    1 to 3 humans, every 1.5 to 3 minutes.
+  Illustration: {fileID: 21300000, guid: bfcc5f1aaebf9034894cbdbeaa16edc7, type: 3}
+  DataAmount: 9.5
+  Unit: 3
+  Prerequisites:
+  - {fileID: 11400000, guid: 264cc7d4f820c8e4f824bd8f828d46ce, type: 2}
+  Branch: 2
+  Effect: 3
+  Level: 3
+  Pigeons: 2
+  BonusPigeonWeight: 0

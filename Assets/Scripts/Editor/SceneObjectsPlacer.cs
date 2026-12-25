@@ -45,6 +45,12 @@ public static class SceneObjectsPlacer
             Canvas canvas = game.MainGameCanvas.GetComponentInParent<Canvas>(true);
             if (canvas != null) made |= GameMenu.PlaceInScene(canvas.rootCanvas);
         }
+        if (game != null && game.MainGameCanvas != null)
+        {
+            Canvas canvas = game.MainGameCanvas.GetComponentInParent<Canvas>(true);
+            if (canvas != null) made |= DevPanel.PlaceInScene(canvas.rootCanvas);
+            if (canvas != null) made |= CaptchaManager.PlaceInScene(canvas.rootCanvas);
+        }
         if (!made)
         {
             Debug.Log("Everything is in the scene already.");

@@ -65,8 +65,13 @@ public class GameManager : MonoBehaviour {
     public float PulseAmount = 0.08f;
     [Tooltip("Pulses per second.")]
     public float PulseSpeed = 1.5f;
-    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton under MainGame are used.")]
+    [Tooltip("Optional. Empty: the CodeUpgradeScreenButton and AIUpgradeScreenButton on the canvas are used, wherever they are.")]
     public RectTransform HackButton, AutomateButton;
+
+    [Header("Automate screen")]
+    [Tooltip("The line at the top of the Automate screen with the number of active pigeons (research tree only). " +
+             "Made by AI Takeover > Make research tree; empty: made when the game starts.")]
+    public TextMeshProUGUI PigeonsActiveText;
     private Vector3 _hackScale, _automateScale;
     private bool _hackPulsing, _automatePulsing;
 
@@ -81,6 +86,7 @@ public class GameManager : MonoBehaviour {
 
     // The data counter at the top of the screen (shaken when protesters steal data).
     public TextMeshProUGUI ResourceCountText => _resourceCountText;
+    public GameObject AutomateScreen => _AIUpgradeCanvas;
 
     // Awake runs before Start when the scene loads
     private void Awake()
@@ -107,6 +113,16 @@ public class GameManager : MonoBehaviour {
         LoadProgress();
 
         KeepFooterVisible();
+        if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
+        if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        // The footer buttons' old Animators would set their size every frame (and leave them too big):
+        // the pulse in PulseButton does that job now, so they're switched off before they first run.
+        foreach (string name in FooterButtonNames)
+        {
+            RectTransform button = FindFooterButton(name);
+            Animator animator = button != null ? button.GetComponent<Animator>() : null;
+            if (animator != null) animator.enabled = false;
+        }
 
         // The MENU button in the top left corner (title screen, volume, erase progress).
         GameMenu.ApplySavedVolume();
@@ -114,6 +130,13 @@ public class GameManager : MonoBehaviour {
         {
             Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
             GameMenu.Create(canvas != null ? canvas.rootCanvas : null);
+        }
+
+        // The secret developer panel (type QUIRKY).
+        {
+            Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
+            DevPanel.Create(canvas != null ? canvas.rootCanvas : null);
+            CaptchaManager.Create(canvas != null ? canvas.rootCanvas : null);
         }
     }
 
@@ -144,8 +167,10 @@ public class GameManager : MonoBehaviour {
     public bool EarnWhileAway = true;
     [Tooltip("The MENU button in the top left corner: back to the title screen, volume, erase progress.")]
     public bool ShowMenuButton = true;
-    [Tooltip("At most this many hours away count (0 = no limit).")]
+    [Tooltip("At most this many hours away count (0 = no limit). Only used when there's no research tree in the scene.")]
     public float MaxHoursAway = 0f;
+    [Tooltip("With the research tree: minutes away that count, for each Cloud Computing level (first: none researched).")]
+    public float[] CloudComputingMinutes = { 0f, 30f, 60f, 120f };
     // What the automations mined while the game was closed (shown in a "Welcome back" message).
     public double SecondsAway { get; private set; }
     public BigDouble EarnedWhileAway { get; private set; }
@@ -170,24 +195,22 @@ public class GameManager : MonoBehaviour {
                 upgrade.Level = u.Bought;
                 if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
             }
-            foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
-            {
-                if (parent == null) continue;
-                foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
-                {
-                    if (button.ResourceUpgrade == null) continue;
-                    if (button.UpgradeButtonText != null)
-                        button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost, false);
-                    if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
-                }
-            }
+            RefreshUpgradeButtons();
+
+            // The placed pigeons' part of it gets a timer of its own (it changes when the city does).
+            ResearchTree tree = ResearchTree.Instance != null ? ResearchTree.Instance : FindObjectOfType<ResearchTree>(true);
+            BigDouble pigeons = tree != null && data.Pigeons != null ? (BigDouble)(data.Pigeons.Count * tree.PigeonBytesPerSecond) : 0;
+            if (pigeons > perSecond) pigeons = perSecond;
+            BigDouble bought = perSecond - pigeons;
 
             // All the passive income bought so far, from one timer.
-            if (perSecond > 0 && ResourcePerSecondObjectToSpawn != null)
+            if (bought > 0 && ResourcePerSecondObjectToSpawn != null)
             {
                 GameObject timer = Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
-                timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = perSecond;
+                timer.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = bought;
             }
+            PigeonIncome = pigeons;
+            if (pigeons > 0) PigeonTimer().ResourcePerSecond = pigeons;
             CurrentResourcePerSecond = perSecond;
 
             // The automations kept mining while the game was closed.
@@ -195,7 +218,10 @@ public class GameManager : MonoBehaviour {
                     System.Globalization.DateTimeStyles.RoundtripKind, out System.DateTime savedAt))
             {
                 double seconds = (System.DateTime.UtcNow - savedAt.ToUniversalTime()).TotalSeconds;
-                if (MaxHoursAway > 0f) seconds = System.Math.Min(seconds, MaxHoursAway * 3600.0);
+                int cloud = ResearchTree.SavedLevel(data, ResearchEffect.CloudComputing);
+                if (cloud >= 0 && CloudComputingMinutes != null && CloudComputingMinutes.Length > 0)
+                    seconds = System.Math.Min(seconds, CloudComputingMinutes[Mathf.Min(cloud, CloudComputingMinutes.Length - 1)] * 60.0);
+                else if (MaxHoursAway > 0f) seconds = System.Math.Min(seconds, MaxHoursAway * 3600.0);
                 if (seconds > 1.0)
                 {
                     BigDouble earned = perSecond * seconds;
@@ -225,19 +251,55 @@ public class GameManager : MonoBehaviour {
 
     private bool _countersFitted;
 
+    [Tooltip("The Hack and Automate lists stop at their first and last upgrade instead of scrolling off the " +
+             "screen (their Scroll View's Movement Type becomes Clamped and the list's height fits its upgrades).")]
+    public bool KeepUpgradeListsOnScreen = true;
+    private float _listsFitAt;
+
+    private void FitUpgradeLists()
+    {
+        if (!KeepUpgradeListsOnScreen || Time.unscaledTime < _listsFitAt) return;
+        _listsFitAt = Time.unscaledTime + 0.5f;
+        foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
+        {
+            if (parent == null || !parent.gameObject.activeInHierarchy) continue;
+            var content = parent as RectTransform;
+            var scroll = parent.GetComponentInParent<UnityEngine.UI.ScrollRect>();
+            if (content == null || scroll == null) continue;
+            if (scroll.movementType == UnityEngine.UI.ScrollRect.MovementType.Unrestricted)
+                scroll.movementType = UnityEngine.UI.ScrollRect.MovementType.Clamped;
+            UnityEngine.UI.LayoutRebuilder.ForceRebuildLayoutImmediate(content);
+            float height = UnityEngine.UI.LayoutUtility.GetPreferredHeight(content);
+            if (height > 0f && Mathf.Abs(content.sizeDelta.y - height) > 1f)
+                content.sizeDelta = new Vector2(content.sizeDelta.x, height);
+        }
+    }
+
     private void Update()
     {
+        FitUpgradeLists();
         if (!_countersFitted)
         {
             // Once the canvas has its size: the data counters may not run past the edge of the screen.
             _countersFitted = true;
             KeepInsideCanvas(_resourceCountText);
             KeepInsideCanvas(_resourcePerSecondCountText);
+            ShrinkToFit(_resourceCountText);
+            ShrinkToFit(_resourcePerSecondCountText);
+            KeepInsideBox(_resourceCountText);
+            KeepInsideBox(_resourcePerSecondCountText);
         }
         if (HackButton == null) HackButton = FindFooterButton("CodeUpgradeScreenButton");
         if (AutomateButton == null) AutomateButton = FindFooterButton("AIUpgradeScreenButton");
+        // With the research tree, Automate (what the pigeons mine) shows once Deploy Drones I is done.
+        if (AutomateButton != null && ResearchTree.Instance != null)
+        {
+            bool show = ResearchTree.Has(ResearchEffect.DeployDrones, 1);
+            if (AutomateButton.gameObject.activeSelf != show) AutomateButton.gameObject.SetActive(show);
+        }
         bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
         bool automateOpen = _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
+        if (automateOpen) UpdatePigeonsActive();
         Pulse(HackButton, hackOpen ? null : CodingUpgrades, ref _hackScale, ref _hackPulsing);
         Pulse(AutomateButton, automateOpen ? null : AIUpgrades, ref _automateScale, ref _automatePulsing);
         // The button of the open screen reads "Return" in red (see FooterButtonLook).
@@ -260,6 +322,16 @@ public class GameManager : MonoBehaviour {
         RectTransform automate = FindFooterButton("AIUpgradeScreenButton");
         RectTransform city = FindFooterButton("CityScreenButton");
         if (hack == null && automate == null && city == null) return;
+        // Only the ones inside MainGame need moving (in the scene they may already sit elsewhere, like "Menu Buttons").
+        bool inside = false;
+        foreach (RectTransform button in new[] { hack, city, automate })
+            if (button != null && button.parent == mainGame) inside = true;
+        if (!inside)
+        {
+            HackButton = hack != null ? hack : HackButton;
+            AutomateButton = automate != null ? automate : AutomateButton;
+            return;
+        }
 
         Transform existing = mainGame.parent.Find("Footer");
         RectTransform footer = existing as RectTransform;
@@ -276,23 +348,33 @@ public class GameManager : MonoBehaviour {
             footer.SetSiblingIndex(mainGame.GetSiblingIndex() + 1);
         }
         foreach (RectTransform button in new[] { hack, city, automate })
-            if (button != null) button.SetParent(footer, false);
+            if (button != null && button.parent == mainGame) button.SetParent(footer, false);
         HackButton = hack != null ? hack : HackButton;
         AutomateButton = automate != null ? automate : AutomateButton;
     }
 
     // Closes the upgrade screens (when the city opens).
+    // Hack or Automate is open.
+    public bool UpgradeScreenOpen => (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
+
     public void CloseUpgradeScreens()
     {
         bool open = (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
         if (open) OnResumeClicked();
     }
 
+    private static readonly string[] FooterButtonNames = { "CodeUpgradeScreenButton", "AIUpgradeScreenButton", "CityScreenButton", "ResearchScreenButton" };
+
+    // A footer button by name (spaces around it ignored), anywhere on the canvas, switched on or off.
     private RectTransform FindFooterButton(string name)
     {
         if (MainGameCanvas == null) return null;
         foreach (Transform child in MainGameCanvas.transform)
             if (child.name.Trim() == name) return child as RectTransform;
+        Canvas canvas = MainGameCanvas.GetComponentInParent<Canvas>(true);
+        if (canvas == null) return null;
+        foreach (RectTransform rt in canvas.rootCanvas.GetComponentsInChildren<RectTransform>(true))
+            if (rt.name.Trim() == name && rt.GetComponent<UnityEngine.UI.Button>() != null) return rt;
         return null;
     }
 
@@ -303,7 +385,7 @@ public class GameManager : MonoBehaviour {
         bool affordable = false;
         if (PulseUpgradeButtons && upgrades != null)
             foreach (ResourceUpgrade u in upgrades)
-                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost) { affordable = true; break; }
+                if (u != null && CurrentResourceCount >= u.CurrentUpgradeCost && u.HasEnoughPigeons) { affordable = true; break; }
         PulseButton(button, affordable, ref normal, ref pulsing);
     }
 
@@ -392,6 +474,49 @@ public class GameManager : MonoBehaviour {
     // When a text's box (with its margins) reaches past the left or right edge of its canvas, the margin on
     // that side is pulled in so it ends padding units inside the edge. Auto-sized text then shrinks to fit
     // instead of being cut off. Texts that already fit are left as they are.
+    // A long number gets smaller instead of running out of its box (down to half its size, on one line).
+    public static void ShrinkToFit(TMP_Text text)
+    {
+        if (text == null || text.enableAutoSizing) return;
+        text.fontSizeMax = text.fontSize;
+        text.fontSizeMin = Mathf.Max(6f, text.fontSize * 0.5f);
+        text.enableWordWrapping = false;
+        text.enableAutoSizing = true;
+    }
+
+    // Keeps the text inside the picture of the box it sits on (its parent's Image, or else a sibling's): the
+    // margins grow until the text area ends this far (canvas units) inside the box's edges. Works with
+    // mirrored or scaled parents, since it measures in the text's own space.
+    public static void KeepInsideBox(TMP_Text text, float padding = 16f)
+    {
+        if (text == null || text.transform.parent == null) return;
+        UnityEngine.UI.Image box = text.transform.parent.GetComponent<UnityEngine.UI.Image>();
+        if (box == null)
+            foreach (Transform sibling in text.transform.parent)
+                if (sibling != text.transform && sibling.TryGetComponent(out UnityEngine.UI.Image image) && image.enabled) { box = image; break; }
+        if (box == null) return;
+        RectTransform rt = text.rectTransform;
+        var corners = new Vector3[4];
+        box.rectTransform.GetWorldCorners(corners);
+        float boxMin = float.MaxValue, boxMax = float.MinValue;
+        foreach (Vector3 corner in corners)
+        {
+            float x = rt.InverseTransformPoint(corner).x;
+            boxMin = Mathf.Min(boxMin, x);
+            boxMax = Mathf.Max(boxMax, x);
+        }
+        // Canvas units to the text's own units.
+        Vector3 a = rt.InverseTransformPoint(text.canvas != null ? text.canvas.rootCanvas.transform.TransformPoint(Vector3.zero) : Vector3.zero);
+        Vector3 b = rt.InverseTransformPoint(text.canvas != null ? text.canvas.rootCanvas.transform.TransformPoint(Vector3.right) : Vector3.right);
+        float pad = padding * Mathf.Max(0.0001f, Mathf.Abs(b.x - a.x));
+        Rect area = rt.rect;
+        Vector4 margin = text.margin;
+        margin.x = Mathf.Max(margin.x, boxMin + pad - area.xMin);
+        margin.z = Mathf.Max(margin.z, area.xMax - (boxMax - pad));
+        if (area.width - margin.x - margin.z < area.width * 0.3f) return;   // the box is far smaller: leave it
+        text.margin = margin;
+    }
+
     public static void KeepInsideCanvas(TMP_Text text, float padding = 12f)
     {
         if (text == null || text.canvas == null) return;
@@ -428,6 +553,7 @@ public class GameManager : MonoBehaviour {
     // Opens the upgrade menu screen
     public void OnCodeUpgradeClicked() {
         if (!SceneTimer.timerIsRunning) return;
+        if (ResearchScreen.Instance != null) ResearchScreen.Instance.Hide();
 
         // Pressing the button again closes the screen (the button reads "Return" while it's open).
         if (!_codeUpgradeCanvas.activeSelf)
@@ -443,6 +569,7 @@ public class GameManager : MonoBehaviour {
     public void OnAIUpgradeClicked()
     {
         if (!SceneTimer.timerIsRunning) return;
+        if (ResearchScreen.Instance != null) ResearchScreen.Instance.Hide();
 
         if(!_AIUpgradeCanvas.activeSelf)
         {
@@ -481,6 +608,105 @@ public class GameManager : MonoBehaviour {
         UpdateResourceUI();
     }
 
+    // "PIGEONS ACTIVE: n" at the top of the Automate screen, and how many are still waiting to be placed.
+    private void UpdatePigeonsActive()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree == null) return;
+        if (PigeonsActiveText == null) PigeonsActiveText = MakePigeonsActiveText(_AIUpgradeCanvas, _resourceCountText != null ? _resourceCountText.font : null);
+        if (PigeonsActiveText == null) return;
+        if (_AIUpgradeCanvas != null) PutAtTopOfList(PigeonsActiveText.rectTransform, _AIUpgradeCanvas);
+        int active = tree.PlacedPigeons.Count, waiting = tree.PigeonsToPlace;
+        string text = $"PIGEONS ACTIVE: {active}";
+        if (waiting > 0) text += $"\n<size=60%>{waiting} more to place on the City map</size>";
+        if (PigeonsActiveText.text != text) PigeonsActiveText.text = text;
+    }
+
+    // The pigeons line at the top of the Automate screen's list (inside its Scroll View, above the upgrades).
+    // Also used by AI Takeover > Make research tree to put it in the scene. Finds the one already there first.
+    public static TextMeshProUGUI MakePigeonsActiveText(GameObject automateScreen, TMP_FontAsset font)
+    {
+        if (automateScreen == null) return null;
+        foreach (TextMeshProUGUI found in automateScreen.GetComponentsInChildren<TextMeshProUGUI>(true))
+            if (found.name == "Pigeons Active")
+            {
+                PutAtTopOfList(found.rectTransform, automateScreen);
+                return found;
+            }
+        Transform scroll = automateScreen.transform.Find("Scroll View");
+        Transform parent = scroll != null ? scroll : automateScreen.transform;
+        var go = new GameObject("Pigeons Active", typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        PutAtTopOfList(rt, automateScreen);
+        var text = go.AddComponent<TextMeshProUGUI>();
+        if (font != null) text.font = font;
+        text.text = "PIGEONS ACTIVE: 0";
+        text.fontSize = 44f;
+        text.enableAutoSizing = true;
+        text.fontSizeMin = 16f;
+        text.fontSizeMax = 44f;
+        text.alignment = TextAlignmentOptions.Center;
+        text.color = new Color(0.3f, 0.85f, 1f);
+        text.raycastTarget = false;
+        return text;
+    }
+
+    // Room for the pigeons line above the first upgrade (canvas units).
+    public const float PigeonsActiveHeight = 110f;
+
+    // Puts the pigeons line at the top of the upgrade list (Scroll View > Viewport > Content), so it scrolls
+    // with the list, stays inside the screen's window and pushes the first upgrade down to make room.
+    private static void PutAtTopOfList(RectTransform rt, GameObject automateScreen)
+    {
+        Transform content = automateScreen.transform.Find("Scroll View/Viewport/Content");
+        if (content == null || rt.parent == content) return;
+        rt.SetParent(content, false);
+        rt.SetAsFirstSibling();
+        var layout = rt.GetComponent<UnityEngine.UI.LayoutElement>();
+        if (layout == null) layout = rt.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
+        layout.ignoreLayout = true;
+        rt.anchorMin = new Vector2(0f, 1f);
+        rt.anchorMax = new Vector2(1f, 1f);
+        rt.pivot = new Vector2(0.5f, 1f);
+        rt.sizeDelta = new Vector2(-40f, PigeonsActiveHeight - 10f);
+        rt.anchoredPosition = new Vector2(0f, -5f);
+        var grid = content.GetComponent<UnityEngine.UI.LayoutGroup>();
+        if (grid != null) grid.padding.top += Mathf.RoundToInt(PigeonsActiveHeight);
+        var list = (RectTransform)content;
+        list.sizeDelta += new Vector2(0f, PigeonsActiveHeight);
+    }
+
+    // What the placed pigeons mine per second. Counted in the data per second (so it's saved and mined while
+    // away like the Automate upgrades), with a timer of its own so it can go down again: in a new city no
+    // pigeons are placed yet.
+    public BigDouble PigeonIncome { get; private set; }
+    private ResourcePerSecondTimer _pigeonTimer;
+
+    public void SetPigeonIncome(BigDouble amount)
+    {
+        if (amount < 0) amount = 0;
+        BigDouble change = amount - PigeonIncome;
+        if (change.ToDouble() == 0) return;
+        PigeonIncome = amount;
+        PigeonTimer().ResourcePerSecond = amount;
+        SimpleResourcePerSecondIncrease(change);
+    }
+
+    private ResourcePerSecondTimer PigeonTimer()
+    {
+        if (_pigeonTimer == null)
+        {
+            var go = ResourcePerSecondObjectToSpawn != null
+                ? Instantiate(ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"))
+                : new GameObject("Pigeon Income", typeof(ResourcePerSecondTimer));
+            go.name = "Pigeon Income";
+            if (go.transform.parent == null) go.transform.SetParent(RuntimeObjects.Group("Passive Income Timers"), false);
+            _pigeonTimer = go.GetComponent<ResourcePerSecondTimer>();
+        }
+        return _pigeonTimer;
+    }
+
     // Adds to the passive income per second value
     public void SimpleResourcePerSecondIncrease(BigDouble amount) {
         CurrentResourcePerSecond += amount;
@@ -490,6 +716,42 @@ public class GameManager : MonoBehaviour {
     #endregion
 
     #region Purchasing Upgrades
+
+    // The price and level on every upgrade button.
+    public void RefreshUpgradeButtons()
+    {
+        foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
+        {
+            if (parent == null) continue;
+            foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
+            {
+                if (button.ResourceUpgrade == null) continue;
+                // Same format as after buying (Phishing's price of 1.16 B was shown as "1 Bytes" after a load).
+                if (button.UpgradeButtonText != null)
+                    button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost);
+                if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
+            }
+        }
+    }
+
+    // The developer panel: buys an upgrade `count` times for free (the price goes up as if it was paid).
+    public void DevGiveUpgrade(ResourceUpgrade upgrade, int count)
+    {
+        if (upgrade == null || count <= 0) return;
+        BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
+        upgrade.ApplyUpgrade(count);
+        _timesBought[upgrade] = TimesBought(upgrade) + count;
+        upgrade.CurrentUpgradeCost *= BigDouble.Pow(growth, count);
+        RefreshUpgradeButtons();
+        RefreshResourceTexts();
+        UpgradeBought?.Invoke(upgrade);
+    }
+
+    public void RefreshResourceTexts()
+    {
+        UpdateResourceUI();
+        UpdateResourcePerSecond();
+    }
 
     // Called when player attempts to buy an upgrade
     public void OnUpgradeButtonClick(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)
@@ -513,6 +775,7 @@ public class GameManager : MonoBehaviour {
         BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
         BigDouble cost = upgrade.CurrentUpgradeCost, total = 0, left = CurrentResourceCount;
         int count = 0;
+        if (!upgrade.HasEnoughPigeons) return 0;
         while (count < most && left >= cost - 0.001f)
         {
             left -= cost;

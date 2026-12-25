@@ -1,0 +1,26 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
+  m_Name: Synthesis I
+  m_EditorClassIdentifier: 
+  Title: Synthesis I
+  Description: Killed humans can drop speed boosts.
+  Illustration: {fileID: 21300000, guid: 04b04144ed297e04db0c4cb87e07db39, type: 3}
+  DataAmount: 850
+  Unit: 2
+  Prerequisites:
+  - {fileID: 11400000, guid: 264cc7d4f820c8e4f824bd8f828d46ce, type: 2}
+  Branch: 3
+  Effect: 4
+  Level: 1
+  Pigeons: 0
+  BonusPigeonWeight: 0
