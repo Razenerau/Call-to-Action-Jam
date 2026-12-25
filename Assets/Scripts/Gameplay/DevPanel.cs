@@ -350,6 +350,10 @@ public class DevPanel : MonoBehaviour
             NumberRow("Synthesis V extra chance (%)", () => Fmt(city.StreetSettings.SynthesisVExtraChance * 100f), v => city.StreetSettings.SynthesisVExtraChance = Mathf.Clamp01((float)v / 100f));
         }
 
+        Section("CAPTCHAS");
+        Buttons("Open a captcha", null, ("SNAKE", () => { Close(); CaptchaManager.Instance?.Open(0); }),
+            ("FLAPPY", () => { Close(); CaptchaManager.Instance?.Open(1); }));
+
         Section("BOOSTS");
         Buttons("Start a boost", null, ("SPEED", () => Boosts.Activate(BoostType.Speed)), ("TAP KILL", () => Boosts.Activate(BoostType.TapToKill)),
             ("DATA x2", () => Boosts.Activate(BoostType.DataMultiplier)), ("KILL x3", () => Boosts.Activate(BoostType.KillMultiplier)));

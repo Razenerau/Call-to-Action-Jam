@@ -136,6 +136,7 @@ public class GameManager : MonoBehaviour {
         {
             Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
             DevPanel.Create(canvas != null ? canvas.rootCanvas : null);
+            CaptchaManager.Create(canvas != null ? canvas.rootCanvas : null);
         }
     }
 

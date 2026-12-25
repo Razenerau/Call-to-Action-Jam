@@ -41,12 +41,26 @@ public static class Boosts
     public static float Remaining(BoostType type) => Mathf.Max(0f, Ends[(int)type] - Time.time);
 
     public static float Speed => IsActive(BoostType.Speed) ? SpeedFactor : 1f;
-    public static double Data => IsActive(BoostType.DataMultiplier) ? DataFactor : 1.0;
+    public static double Data => (IsActive(BoostType.DataMultiplier) ? DataFactor : 1.0) * Captcha;
     public static double Kill => IsActive(BoostType.KillMultiplier) ? KillFactor : 1.0;
+
+    // A captcha's data multiplier: all data mined is multiplied by it for a while. A bigger one replaces it.
+    private static double _captchaFactor = 1.0;
+    private static float _captchaEnds;
+    public static double Captcha => Time.time < _captchaEnds ? _captchaFactor : 1.0;
+    public static float CaptchaRemaining => Mathf.Max(0f, _captchaEnds - Time.time);
+
+    public static void StartCaptchaMultiplier(double factor, float seconds)
+    {
+        if (Time.time < _captchaEnds && _captchaFactor > factor) return;
+        _captchaFactor = factor;
+        _captchaEnds = Time.time + seconds;
+    }
 
     // New game or new scene: nothing carries over.
     public static void Clear()
     {
         for (int i = 0; i < Ends.Length; i++) Ends[i] = 0f;
+        _captchaEnds = 0f;
     }
 }

@@ -46,6 +46,7 @@ public class SaveData
     public List<ResearchSave> Research = new List<ResearchSave>();
     public List<Vector2> Pigeons = new List<Vector2>();      // pigeons placed on the map (meters), in PigeonCity
     public string PigeonCity;
+    public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;   // captchas played (their goal grows)
 }
 
 [Serializable]
@@ -159,6 +160,7 @@ public static class SaveGame
 
         if (KeyboardManager.Instance != null) data.StreakCount = KeyboardManager.Instance.StreakCount;
         if (ResearchTree.Instance != null) ResearchTree.Instance.Capture(data);
+        if (CaptchaManager.Instance != null) CaptchaManager.Instance.Capture(data);
 
         CityManager city = CityManager.Instance;
         if (city != null)
