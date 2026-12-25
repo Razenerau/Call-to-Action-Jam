@@ -170,7 +170,7 @@ public class ResearchTree : MonoBehaviour
             int n = 0;
             foreach (ResearchItem item in Items)
                 if (item != null && IsDone(item)) n += item.Pigeons + BonusPigeons(item);
-            return n;
+            return n + DevExtraPigeons;
         }
     }
 
@@ -261,7 +261,7 @@ public class ResearchTree : MonoBehaviour
     }
 
     // Pigeon income is always the active pigeons times Pigeon Bytes Per Second.
-    private void UpdatePigeonIncome()
+    public void UpdatePigeonIncome()
     {
         if (GameManager.instance != null) GameManager.instance.SetPigeonIncome(PlacedPigeons.Count * PigeonBytesPerSecond);
     }
@@ -371,6 +371,58 @@ public class ResearchTree : MonoBehaviour
         Completed?.Invoke(item);
         Changed?.Invoke();
         SaveGame.SaveSoon();
+    }
+
+    #endregion
+
+    #region Developer panel
+
+    // Pigeons given by the developer panel (not saved).
+    [NonSerialized] public int DevExtraPigeons;
+
+    public void DevGivePigeons(int count)
+    {
+        DevUnlock();
+        DevExtraPigeons += count;
+        Changed?.Invoke();
+    }
+
+    public void DevUnlock()
+    {
+        if (_unlocked) return;
+        _unlocked = true;
+        Changed?.Invoke();
+    }
+
+    // Marks an item done (with everything that happens when it's researched) or not done again. Undoing
+    // doesn't take back what it already did (an opened city stays open).
+    public void DevSetDone(ResearchItem item, bool done)
+    {
+        if (item == null) return;
+        DevUnlock();
+        if (done)
+        {
+            if (!IsDone(item)) Finish(item);
+            return;
+        }
+        if (!_done.Remove(item.Id)) return;
+        UpdatePigeonIncome();
+        Changed?.Invoke();
+        SaveGame.SaveSoon();
+    }
+
+    public void DevRemovePlacedPigeons()
+    {
+        PlacedPigeons.Clear();
+        UpdatePigeonIncome();
+        Changed?.Invoke();
+        SaveGame.SaveSoon();
+    }
+
+    // Data typed into the panel's total isn't counted as mined for the research being done.
+    public void DevIgnoreMined()
+    {
+        if (GameManager.instance != null) _lastTotal = GameManager.instance.TotalResourceCount;
     }
 
     #endregion

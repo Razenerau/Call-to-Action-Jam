@@ -131,6 +131,12 @@ public class GameManager : MonoBehaviour {
             Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
             GameMenu.Create(canvas != null ? canvas.rootCanvas : null);
         }
+
+        // The secret developer panel (type QUIRKY).
+        {
+            Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
+            DevPanel.Create(canvas != null ? canvas.rootCanvas : null);
+        }
     }
 
     #region Saving
@@ -188,18 +194,7 @@ public class GameManager : MonoBehaviour {
                 upgrade.Level = u.Bought;
                 if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
             }
-            foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
-            {
-                if (parent == null) continue;
-                foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
-                {
-                    if (button.ResourceUpgrade == null) continue;
-                    // Same format as after buying (Phishing's price of 1.16 B was shown as "1 Bytes" after a load).
-                    if (button.UpgradeButtonText != null)
-                        button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost);
-                    if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
-                }
-            }
+            RefreshUpgradeButtons();
 
             // The placed pigeons' part of it gets a timer of its own (it changes when the city does).
             ResearchTree tree = ResearchTree.Instance != null ? ResearchTree.Instance : FindObjectOfType<ResearchTree>(true);
@@ -695,6 +690,42 @@ public class GameManager : MonoBehaviour {
     #endregion
 
     #region Purchasing Upgrades
+
+    // The price and level on every upgrade button.
+    public void RefreshUpgradeButtons()
+    {
+        foreach (Transform parent in new[] { _codingUpgradeUIParent, _AIUpgradeUIParent })
+        {
+            if (parent == null) continue;
+            foreach (UpgradeButtonReferences button in parent.GetComponentsInChildren<UpgradeButtonReferences>(true))
+            {
+                if (button.ResourceUpgrade == null) continue;
+                // Same format as after buying (Phishing's price of 1.16 B was shown as "1 Bytes" after a load).
+                if (button.UpgradeButtonText != null)
+                    button.UpgradeButtonText.text = Adding.FormatBytes(button.ResourceUpgrade.CurrentUpgradeCost);
+                if (button.UpgradeButtonLevelText != null) button.UpgradeButtonLevelText.text = "Lvl: " + button.ResourceUpgrade.Level;
+            }
+        }
+    }
+
+    // The developer panel: buys an upgrade `count` times for free (the price goes up as if it was paid).
+    public void DevGiveUpgrade(ResourceUpgrade upgrade, int count)
+    {
+        if (upgrade == null || count <= 0) return;
+        BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
+        upgrade.ApplyUpgrade(count);
+        _timesBought[upgrade] = TimesBought(upgrade) + count;
+        upgrade.CurrentUpgradeCost *= BigDouble.Pow(growth, count);
+        RefreshUpgradeButtons();
+        RefreshResourceTexts();
+        UpgradeBought?.Invoke(upgrade);
+    }
+
+    public void RefreshResourceTexts()
+    {
+        UpdateResourceUI();
+        UpdateResourcePerSecond();
+    }
 
     // Called when player attempts to buy an upgrade
     public void OnUpgradeButtonClick(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef)

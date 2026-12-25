@@ -282,6 +282,18 @@ public class CityManager : MonoBehaviour
             View.ShowAd("CITY VIEW UNLOCKED", message, new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
     }
 
+    // The developer panel: open the city now, and go to the big map to place a pigeon.
+    public void DevUnlockCity()
+    {
+        if (!_cityUnlocked) UnlockCity($"{(Model != null ? Model.CityName : "The city")} is open.\nTap City at the bottom to go there.");
+    }
+
+    public void DevPlacePigeon()
+    {
+        if (!_cityUnlocked) DevUnlockCity();
+        else Run(OpenMapToPlacePigeon());
+    }
+
     private IEnumerator OpenMapToPlacePigeon()
     {
         while (View == null || !IsReady || _loading || !SceneTimer.timerIsRunning) yield return null;

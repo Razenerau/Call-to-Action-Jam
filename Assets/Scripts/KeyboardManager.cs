@@ -158,8 +158,12 @@ public class KeyboardManager : MonoBehaviour
         UpdateStreakTimerBar();
     }
 
+    // Every key typed on the in-game keyboard, right or wrong (the developer panel listens for its code).
+    public static event System.Action<string> KeyTyped;
+
     public void OnKeyClick(string Letter)
     {
+        KeyTyped?.Invoke(Letter);
         ApplyStreakSettings();
         // While the streak is frozen (Longer Streak V) any key counts as the right one.
         if (Letter == TargetLetter || _streak.Frozen)
