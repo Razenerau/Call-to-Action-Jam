@@ -214,7 +214,7 @@ public class DevPanel : MonoBehaviour
 
     private void Update()
     {
-        if (ComputerKeyboardToo && !IsOpen && !string.IsNullOrEmpty(Input.inputString))
+        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !IsOpen && !string.IsNullOrEmpty(Input.inputString))
             foreach (char c in Input.inputString)
                 if (char.IsLetter(c)) OnKeyTyped(c.ToString());
 

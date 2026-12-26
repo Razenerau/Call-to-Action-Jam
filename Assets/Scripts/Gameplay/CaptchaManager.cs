@@ -452,7 +452,7 @@ public class CaptchaManager : MonoBehaviour
         if (_window.gameObject.activeSelf != show) _window.gameObject.SetActive(show);
         if (!show) return;
 
-        if (ComputerKeyboardToo && !string.IsNullOrEmpty(Input.inputString))
+        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !string.IsNullOrEmpty(Input.inputString))
             foreach (char c in Input.inputString)
                 if (char.IsLetter(c) || c == ' ') OnKey(c == ' ' ? " " : c.ToString().ToUpperInvariant());
 

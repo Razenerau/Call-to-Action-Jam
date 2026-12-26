@@ -56,6 +56,37 @@ public static class BrowserScreenFit
         Debug.Log("Screens fitted to any browser size:\n" + report);
     }
 
+    // AI Takeover > Remove the time limit line from the Intro: the game has no time limit any more, so the line
+    // "You have 1:00 minute" comes out of the Intro scene's text (the rest of the text stays as it is).
+    [MenuItem("AI Takeover/Remove the time limit line from the Intro")]
+    public static void RemoveTimeLimitLine()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        string startScene = SceneManager.GetActiveScene().path;
+        var line = new System.Text.RegularExpressions.Regex(@"\s*You\s+have\s+1:00\s+minutes?\s*");
+        int changed = 0;
+        foreach (EditorBuildSettingsScene entry in EditorBuildSettings.scenes)
+        {
+            if (entry == null || !entry.path.EndsWith("Intro.unity")) continue;
+            Scene scene = EditorSceneManager.OpenScene(entry.path, OpenSceneMode.Single);
+            foreach (TMPro.TMP_Text text in Object.FindObjectsOfType<TMPro.TMP_Text>(true))
+            {
+                if (text.text == null || !line.IsMatch(text.text)) continue;
+                Undo.RecordObject(text, "Remove time limit line");
+                text.text = line.Replace(text.text, "\n").TrimEnd() + "\n";
+                EditorUtility.SetDirty(text);
+                changed++;
+            }
+            if (changed > 0)
+            {
+                EditorSceneManager.MarkSceneDirty(scene);
+                EditorSceneManager.SaveScene(scene);
+            }
+        }
+        if (!string.IsNullOrEmpty(startScene)) EditorSceneManager.OpenScene(startScene, OpenSceneMode.Single);
+        Debug.Log(changed > 0 ? "Removed \"You have 1:00 minute\" from the Intro." : "The Intro has no \"You have 1:00 minute\" line.");
+    }
+
     // True when anything changed.
     public static bool Fit(CanvasScaler scaler)
     {

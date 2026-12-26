@@ -260,6 +260,10 @@ public class GameManager : MonoBehaviour {
     public float UpgradeListRoomAtBottom = 320f;
     [Tooltip("Hides the scrollbars of the Hack and Automate lists.")]
     public bool HideUpgradeListScrollbars = true;
+    [Tooltip("While a research pick is needed (Research Complete, then the research screen until one is chosen), " +
+             "the footer buttons (Hack, City, Automate, Research) slide down off the screen, and back up after.")]
+    public bool HideFooterWhilePicking = true;
+    public float FooterSlideSeconds = 0.35f;
     private float _listsFitAt;
 
     private void FitUpgradeLists()
@@ -289,6 +293,7 @@ public class GameManager : MonoBehaviour {
 
     private void Update()
     {
+        SlideFooter();
         FitUpgradeLists();
         if (!_countersFitted)
         {
@@ -373,6 +378,50 @@ public class GameManager : MonoBehaviour {
     {
         bool open = (_codeUpgradeCanvas != null && _codeUpgradeCanvas.activeSelf) || (_AIUpgradeCanvas != null && _AIUpgradeCanvas.activeSelf);
         if (open) OnResumeClicked();
+    }
+
+    // The footer buttons slide off the bottom of the screen while a research pick is needed, and back after.
+    private readonly List<(RectTransform button, Vector2 home)> _footerHomes = new List<(RectTransform, Vector2)>();
+    private bool _footerAway;
+
+    private void SlideFooter()
+    {
+        bool away = HideFooterWhilePicking && (!string.IsNullOrEmpty(ResearchCompleteWindow.PickOwed) ||
+                                                (ResearchScreen.Instance != null && ResearchScreen.Instance.MustChoose));
+        if (away == _footerAway) return;
+        _footerAway = away;
+        if (away)
+        {
+            // Where they are now is where they come back to.
+            _footerHomes.Clear();
+            foreach (string name in FooterButtonNames)
+            {
+                RectTransform button = FindFooterButton(name);
+                if (button == null) continue;
+                button.DOKill();
+                _footerHomes.Add((button, button.anchoredPosition));
+            }
+        }
+        Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>(true) : null;
+        var root = canvas != null ? canvas.rootCanvas.transform as RectTransform : null;
+        var corners = new Vector3[4];
+        foreach (var (button, home) in _footerHomes)
+        {
+            if (button == null) continue;
+            Vector2 target = home;
+            if (away && root != null && button.parent != null)
+            {
+                // Down by as much as it takes for its top to pass the bottom of the screen.
+                button.GetWorldCorners(corners);
+                Vector3 rootBottom = root.TransformPoint(new Vector3(0f, root.rect.yMin, 0f));
+                float worldDrop = corners[1].y - rootBottom.y + 40f * root.lossyScale.y;
+                float drop = worldDrop / Mathf.Max(0.0001f, button.parent.lossyScale.y);
+                target = home - new Vector2(0f, Mathf.Max(0f, drop));
+            }
+            button.DOKill();
+            button.DOAnchorPos(target, FooterSlideSeconds).SetEase(away ? Ease.InBack : Ease.OutBack).SetUpdate(true);
+        }
+        if (!away) _footerHomes.Clear();
     }
 
     private static readonly string[] FooterButtonNames = { "CodeUpgradeScreenButton", "AIUpgradeScreenButton", "CityScreenButton", "ResearchScreenButton" };
@@ -669,24 +718,64 @@ public class GameManager : MonoBehaviour {
 
     // Puts the pigeons line at the top of the upgrade list (Scroll View > Viewport > Content), so it scrolls
     // with the list, stays inside the screen's window and pushes the first upgrade down to make room.
+    // When the line sits on a panel of its own (Content > a panel > Pigeons Active), the panel goes there instead,
+    // centered at the top with the size it has in the scene, and the line fills it.
     private static void PutAtTopOfList(RectTransform rt, GameObject automateScreen)
     {
         Transform content = automateScreen.transform.Find("Scroll View/Viewport/Content");
-        if (content == null || rt.parent == content) return;
-        rt.SetParent(content, false);
-        rt.SetAsFirstSibling();
+        if (content == null) return;
+        bool onPanel = rt.parent != null && rt.parent != content && rt.parent.parent == content;
+        if (!onPanel)
+        {
+            if (rt.parent == content) return;
+            rt.SetParent(content, false);
+            rt.SetAsFirstSibling();
+            IgnoreLayout(rt);
+            rt.anchorMin = new Vector2(0f, 1f);
+            rt.anchorMax = new Vector2(1f, 1f);
+            rt.pivot = new Vector2(0.5f, 1f);
+            rt.sizeDelta = new Vector2(-40f, PigeonsActiveHeight - 10f);
+            rt.anchoredPosition = new Vector2(0f, -5f);
+            MakeRoom(content, Mathf.RoundToInt(PigeonsActiveHeight), true);
+            return;
+        }
+        var panel = (RectTransform)rt.parent;
+        var placed = panel.GetComponent<UnityEngine.UI.LayoutElement>();
+        if (placed != null && placed.ignoreLayout) return;   // done already
+        panel.SetAsFirstSibling();
+        IgnoreLayout(panel);
+        Vector2 size = panel.rect.size;
+        if (size.x < 10f || size.y < 10f) size = new Vector2(800f, PigeonsActiveHeight);
+        panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 1f);
+        panel.pivot = new Vector2(0.5f, 1f);
+        panel.sizeDelta = size;
+        panel.anchoredPosition = new Vector2(0f, -10f);
+        // The line fills its panel, a little in from the edges.
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.offsetMin = new Vector2(16f, 8f);
+        rt.offsetMax = new Vector2(-16f, -8f);
+        // The first upgrade starts under the panel (the room made for the line before is replaced).
+        MakeRoom(content, Mathf.RoundToInt(size.y + 20f), false);
+    }
+
+    private static void IgnoreLayout(RectTransform rt)
+    {
         var layout = rt.GetComponent<UnityEngine.UI.LayoutElement>();
         if (layout == null) layout = rt.gameObject.AddComponent<UnityEngine.UI.LayoutElement>();
         layout.ignoreLayout = true;
-        rt.anchorMin = new Vector2(0f, 1f);
-        rt.anchorMax = new Vector2(1f, 1f);
-        rt.pivot = new Vector2(0.5f, 1f);
-        rt.sizeDelta = new Vector2(-40f, PigeonsActiveHeight - 10f);
-        rt.anchoredPosition = new Vector2(0f, -5f);
+    }
+
+    // Room at the top of the list: added to what's there, or (add = false) set to this much.
+    private static void MakeRoom(Transform content, int room, bool add)
+    {
         var grid = content.GetComponent<UnityEngine.UI.LayoutGroup>();
-        if (grid != null) grid.padding.top += Mathf.RoundToInt(PigeonsActiveHeight);
+        int before = grid != null ? grid.padding.top : 0;
+        int after = add ? before + room : room;
+        if (grid != null) grid.padding.top = after;
         var list = (RectTransform)content;
-        list.sizeDelta += new Vector2(0f, PigeonsActiveHeight);
+        list.sizeDelta += new Vector2(0f, after - before);
     }
 
     // What the placed pigeons mine per second. Counted in the data per second (so it's saved and mined while

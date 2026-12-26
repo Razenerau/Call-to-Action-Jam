@@ -112,6 +112,35 @@ public class KeyboardManager : MonoBehaviour
              "AI Takeover > Place script-made objects in the scene fills it in.")]
     [SerializeField] private Image _streakTimerBar;
 
+    [Header("Streak timer around the letter display")]
+    [Tooltip("The streak timer fills a square around the letter display: the top (left to right), the right side " +
+             "(down), the bottom (right to left), then the left side (up). With Longer Streak V the ANY KEY bonus " +
+             "starts when the square closes. Off: the thin bar under the streak text instead.")]
+    public bool StreakTimerAroundDisplay = true;
+    [Tooltip("The fills of the square's four sides, in order: Top, Right, Bottom, Left. Empty: the square is made " +
+             "when the game starts. AI Takeover > Place script-made objects in the scene puts it in the scene " +
+             "(Letter Display > Streak Square), where it can be moved, resized and recolored.")]
+    [SerializeField] private Image[] _streakSquareSides = new Image[0];
+    [Tooltip("When the square is made: how thick its sides are, and the gap to the display frame (display units).")]
+    public float StreakSquareThickness = 2.2f, StreakSquareGap = 0.6f;
+    public Color StreakSquareTrackColor = new Color(0f, 0f, 0f, 0.45f);
+
+    [Header("ANY KEY bonus (Longer Streak V)")]
+    [Tooltip("Shown on the letter display instead of the letter while any key mines data.")]
+    public string AnyKeyText = "ANY KEY";
+    [Tooltip("The last seconds of the bonus count down on the letter display (3, 2, 1), then the letters come back.")]
+    public int AnyKeyCountdownSeconds = 3;
+    [Tooltip("The text on the letter display during the bonus (Letter Display > Any Key Text). " +
+             "Empty: made when the game starts.")]
+    [SerializeField] private TextMeshProUGUI _anyKeyText;
+
+    [Header("Computer keyboard")]
+    [Tooltip("On a computer, the keyboard's letter keys type too (the on-screen keys still work). " +
+             "On phones and tablets only the on-screen keyboard is used.")]
+    public bool ComputerKeyboardToo = true;
+    // True on a computer (the editor and desktop browsers), false on phones and tablets.
+    public static bool ComputerKeysWork => !Application.isMobilePlatform;
+
     [Header("Streak tier sounds")]
     [Tooltip("Played when reaching tiers 1 to 5 (streak 10 to 75).")]
     public AudioClip TierUpSound;
@@ -196,6 +225,7 @@ public class KeyboardManager : MonoBehaviour
         // The timer stands still before the game starts and while the city view or an upgrade screen is open
         // (no keys to type there).
         if (!SceneTimer.timerIsRunning || !StreakBackground.ClickerVisible) return;
+        ReadComputerKeys();
         UpdateHold();
         if (StreakPaused) return;
         ApplyStreakSettings();
@@ -203,6 +233,47 @@ public class KeyboardManager : MonoBehaviour
         if (!_holding && _streak.Tick(Time.deltaTime)) OnTierDown();
         if (wasFrozen && !_streak.Frozen) _freezeReadyAt = Time.time + StreakFreezeCooldown;
         UpdateStreakTimerBar();
+        UpdateAnyKey();
+    }
+
+    // On a computer: the letter keys work like the on-screen keys (a golden key is held down the same way).
+    private void ReadComputerKeys()
+    {
+        if (!ComputerKeyboardToo || !ComputerKeysWork || Letters == null) return;
+        // Typing in a text field (the developer panel) isn't playing.
+        GameObject selected = UnityEngine.EventSystems.EventSystem.current != null
+            ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
+        if (selected != null && selected.GetComponent<TMP_InputField>() != null) return;
+        bool canType = KeyCatcher == null && Time.timeScale > 0f && !ResearchCompleteWindow.Showing;
+        for (int i = 0; i < 26; i++)
+        {
+            KeyCode code = KeyCode.A + i;
+            bool down = Input.GetKeyDown(code), up = Input.GetKeyUp(code);
+            if (!down && !up) continue;
+            string letter = ((char)('A' + i)).ToString();
+            int index = System.Array.IndexOf(Letters, letter);
+            if (index < 0) continue;   // no such key on the in-game keyboard
+            if (down && canType)
+            {
+                PressOnScreenKey(index);
+                OnKeyDown(letter);
+                if (_swallowClick != letter) Type(letter);   // a golden key waits for the key to come up
+            }
+            if (up)
+            {
+                OnKeyUp(letter);
+                if (_swallowClick == letter && canType) Type(letter);
+            }
+        }
+    }
+
+    // The on-screen key bounces when its computer key is pressed.
+    private void PressOnScreenKey(int index)
+    {
+        if (KeyList == null || index >= KeyList.Count || KeyList[index] == null) return;
+        Transform key = KeyList[index].transform;
+        key.DOComplete();
+        key.DOPunchScale(Vector3.one * -0.12f, 0.15f, 1, 0f);
     }
 
     // Every key typed on the in-game keyboard, right or wrong (the developer panel listens for its code).
@@ -211,6 +282,11 @@ public class KeyboardManager : MonoBehaviour
     public void OnKeyClick(string Letter)
     {
         KeyTyped?.Invoke(Letter);
+        Type(Letter);
+    }
+
+    private void Type(string Letter)
+    {
         if (KeyCatcher != null && KeyCatcher(Letter)) return;
         // The click that ends a hold (it was counted when the key was held long enough).
         if (_swallowClick != null && _swallowClick == Letter)
@@ -488,18 +564,172 @@ public class KeyboardManager : MonoBehaviour
     // A thin bar under the streak text that empties as the streak timer runs down.
     private void UpdateStreakTimerBar()
     {
-        if (StreakText == null) return;
-        if (_streakTimerBar == null) BuildStreakTimerBar();
         bool show = _streak.Count > 0 && ShowStreakTimerBar;
-        GameObject track2 = _streakTimerBar.transform.parent.gameObject;
-        if (track2.activeSelf != show) track2.SetActive(show);
-        if (!show) return;
         float fraction = Mathf.Clamp01(_streak.TimeFraction);
-        _streakTimerBar.rectTransform.localScale = new Vector3(fraction, 1f, 1f);
         // Frozen (Longer Streak V): the bar glows in rainbow colors.
-        _streakTimerBar.color = _streak.Frozen ? Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 0.8f, 1f), 0.8f, 1f)
-                              : fraction < 0.3f ? StreakLostColor : StreakColor;
+        Color color = _streak.Frozen ? Color.HSVToRGB(Mathf.Repeat(Time.unscaledTime * 0.8f, 1f), 0.8f, 1f)
+                    : fraction < 0.3f ? StreakLostColor : StreakColor;
+
+        if (StreakTimerAroundDisplay && _streakSquareSides.Length < 4) BuildStreakSquare();
+        GameObject square = StreakSquareRoot();
+        bool showSquare = show && StreakTimerAroundDisplay && square != null;
+        if (square != null && square.activeSelf != showSquare) square.SetActive(showSquare);
+        if (showSquare) FillStreakSquare(fraction, color);
+
+        if (StreakText == null) return;
+        if (_streakTimerBar == null)
+        {
+            if (StreakTimerAroundDisplay) return;
+            BuildStreakTimerBar();
+        }
+        bool showBar = show && !showSquare;
+        GameObject track2 = _streakTimerBar.transform.parent.gameObject;
+        if (track2.activeSelf != showBar) track2.SetActive(showBar);
+        if (!showBar) return;
+        _streakTimerBar.rectTransform.localScale = new Vector3(fraction, 1f, 1f);
+        _streakTimerBar.color = color;
     }
+
+    #region Streak square and ANY KEY
+
+    private GameObject StreakSquareRoot()
+    {
+        if (_streakSquareSides.Length < 4 || _streakSquareSides[0] == null) return null;
+        Transform side = _streakSquareSides[0].transform.parent;
+        return side != null && side.parent != null ? side.parent.gameObject : null;
+    }
+
+    // The sides fill one after another, each by its share of the whole way around.
+    private void FillStreakSquare(float fraction, Color color)
+    {
+        float total = 0f;
+        var lengths = new float[4];
+        for (int i = 0; i < 4; i++)
+        {
+            Image side = _streakSquareSides[i];
+            if (side == null) continue;
+            Rect r = side.rectTransform.rect;
+            lengths[i] = Mathf.Max(0.001f, i % 2 == 0 ? r.width : r.height);
+            total += lengths[i];
+        }
+        float left = fraction * total;
+        for (int i = 0; i < 4; i++)
+        {
+            Image side = _streakSquareSides[i];
+            if (side == null) continue;
+            side.fillAmount = Mathf.Clamp01(left / lengths[i]);
+            side.color = color;
+            left -= lengths[i];
+        }
+    }
+
+    // The display's frame (or the display itself), where the square goes around.
+    private RectTransform DisplayFrame(out RectTransform display)
+    {
+        display = ScreenLetter != null ? ScreenLetter.transform.parent as RectTransform : null;
+        if (display == null) return null;
+        return Frame != null && Frame.transform.parent == display ? Frame.rectTransform : display;
+    }
+
+    private void BuildStreakSquare()
+    {
+        RectTransform frame = DisplayFrame(out RectTransform display);
+        if (frame == null) return;
+        GameObject old = StreakSquareRoot();
+        if (old != null) return;
+        float t = StreakSquareThickness, gap = StreakSquareGap;
+
+        var go = new GameObject("Streak Square", typeof(RectTransform));
+        var root = (RectTransform)go.transform;
+        root.SetParent(display, false);
+        root.anchorMin = root.anchorMax = root.pivot = new Vector2(0.5f, 0.5f);
+        Vector2 size = frame == display ? display.rect.size : Vector2.Scale(frame.rect.size, frame.localScale);
+        Vector3 center = frame == display ? (Vector3)display.rect.center
+                       : frame.localPosition + (Vector3)Vector2.Scale(frame.rect.center, frame.localScale);
+        root.localPosition = center;
+        root.sizeDelta = size + Vector2.one * 2f * (t + gap);
+        if (frame != display) root.SetSiblingIndex(frame.GetSiblingIndex() + 1);
+
+        // Top (left to right), Right (down), Bottom (right to left), Left (up), going around without overlapping.
+        _streakSquareSides = new[]
+        {
+            MakeSide(root, "Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0f, -t), new Vector2(-t, 0f),
+                     Image.FillMethod.Horizontal, (int)Image.OriginHorizontal.Left),
+            MakeSide(root, "Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(-t, 0f), Vector2.zero,
+                     Image.FillMethod.Vertical, (int)Image.OriginVertical.Top),
+            MakeSide(root, "Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(t, 0f), new Vector2(-t, t),
+                     Image.FillMethod.Horizontal, (int)Image.OriginHorizontal.Right),
+            MakeSide(root, "Left", new Vector2(0f, 0f), new Vector2(0f, 1f), Vector2.zero, new Vector2(t, -t),
+                     Image.FillMethod.Vertical, (int)Image.OriginVertical.Bottom),
+        };
+        go.SetActive(false);
+    }
+
+    private Image MakeSide(RectTransform root, string name, Vector2 anchorMin, Vector2 anchorMax, Vector2 offsetMin,
+                           Vector2 offsetMax, Image.FillMethod method, int origin)
+    {
+        Image track = PlaceholderShapes.AddImage(root, name, PlaceholderShapes.Square, StreakSquareTrackColor, Vector2.zero, Vector2.zero);
+        track.raycastTarget = false;
+        RectTransform t = track.rectTransform;
+        t.anchorMin = anchorMin;
+        t.anchorMax = anchorMax;
+        t.offsetMin = offsetMin;
+        t.offsetMax = offsetMax;
+        Image fill = PlaceholderShapes.AddImage(t, "Fill", PlaceholderShapes.Square, StreakColor, Vector2.zero, Vector2.zero);
+        fill.raycastTarget = false;
+        RectTransform f = fill.rectTransform;
+        f.anchorMin = Vector2.zero;
+        f.anchorMax = Vector2.one;
+        f.offsetMin = f.offsetMax = Vector2.zero;
+        fill.type = Image.Type.Filled;
+        fill.fillMethod = method;
+        fill.fillOrigin = origin;
+        fill.fillAmount = 0f;
+        return fill;
+    }
+
+    // While the streak is frozen the letter display says ANY KEY, then counts down 3, 2, 1 before the letters return.
+    private void UpdateAnyKey()
+    {
+        bool frozen = _streak.Frozen;
+        if (frozen && _anyKeyText == null) BuildAnyKeyText();
+        if (_anyKeyText != null && _anyKeyText.gameObject.activeSelf != frozen) _anyKeyText.gameObject.SetActive(frozen);
+        if (ScreenLetter != null && ScreenLetter.enabled == frozen) ScreenLetter.enabled = !frozen;
+        if (!frozen || _anyKeyText == null) return;
+        float left = _streak.FrozenLeft;
+        string text = left <= AnyKeyCountdownSeconds ? Mathf.CeilToInt(left).ToString() : AnyKeyText;
+        if (_anyKeyText.text == text) return;
+        _anyKeyText.text = text;
+        _anyKeyText.transform.DOComplete();
+        _anyKeyText.transform.DOPunchScale(Vector3.one * 0.25f, 0.25f, 1, 0f);
+    }
+
+    private void BuildAnyKeyText()
+    {
+        RectTransform frame = DisplayFrame(out RectTransform display);
+        if (frame == null) return;
+        var go = new GameObject("Any Key Text", typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(display, false);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.localPosition = ScreenLetter.transform.localPosition;
+        Vector2 size = frame == display ? display.rect.size : Vector2.Scale(frame.rect.size, frame.localScale);
+        rt.sizeDelta = size * 0.85f;
+        rt.SetSiblingIndex(ScreenLetter.transform.GetSiblingIndex() + 1);
+        _anyKeyText = go.AddComponent<TextMeshProUGUI>();
+        _anyKeyText.font = ScreenLetter.font;
+        _anyKeyText.color = ScreenLetter.color;
+        _anyKeyText.alignment = TextAlignmentOptions.Center;
+        _anyKeyText.enableWordWrapping = false;
+        _anyKeyText.enableAutoSizing = true;
+        _anyKeyText.fontSizeMin = 4f;
+        _anyKeyText.fontSizeMax = ScreenLetter.fontSize * Mathf.Abs(ScreenLetter.transform.localScale.y);
+        _anyKeyText.raycastTarget = false;
+        _anyKeyText.text = AnyKeyText;
+        go.SetActive(false);
+    }
+
+    #endregion
 
     private void BuildStreakTimerBar()
     {
@@ -530,7 +760,19 @@ public class KeyboardManager : MonoBehaviour
         if (StreakText != null && _streakTimerBar == null)
         {
             BuildStreakTimerBar();
+            _streakTimerBar.transform.parent.gameObject.SetActive(!StreakTimerAroundDisplay);
             made = true;
+        }
+        if (_streakSquareSides.Length < 4 || StreakSquareRoot() == null)
+        {
+            _streakSquareSides = new Image[0];
+            BuildStreakSquare();
+            made |= _streakSquareSides.Length == 4;
+        }
+        if (_anyKeyText == null && ScreenLetter != null)
+        {
+            BuildAnyKeyText();
+            made |= _anyKeyText != null;
         }
         Transform background = ScreenLetter != null ? ScreenLetter.canvas.rootCanvas.transform.Find("Background") : null;
         if (StreakBackground == null && background != null && background.TryGetComponent(out Image image))
