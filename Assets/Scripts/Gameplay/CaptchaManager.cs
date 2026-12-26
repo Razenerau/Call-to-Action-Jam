@@ -39,11 +39,11 @@ public class CaptchaManager : MonoBehaviour
     [Tooltip("This research turns on the bird with a gun. Its goal starts at First Goal again.")]
     public ResearchEffect HarderWith = ResearchEffect.TypingStreak;
     public int HarderAtLevel = 2;
-    [Tooltip("Two snakes at once once any one of these is researched (Typing Streak level 6 is Typing Streak MAX). " +
+    [Tooltip("Two snakes at once once any one of these is researched (Typing Streak level 4 is Typing Streak IV). " +
              "Their goal starts at First Goal again.")]
     public ResearchNeed[] TwoSnakesWithAnyOf =
     {
-        new ResearchNeed { Effect = ResearchEffect.TypingStreak, Level = 6 },
+        new ResearchNeed { Effect = ResearchEffect.TypingStreak, Level = 4 },
         new ResearchNeed { Effect = ResearchEffect.LongerStreak, Level = 1 },
         new ResearchNeed { Effect = ResearchEffect.CloudComputing, Level = 1 },
         new ResearchNeed { Effect = ResearchEffect.DeployDrones, Level = 2 },
