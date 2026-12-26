@@ -299,6 +299,7 @@ public class ProtestRound : MonoBehaviour
     private void Update()
     {
         ReadSave();
+        PlaceWaitingPigeons();
         float dt = Time.deltaTime;
         switch (_state)
         {
@@ -321,6 +322,33 @@ public class ProtestRound : MonoBehaviour
 
     // For the save.
     public void Capture(SaveData data) => data.ProtestRounds = _roundsPlayed;
+
+    // With rounds there's no city to place pigeons in: the pigeons research gives are placed by themselves (somewhere
+    // with people), so they count as active and their income works.
+    private float _placeCheck;
+    private void PlaceWaitingPigeons()
+    {
+        if (!ReplaceCityGameplay || !_savedRead) return;
+        _placeCheck -= Time.unscaledDeltaTime;
+        if (_placeCheck > 0f) return;
+        _placeCheck = 1f;
+        ResearchTree tree = ResearchTree.Instance;
+        CityManager city = CityManager.Instance;
+        if (tree == null || city == null || !city.IsReady || city.IsLoading || city.Street == null || city.Model == null) return;
+        int left = tree.PigeonsToPlace;
+        for (int i = 0; i < left; i++)
+        {
+            float size = Mathf.Max(1, city.Street.Size);
+            var at = new Vector2(Random.Range(0f, size), Random.Range(0f, size));
+            for (int tries = 0; tries < 20; tries++)
+            {
+                int d = city.Street.DistrictAt(at.x, at.y);
+                if (d >= 0 && d < city.Model.Districts.Count && city.Model.Districts[d].Population > 0) break;
+                at = new Vector2(Random.Range(0f, size), Random.Range(0f, size));
+            }
+            tree.PlacePigeon(at);
+        }
+    }
 
     private void TickClock(float dt)
     {

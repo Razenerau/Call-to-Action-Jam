@@ -728,7 +728,8 @@ public class GameManager : MonoBehaviour {
         if (_AIUpgradeCanvas != null) PutAtTopOfList(PigeonsActiveText.rectTransform, _AIUpgradeCanvas);
         int active = tree.PlacedPigeons.Count, waiting = tree.PigeonsToPlace;
         string text = $"PIGEONS ACTIVE: {active}";
-        if (waiting > 0) text += $"\n<size=60%>{waiting} more to place on the City map</size>";
+        // With protest rounds the pigeons place themselves (ProtestRound), so none wait for the map.
+        if (waiting > 0 && !ProtestRound.ReplacesCity) text += $"\n<size=60%>{waiting} more to place on the City map</size>";
         if (PigeonsActiveText.text != text) PigeonsActiveText.text = text;
     }
 

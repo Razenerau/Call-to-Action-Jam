@@ -274,6 +274,7 @@ public class CityManager : MonoBehaviour
     // areas open keep them.
     private void OnPigeonPlaced(Vector2 at)
     {
+        if (ProtestRound.ReplacesCity) return;   // protest rounds place research pigeons by themselves
         if (_duplicate || Model == null || Street == null) return;
         ResearchTree tree = ResearchTree.Instance;
         if (tree == null || !tree.FirstPigeonOpensItsArea || tree.PlacedPigeons.Count != 1 || Model.UnlockedCount > 1) return;
