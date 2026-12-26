@@ -12,12 +12,14 @@ using UnityEngine.UI;
 //   UI Scale Mode: Scale With Screen Size, Reference Resolution: 1080 x 1920, Screen Match Mode: Expand
 // (Expand shrinks the 1080 x 1920 layout until both its width and its height fit, so nothing is cropped; a
 // page wider or taller than 9:16 just shows more around it). Then the scenes are saved. In Player Settings
-// (WebGL, Resolution and Presentation) the default page size becomes 540 x 960, portrait like the game.
+// (WebGL, Resolution and Presentation) the default page size becomes 540 x 960, portrait like the game, and the
+// WebGL Template becomes FitWindow, a page where the game fills the browser window (or a site's frame) at any size.
 // Safe to run again: it only changes what isn't set that way yet.
 public static class BrowserScreenFit
 {
     public static readonly Vector2 Reference = new Vector2(1080f, 1920f);
     public const int WebWidth = 540, WebHeight = 960;
+    public const string WebTemplate = "PROJECT:FitWindow";
 
     [MenuItem("AI Takeover/Fit all screens to any browser size")]
     public static void FitAll()
@@ -50,6 +52,13 @@ public static class BrowserScreenFit
             report.AppendLine($"WebGL page size: {PlayerSettings.defaultWebScreenWidth} x {PlayerSettings.defaultWebScreenHeight} -> {WebWidth} x {WebHeight}");
             PlayerSettings.defaultWebScreenWidth = WebWidth;
             PlayerSettings.defaultWebScreenHeight = WebHeight;
+            AssetDatabase.SaveAssets();
+        }
+        // The web page: the game fills the browser window, or a site's frame, at any size (Assets/WebGLTemplates/FitWindow).
+        if (PlayerSettings.WebGL.template != WebTemplate)
+        {
+            report.AppendLine($"WebGL Template: {PlayerSettings.WebGL.template} -> {WebTemplate}");
+            PlayerSettings.WebGL.template = WebTemplate;
             AssetDatabase.SaveAssets();
         }
         if (!string.IsNullOrEmpty(startScene)) EditorSceneManager.OpenScene(startScene, OpenSceneMode.Single);

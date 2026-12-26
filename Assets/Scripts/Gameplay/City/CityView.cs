@@ -1014,7 +1014,24 @@ public class CityView : MonoBehaviour
         Vector2 pos = view * 0.5f - meters * BigMapScale;
         pos.x = content.x <= view.x ? (view.x - content.x) * 0.5f : Mathf.Clamp(pos.x, view.x - content.x, 0f);
         pos.y = content.y <= view.y ? (view.y - content.y) * 0.5f : Mathf.Clamp(pos.y, view.y - content.y, 0f);
+        // A map narrower (or shorter) than the window stays in the middle: the scroll view would otherwise pin
+        // it to the left (or bottom) edge, so it only scrolls the ways the map is bigger than the window.
+        _bigMapScroll.horizontal = content.x > view.x;
+        _bigMapScroll.vertical = content.y > view.y;
         _map.anchoredPosition = pos;
+        _bigMapViewSize = view;
+    }
+
+    private Vector2 _bigMapViewSize;
+
+    // The window was resized while the big map is open: center it again around what was in the middle.
+    private void RefitBigMap()
+    {
+        if (_bigMapScroll == null || _map == null) return;
+        Vector2 view = _bigMapScroll.viewport.rect.size;
+        if ((view - _bigMapViewSize).sqrMagnitude < 1f) return;
+        Vector2 middle = (_bigMapViewSize * 0.5f - _map.anchoredPosition) / Mathf.Max(0.0001f, BigMapScale);
+        CenterBigMap(middle);
     }
 
     // The pigeon and the protests on both maps. Protests out of the minimap's range are pinned to its edge.
@@ -1055,6 +1072,7 @@ public class CityView : MonoBehaviour
         for (int i = _protesters.Count; i < _miniDots.Count; i++) _miniDots[i].gameObject.SetActive(false);
 
         if (!IsMapOpen) return;
+        RefitBigMap();
         if (_mapPlayer != null)
         {
             _mapPlayer.anchoredPosition = p * BigMapScale;
