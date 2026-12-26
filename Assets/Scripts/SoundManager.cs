@@ -58,6 +58,19 @@ public class SoundManager : MonoBehaviour
         Instance._clipSource.PlayOneShot(clip, volume);
     }
 
+    // Plays a clip on an AudioSource of its own, named by `channel`, so its pitch doesn't change other sounds
+    // (the golden key ticks, the captcha sounds).
+    private readonly Dictionary<string, AudioSource> _channels = new Dictionary<string, AudioSource>();
+
+    public static void PlayClip(AudioClip clip, float volume, float pitch, string channel)
+    {
+        if (clip == null || Instance == null) return;
+        if (!Instance._channels.TryGetValue(channel, out AudioSource source) || source == null)
+            Instance._channels[channel] = source = Instance.AddExtraSource();
+        source.pitch = pitch;
+        source.PlayOneShot(clip, Mathf.Clamp01(volume));
+    }
+
     // Plays a clip that slows down (and drops in pitch) while it plays, like a record winding down.
     // Used when the typing streak timer runs out.
     private AudioSource _slowSource;

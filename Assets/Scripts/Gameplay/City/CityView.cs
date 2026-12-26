@@ -1412,9 +1412,17 @@ public class CityView : MonoBehaviour
         UpdateHeader();
     }
 
+    private float _labelsCheckAt;
+
     private void LateUpdate()
     {
         if (_city == null) return;
+        // Mining changes what the locked areas still need: their labels are checked again now and then.
+        if (IsMapOpen && Time.unscaledTime >= _labelsCheckAt)
+        {
+            _labelsCheckAt = Time.unscaledTime + 1f;
+            _dirty = true;
+        }
         if (_dirty && _city.Model != null) RefreshDistricts();
         if (!_placed && _root != null && !Mathf.Approximately(_root.anchorMin.y, ControllerShare))
         {

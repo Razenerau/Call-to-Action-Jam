@@ -389,7 +389,11 @@ public class StreetView : MonoBehaviour
         {
             _lockedToastTimer = 3f;
             CityDistrict district = _city.Model.Districts[d];
-            Toast?.Invoke($"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total");
+            bool pigeon = _city.CanOpen(d);
+            double mined = GameManager.instance != null ? GameManager.instance.TotalResourceCount.ToDouble() : 0.0;
+            Toast?.Invoke(district.UnlockAt > mined
+                ? $"{district.Name} is locked: mine {Adding.FormatBytesTitle(district.UnlockAt)} in total" + (pigeon ? "" : " and place a pigeon there")
+                : pigeon ? $"{district.Name} opens soon" : $"{district.Name} is locked: place a pigeon there");
         }
         return false;
     }

@@ -416,7 +416,9 @@ public class ResearchTree : MonoBehaviour
         DevUnlock();
         if (done)
         {
-            if (!IsDone(item)) Finish(item);
+            ResearchCompleteWindow.Quiet = true;   // no window for each item the panel finishes
+            try { if (!IsDone(item)) Finish(item); }
+            finally { ResearchCompleteWindow.Quiet = false; }
             return;
         }
         if (!_done.Remove(item.Id)) return;

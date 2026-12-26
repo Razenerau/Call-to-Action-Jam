@@ -81,6 +81,29 @@ public class CaptchaManager : MonoBehaviour
         public float[] PercentOfTotal;
     }
 
+    [Header("Sounds")]
+    public AudioClip FlapSound;
+    public AudioClip EatSound;
+    [Tooltip("Losing a life.")]
+    public AudioClip DeathSound;
+    public float SoundVolume = 1f;
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        bool changed = SoundManager.FillClip(ref FlapSound, "Assets/SFX/Captchas/Flappy Bird Jump.mp3");
+        changed |= SoundManager.FillClip(ref EatSound, "Assets/SFX/Captchas/Snake Eat.mp3");
+        changed |= SoundManager.FillClip(ref DeathSound, "Assets/SFX/Typing/WRONG KEY.mp3");
+        if (changed) SoundManager.MarkChanged(this);
+    }
+#endif
+
+    private void Play(AudioClip clip, SoundType fallback, float pitch = 1f)
+    {
+        if (clip != null) SoundManager.PlayClip(clip, SoundVolume, pitch, "Captcha");
+        else SoundManager.PlaySound(fallback, SoundVolume, pitch);
+    }
+
     [Header("Look")]
     public Color BoardColor = new Color(0.02f, 0.02f, 0.02f, 1f);
     public Color EdgeColor = new Color(1f, 1f, 1f, 0.8f);
@@ -203,6 +226,10 @@ public class CaptchaManager : MonoBehaviour
     private void Awake()
     {
         if (Instance == null || Instance == this) Instance = this;
+        // Each line stays one line (the text gets smaller instead).
+        if (_info != null) _info.enableWordWrapping = false;
+        if (_title != null) _title.enableWordWrapping = false;
+        MakeBonusLabelReadable();
         if (_close != null) _close.onClick.AddListener(() => Finish(false));
         if (_window != null) _window.gameObject.SetActive(false);
         if (_bonusLabel != null) _bonusLabel.text = "";
@@ -237,7 +264,7 @@ public class CaptchaManager : MonoBehaviour
     }
 
     private static bool InClicker =>
-        SceneTimer.timerIsRunning && StreakBackground.ClickerVisible &&
+        SceneTimer.timerIsRunning && StreakBackground.ClickerVisible && !ResearchCompleteWindow.Showing && Time.timeScale > 0f &&
         (DevPanel.Instance == null || !DevPanel.Instance.IsOpen);
 
     private void Update()
@@ -298,6 +325,9 @@ public class CaptchaManager : MonoBehaviour
 
     private void Close()
     {
+        // A won multiplier starts now, once the win message is gone.
+        if (_pendingMultiplier > 0f) Boosts.StartCaptchaMultiplier(_pendingMultiplier, MultiplierSeconds);
+        _pendingMultiplier = 0f;
         _game = Game.None;
         _ending = false;
         ClearBoard();
@@ -352,11 +382,11 @@ public class CaptchaManager : MonoBehaviour
         {
             int eaten = int.MaxValue;
             foreach (SnakeBoard s in _snakes) eaten = Mathf.Min(eaten, s.Eaten);
-            _info.text = (_started ? "" : "W A S D to move. ") + $"FRUIT {Mathf.Min(eaten, _goal)}/{_goal}{(_snakes.Count > 1 ? " EACH" : "")}   {lives}";
+            _info.text = $"FRUIT {Mathf.Min(eaten, _goal)}/{_goal}{(_snakes.Count > 1 ? " EACH" : "")}   {lives}" + (_started ? "" : "\n<size=75%>W A S D to move</size>");
         }
         else
         {
-            _info.text = (_started ? "" : _harder ? "Any key flaps and shoots. Shoot the red walls. " : "Any key flaps. ") + $"PIPES {_passed}/{_goal}   {lives}";
+            _info.text = $"PIPES {_passed}/{_goal}   {lives}" + (_started ? "" : _harder ? "\n<size=75%>Any key flaps and shoots. Shoot the red walls</size>" : "\n<size=75%>Any key flaps</size>");
         }
     }
 
@@ -395,12 +425,47 @@ public class CaptchaManager : MonoBehaviour
         _window.anchoredPosition = new Vector2(_windowHome.x, bottom - parent.rect.center.y);
     }
 
+    private float _pendingMultiplier;
+    private Image _bonusBack;
+
     private void UpdateBonusLabel()
     {
         if (_bonusLabel == null) return;
         float left = Boosts.CaptchaRemaining;
         string text = left > 0f ? $"DATA x{Boosts.Captcha:0.#}  {Mathf.CeilToInt(left)}s" : "";
         if (_bonusLabel.text != text) _bonusLabel.text = text;
+        if (_bonusBack == null) return;
+        bool on = text.Length > 0;
+        if (_bonusBack.gameObject.activeSelf != on) _bonusBack.gameObject.SetActive(on);
+        if (!on) return;
+        RectTransform label = _bonusLabel.rectTransform;
+        float width = Mathf.Min(label.sizeDelta.x, _bonusLabel.GetPreferredValues(text).x) + 24f;
+        _bonusBack.rectTransform.sizeDelta = new Vector2(width, label.sizeDelta.y + 12f);
+    }
+
+    // A dark box behind the bonus label and a black outline on its letters, so it reads over anything.
+    // The box follows the label: move the label (Captcha > Captcha Bonus) to move both.
+    private void MakeBonusLabelReadable()
+    {
+        if (_bonusLabel == null) return;
+        _bonusLabel.outlineWidth = 0.25f;
+        _bonusLabel.outlineColor = new Color32(0, 0, 0, 255);
+        RectTransform label = _bonusLabel.rectTransform;
+        Transform existing = label.parent != null ? label.parent.Find(label.name + " Back") : null;
+        _bonusBack = existing != null ? existing.GetComponent<Image>() : null;
+        if (_bonusBack == null)
+        {
+            _bonusBack = PlaceholderShapes.AddImage(label.parent, label.name + " Back", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.75f), Vector2.zero, Vector2.zero);
+            _bonusBack.raycastTarget = false;
+            _bonusBack.transform.SetSiblingIndex(label.GetSiblingIndex());
+        }
+        RectTransform back = _bonusBack.rectTransform;
+        back.anchorMin = label.anchorMin;
+        back.anchorMax = label.anchorMax;
+        back.pivot = label.pivot;
+        back.anchoredPosition = label.anchoredPosition + new Vector2(0f, 6f * (label.pivot.y - 0.5f) * 2f);
+        back.sizeDelta = label.sizeDelta + new Vector2(24f, 12f);
+        _bonusBack.gameObject.SetActive(false);
     }
 
     #endregion
@@ -434,7 +499,7 @@ public class CaptchaManager : MonoBehaviour
         GameManager game = GameManager.instance;
         if (kind == 0)
         {
-            Boosts.StartCaptchaMultiplier(value, MultiplierSeconds);
+            _pendingMultiplier = value;
             text = $"{rarity.Name}! All data x{value:0.#} for {MultiplierSeconds:0} s";
             return;
         }
@@ -548,7 +613,7 @@ public class CaptchaManager : MonoBehaviour
             if (head == s.Fruit && s.Eaten < _goal)
             {
                 s.Eaten++;
-                SoundManager.PlaySound(SoundType.CORRECT);
+                Play(EatSound, SoundType.CORRECT);
                 if (s.Eaten < _goal) PlaceFruit(s);
                 else s.FruitImage.gameObject.SetActive(false);
             }
@@ -661,6 +726,7 @@ public class CaptchaManager : MonoBehaviour
             UpdateInfo();
         }
         _birdVy = FlapSpeed;
+        Play(FlapSound, SoundType.CORRECT);
         if (_harder)
         {
             Rect r = _sky.rect;
@@ -804,7 +870,7 @@ public class CaptchaManager : MonoBehaviour
     private void LoseLife()
     {
         _lives--;
-        SoundManager.PlaySound(SoundType.WRONG);
+        Play(DeathSound, SoundType.WRONG);
         if (_lives <= 0)
         {
             UpdateInfo();

@@ -191,8 +191,8 @@ public class CityManager : MonoBehaviour
     // Fills empty sound slots with the sounds in the SFX folder.
     private void OnValidate()
     {
-        bool changed = SoundManager.FillClip(ref StreetSettings.ExplosionSound, "Assets/SFX/small NPC explosion.mp3");
-        changed |= SoundManager.FillClip(ref StreetSettings.ChainExplosionSound, "Assets/SFX/Chained Explosion.mp3");
+        bool changed = SoundManager.FillClip(ref StreetSettings.ExplosionSound, "Assets/SFX/Humans/small NPC explosion.mp3");
+        changed |= SoundManager.FillClip(ref StreetSettings.ChainExplosionSound, "Assets/SFX/Humans/Chained Explosion.mp3");
         if (Ambience.Tracks == null || Ambience.Tracks.Length < 4) System.Array.Resize(ref Ambience.Tracks, 4);
         for (int i = 0; i < Ambience.Tracks.Length; i++)
             changed |= SoundManager.FillClip(ref Ambience.Tracks[i], $"Assets/SFX/Dead City Ambience/Extinct {i + 1}.mp3");
@@ -297,6 +297,8 @@ public class CityManager : MonoBehaviour
     private IEnumerator OpenMapToPlacePigeon()
     {
         while (View == null || !IsReady || _loading || !SceneTimer.timerIsRunning) yield return null;
+        // After the Research Complete window and the next pick.
+        while (ResearchCompleteWindow.Showing || (ResearchScreen.Instance != null && ResearchScreen.Instance.MustChoose)) yield return null;
         // Out of the research screen and the upgrade menus first.
         ResearchScreen.Instance?.Hide();
         OpenCity();
@@ -763,7 +765,9 @@ public class CityManager : MonoBehaviour
         bool restored = RestoreDistricts();
         _savedProtesters = restored && saved.Protesters != null && saved.Protesters.Count > 0 ? saved.Protesters : null;
         _savedUprisingActive = restored && saved.UprisingActive;
-        Model.UpdateUnlocks(TotalDataMined(), 1); // the starting district, quietly
+        // The starting district, quietly (only when none is open: a loaded game keeps its own open areas, and
+        // later areas open in Tick, with a pigeon in them).
+        if (Model.UnlockedCount == 0) Model.UpdateUnlocks(TotalDataMined(), 1);
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
         // An uprising that was already dealt with doesn't start again after a restart.
