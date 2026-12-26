@@ -1055,7 +1055,13 @@ public class CityView : MonoBehaviour
         for (int i = _protesters.Count; i < _miniDots.Count; i++) _miniDots[i].gameObject.SetActive(false);
 
         if (!IsMapOpen) return;
-        if (_mapPlayer != null) _mapPlayer.anchoredPosition = p * BigMapScale;
+        if (_mapPlayer != null)
+        {
+            _mapPlayer.anchoredPosition = p * BigMapScale;
+            // Not in the city yet before the first pigeon.
+            bool show = !NothingOpenYet;
+            if (_mapPlayer.gameObject.activeSelf != show) _mapPlayer.gameObject.SetActive(show);
+        }
         for (int i = 0; i < _protesters.Count; i++)
         {
             if (i >= _bigDots.Count) _bigDots.Add(MakeProtestDot(_markerLayer, 1f));
@@ -1220,7 +1226,8 @@ public class CityView : MonoBehaviour
                 ShowToast("Nobody lives there: pick another spot");
                 return;
             }
-            PickPlace(FreeSpotNear(meters, i => i == d || IsFirstPigeonArea(i)));
+            if (FreeSpotNear(meters, i => i == d || IsFirstPigeonArea(i), out Vector2 land)) PickPlace(land);
+            else ShowToast("No room for a pigeon there: pick another spot");
             return;
         }
         bool first = tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0;
@@ -1234,7 +1241,8 @@ public class CityView : MonoBehaviour
             ShowToast("Pigeons go in open areas, or right next to one");
             return;
         }
-        PickPlace(FreeSpotNear(meters, CanPlaceIn));
+        if (FreeSpotNear(meters, CanPlaceIn, out Vector2 spot)) PickPlace(spot);
+        else ShowToast("No room for a pigeon there: pick another spot");
     }
 
     private bool IsFirstPigeonArea(int d) =>
@@ -1242,35 +1250,54 @@ public class CityView : MonoBehaviour
 
     // A pigeon dropped on a building, a road (cars), a tree, a parked car, a kill spot or another pigeon goes to
     // the nearest free spot of pavement or grass instead, in an area it may go in.
-    private Vector2 FreeSpotNear(Vector2 meters, System.Func<int, bool> areaOk)
+    // Searches farther and farther (rings around the tap) until it finds land a pigeon can stand on; the tapped
+    // spot itself only when it's free. False when there's none in an area it may go in.
+    private bool FreeSpotNear(Vector2 meters, System.Func<int, bool> areaOk, out Vector2 found)
     {
+        found = meters;
         StreetMap street = _city.Street;
-        if (street == null) return meters;
+        if (street == null) return false;
         int x0 = Mathf.FloorToInt(meters.x), y0 = Mathf.FloorToInt(meters.y);
-        // Only the kill spots and pigeons close by are checked.
+        int window = 0;
+        for (int r = 0; r <= street.Size; r++)
+        {
+            // The kill spots and pigeons near the rings being checked (gathered again as the rings grow).
+            if (r + 6 > window)
+            {
+                window = Mathf.Max(64, window * 2);
+                GatherNearThings(street, meters, window + 6);
+            }
+            float best = float.MaxValue;
+            for (int i = 0; i < Mathf.Max(1, 8 * r); i++)
+            {
+                // The i-th cell along the edge of the square ring r.
+                int dx, dy, side = r == 0 ? 0 : i / (2 * r), along = r == 0 ? 0 : i % (2 * r);
+                switch (side)
+                {
+                    case 0: dx = -r + along; dy = -r; break;
+                    case 1: dx = r; dy = -r + along; break;
+                    case 2: dx = r - along; dy = r; break;
+                    default: dx = -r; dy = r - along; break;
+                }
+                if (!FreeForPigeon(street, x0 + dx, y0 + dy, areaOk)) continue;
+                Vector2 p = r == 0 ? meters : new Vector2(x0 + dx + 0.5f, y0 + dy + 0.5f);
+                float dist = (p - meters).sqrMagnitude;
+                if (dist < best) { best = dist; found = p; }
+            }
+            if (best < float.MaxValue) return true;
+        }
+        return false;
+    }
+
+    private void GatherNearThings(StreetMap street, Vector2 meters, float range)
+    {
         _nearThings.Clear();
         bool premade = _street != null && _street.Config.PremadePigeons;
         foreach (StreetSpot spot in street.Spots)
-            if ((spot.Type != CityMapGenerator.KillPigeon || premade) && Mathf.Abs(spot.X - meters.x) < 66f && Mathf.Abs(spot.Y - meters.y) < 66f)
+            if ((spot.Type != CityMapGenerator.KillPigeon || premade) && Mathf.Abs(spot.X - meters.x) < range && Mathf.Abs(spot.Y - meters.y) < range)
                 _nearThings.Add(new Vector3(spot.X, spot.Y, 3f));
         if (ResearchTree.Instance != null)
             foreach (Vector2 other in ResearchTree.Instance.PlacedPigeons) _nearThings.Add(new Vector3(other.x, other.y, 4f));
-        if (FreeForPigeon(street, x0, y0, areaOk)) return meters;
-        for (int r = 1; r <= 60; r++)
-        {
-            float best = float.MaxValue;
-            Vector2 found = meters;
-            for (int dy = -r; dy <= r; dy++)
-                for (int dx = -r; dx <= r; dx++)
-                {
-                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r || !FreeForPigeon(street, x0 + dx, y0 + dy, areaOk)) continue;
-                    Vector2 p = new Vector2(x0 + dx + 0.5f, y0 + dy + 0.5f);
-                    float dist = (p - meters).sqrMagnitude;
-                    if (dist < best) { best = dist; found = p; }
-                }
-            if (best < float.MaxValue) return found;
-        }
-        return meters;
     }
 
     private bool FreeForPigeon(StreetMap street, int x, int y, System.Func<int, bool> areaOk)
@@ -2122,6 +2149,8 @@ public class CityView : MonoBehaviour
     // times a second, over the map picture on both maps.
     private Texture2D _fogTexture;
     private Color32[] _fogPixels;
+    private int[] _fogDistrict;
+    private bool[] _fogOpen;
     private RawImage _miniFog, _bigFog;
     private float _fogNext;
     private string _fogState;
@@ -2161,6 +2190,13 @@ public class CityView : MonoBehaviour
             name = "Sight Fog"
         };
         _fogPixels = new Color32[n * n];
+        // The district under each pixel: only open areas get the gray (locked ones are dark already, and a
+        // seen circle there mustn't look darker than the gray around it).
+        _fogDistrict = new int[n * n];
+        float step = street.Size / (float)n;
+        for (int y = 0; y < n; y++)
+            for (int x = 0; x < n; x++)
+                _fogDistrict[y * n + x] = street.DistrictAt((x + 0.5f) * step, (y + 0.5f) * step);
         if (_miniFog != null) { _miniFog.texture = _fogTexture; _miniFog.enabled = Config.SightFogOnMinimap; }
         _bigFog.texture = _fogTexture;
         _bigFog.enabled = Config.SightFogOnBigMap;
@@ -2174,7 +2210,7 @@ public class CityView : MonoBehaviour
         ResearchTree tree = ResearchTree.Instance;
         if (tree == null) return;
         float pigeonR = tree.SpotRadius, playerR = tree.PlayerSpotRadius;
-        string state = tree.PlacedPigeons.Count + "/" + pigeonR + "/" + playerR;
+        string state = tree.PlacedPigeons.Count + "/" + pigeonR + "/" + playerR + "/" + _city.Model.UnlockedCount;
         if (state == _fogState && Time.unscaledTime < _fogNext) return;
         _fogState = state;
         _fogNext = Time.unscaledTime + 0.2f;
@@ -2182,8 +2218,16 @@ public class CityView : MonoBehaviour
         int n = _fogTexture.width;
         float mpp = _city.Street.Size / (float)n;
         Color32 fog = Config.SightFogColor;
-        for (int i = 0; i < _fogPixels.Length; i++) _fogPixels[i] = fog;
-        ClearCircle(player, playerR, mpp, n, fog);
+        Color32 clear = new Color32(fog.r, fog.g, fog.b, 0);
+        int count = _city.Model.Districts.Count;
+        if (_fogOpen == null || _fogOpen.Length != count) _fogOpen = new bool[count];
+        for (int d = 0; d < count; d++) _fogOpen[d] = _city.Model.Districts[d].Unlocked;
+        for (int i = 0; i < _fogPixels.Length; i++)
+        {
+            int d = _fogDistrict[i];
+            _fogPixels[i] = d >= 0 && d < count && _fogOpen[d] ? fog : clear;
+        }
+        if (!NothingOpenYet) ClearCircle(player, playerR, mpp, n, fog);
         if (pigeonR > 0f)
             foreach (Vector2 p in tree.PlacedPigeons) ClearCircle(p, pigeonR, mpp, n, fog);
         _fogTexture.SetPixels32(_fogPixels);

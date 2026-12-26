@@ -369,6 +369,18 @@ public class CityManager : MonoBehaviour
     }
 
     // A few seconds after Key Loggers: a group of humans protests in the starting district.
+    // A game saved after Deploy Drones I but before the first pigeon was placed: the big map opens again to place
+    // it, and the first protest comes near it, as when Deploy Drones I was done.
+    private IEnumerator ResumeFirstPigeon()
+    {
+        while (!IsReady || _loading || ResearchTree.Instance == null) yield return null;
+        yield return null;
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree.PlacedPigeons.Count > 0) yield break;
+        Run(FirstProtest());
+        if (tree.OpenMapForFirstPigeon && tree.PigeonsToPlace > 0) Run(OpenMapToPlacePigeon());
+    }
+
     private IEnumerator FirstProtest()
     {
         float wait = FirstProtestDelay;
@@ -417,6 +429,7 @@ public class CityManager : MonoBehaviour
         {
             _cityUnlocked = saved.CityUnlocked;
             if (saved.HasCity && Campaign) _restore = saved;
+            if (_cityUnlocked && LockCityUntilUpgrade) Run(ResumeFirstPigeon());
         }
 
         View = CityView.Create(this);

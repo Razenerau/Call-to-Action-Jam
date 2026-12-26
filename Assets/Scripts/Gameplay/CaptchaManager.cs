@@ -412,6 +412,12 @@ public class CaptchaManager : MonoBehaviour
             _flappyPlays = saved.FlappyPlays;
             _flappyHardPlays = saved.FlappyHardPlays;
         }
+        // Older saves counted every game played, past Max Goal.
+        int top = Mathf.Max(0, MaxGoal - FirstGoal);
+        _snakePlays = Mathf.Clamp(_snakePlays, 0, top);
+        _snakeHardPlays = Mathf.Clamp(_snakeHardPlays, 0, top);
+        _flappyPlays = Mathf.Clamp(_flappyPlays, 0, top);
+        _flappyHardPlays = Mathf.Clamp(_flappyHardPlays, 0, top);
     }
 
     public void Capture(SaveData data)
@@ -579,8 +585,9 @@ public class CaptchaManager : MonoBehaviour
         if (!won)
         {
             if (_stage == Stage.Check || (!_started && _lives == Mathf.Max(1, Lives))) { Close(); return; }   // closed before playing
+            int before = Step;
             if (outOfLives) Step = Step - 1;
-            ShowEnd(outOfLives ? "No bonus this time.\n<size=75%>The next one is a little easier.</size>" : "No bonus this time.", Color.white, 1.5f);
+            ShowEnd(Step < before ? "No bonus this time.\n<size=75%>The next one is a little easier.</size>" : "No bonus this time.", Color.white, 1.5f);
             return;
         }
         Step = Step + 1;
@@ -859,20 +866,67 @@ public class CaptchaManager : MonoBehaviour
         // The rarity's color along the bottom, like a crate's item.
         Image band = PlaceholderShapes.AddImage(rt, "Rarity", PlaceholderShapes.Square, c, new Vector2(size, size * 0.12f), new Vector2(0f, -size * 0.44f));
         band.raycastTarget = false;
-        Image glow = PlaceholderShapes.AddImage(rt, "Glow", PlaceholderShapes.Circle, new Color(c.r, c.g, c.b, 0.22f), new Vector2(size * 0.8f, size * 0.8f), new Vector2(0f, size * 0.06f));
-        glow.raycastTarget = false;
+        MakeBonusIcon(rt, b.Kind, c, size * 0.42f, new Vector2(0f, size * 0.2f));
         string big = b.Kind == 0 ? $"x{b.Value:0.#}" : $"+{b.Value:0}%";
-        string small = b.Kind == 0 ? "DATA" : b.Kind == 1 ? "YOUR DATA" : "TOTAL DATA";
-        TextMeshProUGUI value = MakeText(rt, "Value", big, size * 0.24f, TextAlignmentOptions.Center);
+        string small = b.Kind == 0 ? $"DATA {MultiplierSeconds:0}s" : b.Kind == 1 ? "YOUR DATA" : "TOTAL DATA";
+        TextMeshProUGUI value = MakeText(rt, "Value", big, size * 0.2f, TextAlignmentOptions.Center);
         value.color = c;
         value.enableWordWrapping = false;
-        value.rectTransform.sizeDelta = new Vector2(size - 10f, size * 0.4f);
-        value.rectTransform.anchoredPosition = new Vector2(0f, size * 0.1f);
-        TextMeshProUGUI kind = MakeText(rt, "Kind", small, size * 0.1f, TextAlignmentOptions.Center);
+        value.rectTransform.sizeDelta = new Vector2(size - 10f, size * 0.26f);
+        value.rectTransform.anchoredPosition = new Vector2(0f, -size * 0.12f);
+        TextMeshProUGUI kind = MakeText(rt, "Kind", small, size * 0.09f, TextAlignmentOptions.Center);
         kind.enableWordWrapping = false;
-        kind.rectTransform.sizeDelta = new Vector2(size - 10f, size * 0.16f);
-        kind.rectTransform.anchoredPosition = new Vector2(0f, -size * 0.2f);
+        kind.rectTransform.sizeDelta = new Vector2(size - 10f, size * 0.14f);
+        kind.rectTransform.anchoredPosition = new Vector2(0f, -size * 0.3f);
         return rt;
+    }
+
+    // One icon per kind of bonus, drawn with shapes in the rarity's color: a stopwatch for a data multiplier
+    // (it runs for a while), a stack of coins for a share of your data, a server rack for a share of the total.
+    private static void MakeBonusIcon(RectTransform parent, int kind, Color c, float size, Vector2 at)
+    {
+        RectTransform icon = NewRect(parent, "Icon");
+        icon.anchoredPosition = at;
+        icon.sizeDelta = Vector2.one * size;
+        Image Add(string name, Sprite sprite, Color color, Vector2 sz, Vector2 pos, float angle = 0f)
+        {
+            Image image = PlaceholderShapes.AddImage(icon, name, sprite, color, sz, pos);
+            image.raycastTarget = false;
+            if (angle != 0f) image.rectTransform.localRotation = Quaternion.Euler(0f, 0f, angle);
+            return image;
+        }
+        Color dark = new Color(0.16f, 0.16f, 0.2f, 1f);
+        if (kind == 0)
+        {
+            // Stopwatch.
+            Add("Button", PlaceholderShapes.Square, c, new Vector2(size * 0.2f, size * 0.12f), new Vector2(0f, size * 0.5f));
+            Add("Face", PlaceholderShapes.Circle, c, Vector2.one * size * 0.9f, new Vector2(0f, -size * 0.02f));
+            Add("Inside", PlaceholderShapes.Circle, dark, Vector2.one * size * 0.7f, new Vector2(0f, -size * 0.02f));
+            Add("Hand", PlaceholderShapes.Square, c, new Vector2(size * 0.08f, size * 0.3f), new Vector2(size * 0.06f, size * 0.1f), -30f);
+            Add("Middle", PlaceholderShapes.Circle, c, Vector2.one * size * 0.12f, new Vector2(0f, -size * 0.02f));
+        }
+        else if (kind == 1)
+        {
+            // Coins.
+            for (int i = 0; i < 3; i++)
+            {
+                float y = -size * 0.3f + i * size * 0.22f;
+                Add("Coin Side " + i, PlaceholderShapes.Square, c * 0.75f + new Color(0f, 0f, 0f, 0.25f), new Vector2(size * 0.8f, size * 0.14f), new Vector2(0f, y - size * 0.06f));
+                Image top = Add("Coin " + i, PlaceholderShapes.Circle, c, new Vector2(size * 0.8f, size * 0.3f), new Vector2(0f, y + size * 0.02f));
+                top.preserveAspect = false;
+            }
+        }
+        else
+        {
+            // Server rack.
+            for (int i = 0; i < 3; i++)
+            {
+                float y = -size * 0.32f + i * size * 0.32f;
+                Add("Server " + i, PlaceholderShapes.Square, c, new Vector2(size * 0.9f, size * 0.26f), new Vector2(0f, y));
+                Add("Slot " + i, PlaceholderShapes.Square, dark, new Vector2(size * 0.45f, size * 0.07f), new Vector2(-size * 0.12f, y));
+                Add("Light " + i, PlaceholderShapes.Circle, dark, Vector2.one * size * 0.1f, new Vector2(size * 0.3f, y));
+            }
+        }
     }
 
     private void RouletteUpdate(float dt)

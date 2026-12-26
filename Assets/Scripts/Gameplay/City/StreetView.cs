@@ -1119,7 +1119,8 @@ public class StreetView : MonoBehaviour
             if (_placedZones[i] == null || _placedZones[i].IsBusy) continue;
             int d = _placedZoneDistricts[i];
             CityDistrict district = d >= 0 && d < _city.Model.Districts.Count ? _city.Model.Districts[d] : null;
-            _placedZones[i].gameObject.SetActive(district == null || (district.Unlocked && !district.IsGhostTown));
+            // Placed pigeons stay on the streets, in emptied areas too (only hidden while their area is locked).
+            _placedZones[i].gameObject.SetActive(district == null || district.Unlocked);
         }
     }
 

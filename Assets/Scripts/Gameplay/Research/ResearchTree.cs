@@ -57,7 +57,7 @@ public class ResearchTree : MonoBehaviour
     [Tooltip("Data per second each placed pigeon mines (bytes).")]
     public double PigeonBytesPerSecond = 1;
     [Tooltip("Size of a placed pigeon on the big map (canvas units). Small enough for its spotting circle to show around it.")]
-    public float PlacedPigeonIconSize = 44f;
+    public float PlacedPigeonIconSize = 22f;
     public Color SpotAreaColor = new Color(0.3f, 0.85f, 1f, 0.18f);
 
     [Header("Takeover III")]
@@ -352,13 +352,15 @@ public class ResearchTree : MonoBehaviour
     }
 #endif
 
-    // Version 1: Deploy Drones I pigeons see 15 m (they saw nothing before). True when something changed.
+    // Version 1: Deploy Drones I pigeons see 15 m (they saw nothing before). Version 2: placed pigeons are
+    // drawn smaller on the big map, so their 15 m circle shows around them. True when something changed.
     private bool UpgradeSettings()
     {
-        if (_settingsVersion >= 1) return false;
-        _settingsVersion = 1;
-        if (SpotRadiusByDronesLevel != null && SpotRadiusByDronesLevel.Length > 1 && SpotRadiusByDronesLevel[1] <= 0f)
+        if (_settingsVersion >= 2) return false;
+        if (_settingsVersion < 1 && SpotRadiusByDronesLevel != null && SpotRadiusByDronesLevel.Length > 1 && SpotRadiusByDronesLevel[1] <= 0f)
             SpotRadiusByDronesLevel[1] = 15f;
+        if (_settingsVersion < 2 && Mathf.Approximately(PlacedPigeonIconSize, 44f)) PlacedPigeonIconSize = 22f;
+        _settingsVersion = 2;
         return true;
     }
 
