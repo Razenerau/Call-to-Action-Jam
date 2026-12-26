@@ -119,6 +119,7 @@ public class CityManager : MonoBehaviour
     [Tooltip("Protests start with Deploy Drones II, or once this much data (bytes) has been mined after Deploy Drones I.")]
     public float ProtestsStartAfterBytes = 25f * 1024f;
     private double _minedSinceUnlock;
+    public double MinedSinceUnlock => _minedSinceUnlock;
     private double _lastTotalMined = -1;
 
     // Protests may start: the city is open and, with the research tree, Deploy Drones II is done or enough data
@@ -428,6 +429,7 @@ public class CityManager : MonoBehaviour
         if (saved != null)
         {
             _cityUnlocked = saved.CityUnlocked;
+            _minedSinceUnlock = saved.MinedSinceCityOpened;
             if (saved.HasCity && Campaign) _restore = saved;
             if (_cityUnlocked && LockCityUntilUpgrade) Run(ResumeFirstPigeon());
         }

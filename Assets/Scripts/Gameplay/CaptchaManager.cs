@@ -227,6 +227,7 @@ public class CaptchaManager : MonoBehaviour
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = gameScaler != null ? gameScaler.referenceResolution : new Vector2(1080f, 1920f);
             scaler.matchWidthOrHeight = gameScaler != null ? gameScaler.matchWidthOrHeight : 0.5f;
+            scaler.screenMatchMode = gameScaler != null ? gameScaler.screenMatchMode : CanvasScaler.ScreenMatchMode.Expand;
         }
         canvas.overrideSorting = true;
         canvas.sortingOrder = 1500;   // over the game, under the MENU
@@ -451,7 +452,7 @@ public class CaptchaManager : MonoBehaviour
         if (_window.gameObject.activeSelf != show) _window.gameObject.SetActive(show);
         if (!show) return;
 
-        if (ComputerKeyboardToo && !string.IsNullOrEmpty(Input.inputString))
+        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !string.IsNullOrEmpty(Input.inputString))
             foreach (char c in Input.inputString)
                 if (char.IsLetter(c) || c == ' ') OnKey(c == ' ' ? " " : c.ToString().ToUpperInvariant());
 

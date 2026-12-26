@@ -30,6 +30,7 @@ public class SaveData
     public List<UpgradeSave> Upgrades = new List<UpgradeSave>();
 
     public bool CityUnlocked;                            // Key Loggers bought
+    public double MinedSinceCityOpened;                   // data mined since the city opened (the first protest waits for some)
     public bool HasCity;
     public int Stage;                                    // campaign neighborhood
     public string CityName;
@@ -168,6 +169,7 @@ public static class SaveGame
         if (city != null)
         {
             data.CityUnlocked = city.CityAvailable;
+            data.MinedSinceCityOpened = city.MinedSinceUnlock;
             SaveData last = Loaded;
             if (city.RestorePending && last != null && last.HasCity)
             {

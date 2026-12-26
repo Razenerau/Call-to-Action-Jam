@@ -97,6 +97,7 @@ public class DevPanel : MonoBehaviour
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = gameScaler != null ? gameScaler.referenceResolution : new Vector2(1080f, 1920f);
             scaler.matchWidthOrHeight = gameScaler != null ? gameScaler.matchWidthOrHeight : 0.5f;
+            scaler.screenMatchMode = gameScaler != null ? gameScaler.screenMatchMode : CanvasScaler.ScreenMatchMode.Expand;
         }
         canvas.overrideSorting = true;
         canvas.sortingOrder = 2100;   // above the MENU (2000)
@@ -213,7 +214,7 @@ public class DevPanel : MonoBehaviour
 
     private void Update()
     {
-        if (ComputerKeyboardToo && !IsOpen && !string.IsNullOrEmpty(Input.inputString))
+        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !IsOpen && !string.IsNullOrEmpty(Input.inputString))
             foreach (char c in Input.inputString)
                 if (char.IsLetter(c)) OnKeyTyped(c.ToString());
 
