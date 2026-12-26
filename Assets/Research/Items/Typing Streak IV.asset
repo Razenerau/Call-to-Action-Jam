@@ -19,6 +19,7 @@ MonoBehaviour:
   Unit: 3
   Prerequisites:
   - {fileID: 11400000, guid: 4e6cb18fa894eb949854e9cb96f056f1, type: 2}
+  - {fileID: 11400000, guid: ef706dc6e07110d4cb6a73d7d4a9f5ee, type: 2}
   Branch: 0
   Effect: 1
   Level: 4

@@ -20,6 +20,13 @@ public class GameMenu : MonoBehaviour
     [SerializeField] private Button _closeArea, _resume, _mainMenu, _erase, _eraseYes, _eraseNo;
     [SerializeField] private Slider _volume;
     [SerializeField] private TextMeshProUGUI _volumeText;
+    [SerializeField] private Slider _effects;
+    [SerializeField] private TextMeshProUGUI _effectsText;
+
+    [Tooltip("The game stands still while the menu is open (the streak, captchas, protests and income wait).")]
+    public bool PauseWhileOpen = true;
+    private bool _paused;
+    private float _timeScaleBefore = 1f;
 
     private TMP_FontAsset _font;
     private bool _wired;
@@ -111,6 +118,7 @@ public class GameMenu : MonoBehaviour
         _volumeText = Text(window, "Volume Label", "VOLUME: 100%", 40f, new Vector2(0f, -20f), new Vector2(600f, 60f));
         _volume = MakeSlider(window, new Vector2(0f, -100f), new Vector2(560f, 50f));
         _volume.value = 1f;
+        _volumeText.text = "MASTER VOLUME: 100%";
         _erase = Place(MakeButton(window, "Erase Progress", "ERASE PROGRESS", new Color(0.7f, 0.15f, 0.15f), new Vector2(560f, 110f), 40f), new Vector2(0f, -280f));
 
         // "Are you sure?"
@@ -125,7 +133,39 @@ public class GameMenu : MonoBehaviour
         _eraseNo = Place(MakeButton(ask, "Cancel", "CANCEL", new Color(0.3f, 0.3f, 0.36f), new Vector2(300f, 110f), 44f), new Vector2(170f, -170f));
 
         _confirm.gameObject.SetActive(false);
+        AddEffectsSlider();
         _panel.gameObject.SetActive(false);
+    }
+
+    // The sound effects slider, under the volume slider (added to menus made before it existed). True if made.
+    public bool AddEffectsSlider()
+    {
+        if (_effects != null || _volume == null || _volumeText == null) return false;
+        if (_font == null) _font = _volumeText.font;
+        var window = (RectTransform)_volume.transform.parent;
+        Vector2 label = _volumeText.rectTransform.anchoredPosition, slider = ((RectTransform)_volume.transform).anchoredPosition;
+        float step = label.y - slider.y + 80f;   // the same spacing again, plus a gap
+        _effectsText = Text(window, "Effects Label", "SOUND EFFECTS: 100%", _volumeText.fontSize, label - new Vector2(0f, step), _volumeText.rectTransform.sizeDelta);
+        _effects = MakeSlider(window, slider - new Vector2(0f, step), ((RectTransform)_volume.transform).sizeDelta);
+        _effects.name = "Sound Effects";
+        _effects.value = 1f;
+        if (_volumeText.text.StartsWith("VOLUME")) _volumeText.text = "MASTER " + _volumeText.text;
+        // Room for it: the Erase button moves down and the window grows if needed.
+        if (_erase != null)
+        {
+            var erase = (RectTransform)_erase.transform;
+            float bottomOfSlider = slider.y - step - ((RectTransform)_volume.transform).sizeDelta.y;
+            if (erase.anchoredPosition.y + erase.sizeDelta.y / 2f > bottomOfSlider - 40f)
+                erase.anchoredPosition = new Vector2(erase.anchoredPosition.x, bottomOfSlider - 40f - erase.sizeDelta.y / 2f);
+            float need = -(erase.anchoredPosition.y - erase.sizeDelta.y / 2f) + 50f;
+            if (window.sizeDelta.y / 2f < need)
+            {
+                window.sizeDelta = new Vector2(window.sizeDelta.x, need * 2f);
+                Transform edge = window.parent != null ? window.parent.Find(window.name + " Edge") : null;
+                if (edge is RectTransform e) e.sizeDelta = window.sizeDelta + new Vector2(12f, 12f);
+            }
+        }
+        return true;
     }
 
     // Connects the buttons and the slider (once). Any part taken out in the scene is just skipped.
@@ -133,6 +173,13 @@ public class GameMenu : MonoBehaviour
     {
         if (_wired || _menuButton == null) return;
         _wired = true;
+        AddEffectsSlider();
+        if (_effects != null)
+        {
+            _effects.SetValueWithoutNotify(SoundManager.EffectsVolume);
+            _effects.onValueChanged.AddListener(SetEffects);
+            SetEffects(SoundManager.EffectsVolume);
+        }
         _menuButton.onClick.AddListener(() => Show(true));
         if (_closeArea != null) _closeArea.onClick.AddListener(() => Show(false));
         if (_resume != null) _resume.onClick.AddListener(() => Show(false));
@@ -145,7 +192,7 @@ public class GameMenu : MonoBehaviour
             _volume.SetValueWithoutNotify(AudioListener.volume);
             _volume.onValueChanged.AddListener(SetVolume);
         }
-        if (_volumeText != null) _volumeText.text = $"VOLUME: {Mathf.RoundToInt(AudioListener.volume * 100f)}%";
+        if (_volumeText != null) _volumeText.text = $"MASTER VOLUME: {Mathf.RoundToInt(AudioListener.volume * 100f)}%";
         if (_panel != null) _panel.gameObject.SetActive(false);
         if (_confirm != null) _confirm.gameObject.SetActive(false);
     }
@@ -154,21 +201,45 @@ public class GameMenu : MonoBehaviour
     {
         if (_panel == null) return;
         _panel.gameObject.SetActive(on);
+        if (on && PauseWhileOpen && !_paused)
+        {
+            _paused = true;
+            _timeScaleBefore = Time.timeScale;
+            Time.timeScale = 0f;
+        }
+        else if (!on) Unpause();
         if (!on && _confirm != null) _confirm.gameObject.SetActive(false);
         else if (_volume != null) _volume.SetValueWithoutNotify(AudioListener.volume);
+    }
+
+    private void Unpause()
+    {
+        if (!_paused) return;
+        _paused = false;
+        Time.timeScale = _timeScaleBefore;
+    }
+
+    private void OnDestroy() => Unpause();
+
+    private void SetEffects(float value)
+    {
+        SoundManager.EffectsVolume = value;
+        if (_effectsText != null) _effectsText.text = $"SOUND EFFECTS: {Mathf.RoundToInt(value * 100f)}%";
     }
 
     private void SetVolume(float value)
     {
         AudioListener.volume = value;
         PlayerPrefs.SetFloat(VolumeKey, value);
-        if (_volumeText != null) _volumeText.text = $"VOLUME: {Mathf.RoundToInt(value * 100f)}%";
+        if (_volumeText != null) _volumeText.text = $"MASTER VOLUME: {Mathf.RoundToInt(value * 100f)}%";
     }
 
     private void GoToTitle()
     {
         SaveGame.Save();
         PlayerPrefs.Save();
+        _paused = false;
+        Time.timeScale = 1f;
         SceneManager.LoadScene(TitleScene);
     }
 
@@ -176,6 +247,8 @@ public class GameMenu : MonoBehaviour
     {
         SaveGame.Delete();
         if (GameManager.instance != null) GameManager.instance.SaveProgress = false; // no autosave on the way out
+        _paused = false;
+        Time.timeScale = 1f;
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);
     }
 

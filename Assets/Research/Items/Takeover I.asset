@@ -18,7 +18,7 @@ MonoBehaviour:
   DataAmount: 16
   Unit: 3
   Prerequisites:
-  - {fileID: 11400000, guid: 9f66dbd85bff17c41ba1c71f1461711d, type: 2}
+  - {fileID: 11400000, guid: 41258ea0b13f3be4db74df77bb0b5560, type: 2}
   Branch: 5
   Effect: 6
   Level: 1

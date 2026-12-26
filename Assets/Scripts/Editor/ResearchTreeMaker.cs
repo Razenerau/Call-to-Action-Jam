@@ -48,10 +48,10 @@ public static class ResearchTreeMaker
         new Row("Typing Streak I", 0, ResearchEffect.TypingStreak, 1, 0f, DataUnit.Bytes, "", 0, "Unlocks the typing streak: keep typing the right keys to mine more per key (first tier, up to x1.05)."),
         new Row("Typing Streak II", 0, ResearchEffect.TypingStreak, 2, 500f, DataUnit.KB, "Typing Streak I", 0, "The streak can reach one more tier (up to x1.1)."),
         new Row("Typing Streak III", 0, ResearchEffect.TypingStreak, 3, 100f, DataUnit.MB, "Typing Streak II", 0, "The streak can reach one more tier (up to x1.15)."),
-        new Row("Typing Streak IV", 0, ResearchEffect.TypingStreak, 4, 4.5f, DataUnit.GB, "Typing Streak III", 0, "The streak can reach one more tier (up to x1.4)."),
+        new Row("Typing Streak IV", 0, ResearchEffect.TypingStreak, 4, 4.5f, DataUnit.GB, "Typing Streak III, Deploy Drones I", 0, "The streak can reach one more tier (up to x1.4)."),
         new Row("Typing Streak V", 0, ResearchEffect.TypingStreak, 5, 13f, DataUnit.GB, "Typing Streak IV", 0, "The streak can reach one more tier (up to x1.75)."),
         new Row("Typing Streak MAX", 0, ResearchEffect.TypingStreak, 6, 35f, DataUnit.GB, "Typing Streak V", 0, "All 6 streak tiers (up to x2)."),
-        new Row("Longer Streak I", 1, ResearchEffect.LongerStreak, 1, 4f, DataUnit.MB, "Typing Streak II", 0, "The streak lasts 5% longer before it drops a tier."),
+        new Row("Longer Streak I", 1, ResearchEffect.LongerStreak, 1, 4f, DataUnit.MB, "Typing Streak II, Deploy Drones I", 0, "The streak lasts 5% longer before it drops a tier."),
         new Row("Longer Streak II", 1, ResearchEffect.LongerStreak, 2, 20f, DataUnit.MB, "Longer Streak I", 0, "The streak lasts another 5% longer."),
         new Row("Longer Streak III", 1, ResearchEffect.LongerStreak, 3, 350f, DataUnit.MB, "Longer Streak II", 0, "The streak lasts another 5% longer."),
         new Row("Longer Streak IV", 1, ResearchEffect.LongerStreak, 4, 9f, DataUnit.GB, "Longer Streak III", 0, "The streak lasts another 5% longer."),
@@ -129,8 +129,12 @@ public static class ResearchTreeMaker
         {
             ResearchItem item = byTitle[row.Title];
             if (item.Prerequisites != null && item.Prerequisites.Length > 0) continue;
-            if (string.IsNullOrEmpty(row.Needs) || !byTitle.TryGetValue(row.Needs, out ResearchItem needs)) continue;
-            item.Prerequisites = new[] { needs };
+            if (string.IsNullOrEmpty(row.Needs)) continue;
+            var needs = new List<ResearchItem>();
+            foreach (string title in row.Needs.Split(','))
+                if (byTitle.TryGetValue(title.Trim(), out ResearchItem need)) needs.Add(need);
+            if (needs.Count == 0) continue;
+            item.Prerequisites = needs.ToArray();
             EditorUtility.SetDirty(item);
         }
         if (count > 0) made.Add($"{count} research items in {ItemFolder}");

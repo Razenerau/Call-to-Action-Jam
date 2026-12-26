@@ -185,6 +185,7 @@ public class CityManager : MonoBehaviour
         GhostTownAmbience.Create(this, _runner.gameObject);
         GameManager.UpgradeBought += OnUpgradeBought;
         ResearchTree.Completed += OnResearchDone;
+        ResearchTree.PigeonPlaced += OnPigeonPlaced;
     }
 
 #if UNITY_EDITOR
@@ -205,6 +206,7 @@ public class CityManager : MonoBehaviour
     {
         GameManager.UpgradeBought -= OnUpgradeBought;
         ResearchTree.Completed -= OnResearchDone;
+        ResearchTree.PigeonPlaced -= OnPigeonPlaced;
         if (_runner != null && _runner != SceneRunner) Destroy(_runner.gameObject);
         _runner = null;
         _duplicate = true;
@@ -218,6 +220,7 @@ public class CityManager : MonoBehaviour
         if (_duplicate) return;
         GameManager.UpgradeBought -= OnUpgradeBought;
         ResearchTree.Completed -= OnResearchDone;
+        ResearchTree.PigeonPlaced -= OnPigeonPlaced;
         if (_runner != null && _runner != SceneRunner) Destroy(_runner.gameObject);
         if (Instance == this) Instance = null;
     }
@@ -263,6 +266,38 @@ public class CityManager : MonoBehaviour
     {
         if (_duplicate || item == null || item.Effect != ResearchEffect.DeployDrones || _cityUnlocked) return;
         UnlockCity($"Your pigeon drones reached {(Model != null ? Model.CityName : "the city")}.\nTap City at the bottom to go there.");
+    }
+
+    // With First Pigeon Opens Its Area: the first pigeon's area becomes the one open area (in place of the one
+    // that was open quietly for the clicker's humans), and you're moved there. Games that already have several
+    // areas open keep them.
+    private void OnPigeonPlaced(Vector2 at)
+    {
+        if (_duplicate || Model == null || Street == null) return;
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree == null || !tree.FirstPigeonOpensItsArea || tree.PlacedPigeons.Count != 1 || Model.UnlockedCount > 1) return;
+        int to = Street.DistrictAt(at.x, at.y);
+        if (to < 0 || to >= Model.Districts.Count) return;
+        if (!Model.Districts[to].Unlocked)
+        {
+            int from = Model.Districts.FindIndex(d => d.Unlocked);
+            if (from >= 0) Model.MoveFirstArea(from, to);
+            else
+            {
+                // Nothing open at all: this one opens with the cheapest cost.
+                int cheapest = 0;
+                for (int i = 1; i < Model.Districts.Count; i++)
+                    if (Model.Districts[i].UnlockAt < Model.Districts[cheapest].UnlockAt) cheapest = i;
+                if (cheapest != to)
+                {
+                    Model.Districts[cheapest].Unlocked = true;
+                    Model.MoveFirstArea(cheapest, to);
+                }
+                else Model.UpdateUnlocks(double.MaxValue, 1, d => d == to);
+            }
+        }
+        if (View != null && View.Street != null) View.Street.MovePlayerTo(at);
+        SaveGame.SaveSoon();
     }
 
     private void UnlockCity(string message)
@@ -334,6 +369,18 @@ public class CityManager : MonoBehaviour
     }
 
     // A few seconds after Key Loggers: a group of humans protests in the starting district.
+    // A game saved after Deploy Drones I but before the first pigeon was placed: the big map opens again to place
+    // it, and the first protest comes near it, as when Deploy Drones I was done.
+    private IEnumerator ResumeFirstPigeon()
+    {
+        while (!IsReady || _loading || ResearchTree.Instance == null) yield return null;
+        yield return null;
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree.PlacedPigeons.Count > 0) yield break;
+        Run(FirstProtest());
+        if (tree.OpenMapForFirstPigeon && tree.PigeonsToPlace > 0) Run(OpenMapToPlacePigeon());
+    }
+
     private IEnumerator FirstProtest()
     {
         float wait = FirstProtestDelay;
@@ -382,6 +429,7 @@ public class CityManager : MonoBehaviour
         {
             _cityUnlocked = saved.CityUnlocked;
             if (saved.HasCity && Campaign) _restore = saved;
+            if (_cityUnlocked && LockCityUntilUpgrade) Run(ResumeFirstPigeon());
         }
 
         View = CityView.Create(this);
@@ -765,9 +813,21 @@ public class CityManager : MonoBehaviour
         bool restored = RestoreDistricts();
         _savedProtesters = restored && saved.Protesters != null && saved.Protesters.Count > 0 ? saved.Protesters : null;
         _savedUprisingActive = restored && saved.UprisingActive;
-        // The starting district, quietly (only when none is open: a loaded game keeps its own open areas, and
-        // later areas open in Tick, with a pigeon in them).
-        if (Model.UnlockedCount == 0) Model.UpdateUnlocks(TotalDataMined(), 1);
+        // With First Pigeon Opens Its Area: no area is open until the first pigeon is placed (its area opens then).
+        // An older save with only its untouched starting area open and no pigeon yet closes it again.
+        // Otherwise the starting district opens quietly (only when none is open: a loaded game keeps its own open
+        // areas, and later areas open in Tick, with a pigeon in them).
+        ResearchTree tree = ResearchTree.Instance != null ? ResearchTree.Instance : FindObjectOfType<ResearchTree>(true);
+        bool pigeonsHere = restored && saved.Pigeons != null && saved.Pigeons.Count > 0;
+        if (tree != null && tree.FirstPigeonOpensItsArea && tree.AreasNeedAPigeon && !pigeonsHere)
+        {
+            if (Model.UnlockedCount == 1)
+            {
+                CityDistrict open = Model.Districts.Find(d => d.Unlocked);
+                if (open.Alive >= open.Population) open.Unlocked = false;
+            }
+        }
+        else if (Model.UnlockedCount == 0) Model.UpdateUnlocks(TotalDataMined(), 1);
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
         // An uprising that was already dealt with doesn't start again after a restart.

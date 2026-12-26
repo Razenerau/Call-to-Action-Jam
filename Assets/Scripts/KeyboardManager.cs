@@ -42,6 +42,17 @@ public class KeyboardManager : MonoBehaviour
     public float HoldTickStartVolume = 0.3f, HoldTickVolumeStep = 0.02f;
     private float _tickPitch = -1f, _tickVolume, _tickTimer;
 
+    [Header("Double letters")]
+    [Tooltip("The same letter again right after typing it correctly: this many times the data, plus as much again " +
+             "for each more in a row (3x, 6x, 9x...).")]
+    public float DoubleLetterMultiplier = 3f;
+    public AudioClip DoubleLetterSound;
+    public float DoubleLetterVolume = 1f;
+    [Tooltip("Pitch of the first double letter, and how much higher each one more in a row is.")]
+    public float DoubleLetterPitch = 1f, DoubleLetterPitchStep = 0.12f;
+    private string _lastRight;
+    private int _sameInRow;
+
     // A captcha (or anything else) can take the keys for itself: return true when it used the key.
     public static System.Func<string, bool> KeyCatcher;
     // While true the streak timer stands still (a captcha is open).
@@ -122,6 +133,7 @@ public class KeyboardManager : MonoBehaviour
     private void OnValidate()
     {
         if (SoundManager.FillClip(ref HoldTickSound, "Assets/SFX/Typing/Hold Button Tick.mp3")) SoundManager.MarkChanged(this);
+        if (SoundManager.FillClip(ref DoubleLetterSound, "Assets/SFX/Typing/Double Letter.mp3")) SoundManager.MarkChanged(this);
         if (SoundManager.FillClip(ref TierDownSound, DefaultTierDownSoundPath)) SoundManager.MarkChanged(this);
         if (TierUpSound != null && MaxTierUpSound != null) return;
         AudioClip clip = UnityEditor.AssetDatabase.LoadAssetAtPath<AudioClip>(DefaultTierUpSoundPath);
@@ -215,6 +227,8 @@ public class KeyboardManager : MonoBehaviour
         }
         else
         {
+            _lastRight = null;
+            _sameInRow = 0;
             StartCoroutine(WrongLetter());
             SoundManager.PlaySound(SoundType.WRONG);
             if (_streak.RegisterWrong() > 0) OnStreakLost();
@@ -228,6 +242,15 @@ public class KeyboardManager : MonoBehaviour
     private void Correct(double times)
     {
         _rightKeys++;
+        // The same letter as the one just typed right: 3x, then 6x, 9x... with a rising sound.
+        if (TargetLetter == _lastRight)
+        {
+            _sameInRow++;
+            times *= DoubleLetterMultiplier * _sameInRow;
+            SoundManager.PlayClip(DoubleLetterSound, DoubleLetterVolume, DoubleLetterPitch + DoubleLetterPitchStep * (_sameInRow - 1), "Double Letter");
+        }
+        else _sameInRow = 0;
+        _lastRight = TargetLetter;
         bool tierUp = _streak.RegisterCorrect();
         if (CanFreeze && !_streak.Frozen && _streak.Count > 0 && _streak.TimeFraction >= 0.999f && Time.time >= _freezeReadyAt)
             _streak.Freeze(StreakFreezeSeconds);

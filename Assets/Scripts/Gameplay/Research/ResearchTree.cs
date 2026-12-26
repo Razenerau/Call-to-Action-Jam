@@ -34,7 +34,9 @@ public class ResearchTree : MonoBehaviour
     public float PigeonsPerDistrict = 3f;
     [Tooltip("How far (meters) a placed pigeon spots protests, by Deploy Drones level: the first entry is for none " +
              "done, the second for Deploy Drones I, then II, III, IV and V.")]
-    public float[] SpotRadiusByDronesLevel = { 0f, 0f, 25f, 35f, 50f, 50f };
+    public float[] SpotRadiusByDronesLevel = { 0f, 15f, 25f, 35f, 50f, 50f };
+    // Settings that changed after the scene was saved are brought up to date once (see UpgradeSettings).
+    [SerializeField, HideInInspector] private int _settingsVersion;
     [Tooltip("Protests this close to you (meters) show on the maps too.")]
     public float PlayerSpotRadius = 50f;
     [Tooltip("On: pigeons go in open areas and in locked areas right next to one. Off: open areas only.")]
@@ -42,6 +44,9 @@ public class ResearchTree : MonoBehaviour
     [Tooltip("On: the first pigeon can only go in an open area (the first protest starts near it, on an open area's pavement). " +
              "Later pigeons follow Place Next To Open Areas.")]
     public bool FirstPigeonInOpenArea = true;
+    [Tooltip("On: the first pigeon can go anywhere, and its area becomes the one open area (you're moved there). " +
+             "Games that already have several areas open keep them. Off: First Pigeon In Open Area decides.")]
+    public bool FirstPigeonOpensItsArea = true;
     [Tooltip("An area opens only once a pigeon is placed in it and its data amount is mined (the first area is open " +
              "for free). Off: areas open with data alone.")]
     public bool AreasNeedAPigeon = true;
@@ -52,7 +57,7 @@ public class ResearchTree : MonoBehaviour
     [Tooltip("Data per second each placed pigeon mines (bytes).")]
     public double PigeonBytesPerSecond = 1;
     [Tooltip("Size of a placed pigeon on the big map (canvas units). Small enough for its spotting circle to show around it.")]
-    public float PlacedPigeonIconSize = 44f;
+    public float PlacedPigeonIconSize = 22f;
     public Color SpotAreaColor = new Color(0.3f, 0.85f, 1f, 0.18f);
 
     [Header("Takeover III")]
@@ -337,6 +342,26 @@ public class ResearchTree : MonoBehaviour
     private void Awake()
     {
         if (Instance == null || Instance == this) Instance = this;
+        UpgradeSettings();
+    }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (UpgradeSettings()) SoundManager.MarkChanged(this);
+    }
+#endif
+
+    // Version 1: Deploy Drones I pigeons see 15 m (they saw nothing before). Version 2: placed pigeons are
+    // drawn smaller on the big map, so their 15 m circle shows around them. True when something changed.
+    private bool UpgradeSettings()
+    {
+        if (_settingsVersion >= 2) return false;
+        if (_settingsVersion < 1 && SpotRadiusByDronesLevel != null && SpotRadiusByDronesLevel.Length > 1 && SpotRadiusByDronesLevel[1] <= 0f)
+            SpotRadiusByDronesLevel[1] = 15f;
+        if (_settingsVersion < 2 && Mathf.Approximately(PlacedPigeonIconSize, 44f)) PlacedPigeonIconSize = 22f;
+        _settingsVersion = 2;
+        return true;
     }
 
     private void OnDestroy()
