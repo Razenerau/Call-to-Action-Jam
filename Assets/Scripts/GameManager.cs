@@ -102,6 +102,7 @@ public class GameManager : MonoBehaviour {
         
         // Ensure player starts on the main game screen, not the upgrade menu
         _codeUpgradeCanvas.SetActive(false);
+        if (_AIUpgradeCanvas != null) _AIUpgradeCanvas.SetActive(false);
         MainGameCanvas.SetActive(true);
         
         // Fetch the component and create all upgrade buttons on startup
@@ -744,8 +745,16 @@ public class GameManager : MonoBehaviour {
         if (placed != null && placed.ignoreLayout) return;   // done already
         panel.SetAsFirstSibling();
         IgnoreLayout(panel);
+        // Its size in the scene. A grid on the list may have squeezed it into an upgrade card's cell already: then
+        // it gets the width of the list (less a margin) and the line's height instead.
         Vector2 size = panel.rect.size;
-        if (size.x < 10f || size.y < 10f) size = new Vector2(800f, PigeonsActiveHeight);
+        var grid = content.GetComponent<UnityEngine.UI.GridLayoutGroup>();
+        bool squeezed = grid != null && grid.enabled && Vector2.Distance(size, grid.cellSize) < 1f;
+        if (squeezed || size.x < 10f || size.y < 10f)
+        {
+            float width = ((RectTransform)content).rect.width;
+            size = new Vector2(width > 100f ? Mathf.Min(825f, width - 40f) : 800f, Mathf.Max(PigeonsActiveHeight, 131f));
+        }
         panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 1f);
         panel.pivot = new Vector2(0.5f, 1f);
         panel.sizeDelta = size;
