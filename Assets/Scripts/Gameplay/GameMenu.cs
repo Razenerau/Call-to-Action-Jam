@@ -85,6 +85,7 @@ public class GameMenu : MonoBehaviour
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = gameScaler != null ? gameScaler.referenceResolution : new Vector2(1080f, 1920f);
             scaler.matchWidthOrHeight = gameScaler != null ? gameScaler.matchWidthOrHeight : 0.5f;
+            scaler.screenMatchMode = gameScaler != null ? gameScaler.screenMatchMode : CanvasScaler.ScreenMatchMode.Expand;
         }
         canvas.overrideSorting = true;
         canvas.sortingOrder = 2000;
@@ -181,7 +182,15 @@ public class GameMenu : MonoBehaviour
             SetEffects(SoundManager.EffectsVolume);
         }
         _menuButton.onClick.AddListener(() => Show(true));
-        if (_closeArea != null) _closeArea.onClick.AddListener(() => Show(false));
+        if (_closeArea != null)
+        {
+            // Only a tap on the dim area itself closes the menu: taps (and slider drags) inside the window would
+            // otherwise reach the dim's Button too, since the window is its child.
+            _closeArea.enabled = false;
+            BackdropClick backdrop = _closeArea.GetComponent<BackdropClick>();
+            if (backdrop == null) backdrop = _closeArea.gameObject.AddComponent<BackdropClick>();
+            backdrop.Clicked = () => Show(false);
+        }
         if (_resume != null) _resume.onClick.AddListener(() => Show(false));
         if (_mainMenu != null) _mainMenu.onClick.AddListener(GoToTitle);
         if (_erase != null) _erase.onClick.AddListener(() => { if (_confirm != null) _confirm.gameObject.SetActive(true); });
