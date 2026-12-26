@@ -93,8 +93,19 @@ public class KeyboardManager : MonoBehaviour
     [Tooltip("Longer Streak V: when the timer bar is full, the streak freezes for this many seconds; any key mines data.")]
     public float StreakFreezeSeconds = 15f;
     [Tooltip("...and can freeze again only this many seconds after the last freeze ended.")]
-    public float StreakFreezeCooldown = 60f;
+    public float StreakFreezeCooldown = 45f;
     private float _freezeReadyAt;
+    // Settings that changed after the scene was saved are brought up to date once (see UpgradeSettings).
+    [SerializeField, HideInInspector] private int _settingsVersion;
+
+    // Version 1: the wait between ANY KEY bonuses went from 60 to 45 seconds. True when something changed.
+    private bool UpgradeSettings()
+    {
+        if (_settingsVersion >= 1) return false;
+        if (Mathf.Approximately(StreakFreezeCooldown, 60f)) StreakFreezeCooldown = 45f;
+        _settingsVersion = 1;
+        return true;
+    }
 
     [Header("Streak timer")]
     [Tooltip("Seconds each correct key adds to the streak timer.")]
@@ -161,6 +172,7 @@ public class KeyboardManager : MonoBehaviour
 
     private void OnValidate()
     {
+        if (UpgradeSettings()) SoundManager.MarkChanged(this);
         if (SoundManager.FillClip(ref HoldTickSound, "Assets/SFX/Typing/Hold Button Tick.mp3")) SoundManager.MarkChanged(this);
         if (SoundManager.FillClip(ref DoubleLetterSound, "Assets/SFX/Typing/Double Letter.mp3")) SoundManager.MarkChanged(this);
         if (SoundManager.FillClip(ref TierDownSound, DefaultTierDownSoundPath)) SoundManager.MarkChanged(this);
@@ -180,6 +192,7 @@ public class KeyboardManager : MonoBehaviour
 
     private void Awake()
     {
+        UpgradeSettings();
         // Enforce the Singleton pattern so there is only ever one GameManager
         if (Instance == null)
         {
