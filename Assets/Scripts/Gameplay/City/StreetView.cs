@@ -41,6 +41,10 @@ public class StreetView : MonoBehaviour
         [Tooltip("The pigeons that came with the map (3 per area). Off: only the pigeons you place are on the streets, " +
                  "as kill spots and teleport points.")]
         public bool PremadePigeons = false;
+        [Tooltip("Emptied areas turn all gray on the streets (Resources/Shaders/UI Gray Behind). The color tints the gray; " +
+                 "its alpha is how gray (1 = no color left). Off: they're only dimmed, as before.")]
+        public bool GhostTownsGray = true;
+        public Color GhostTownGray = new Color(0.85f, 0.85f, 0.88f, 1f);
         [Tooltip("Draw the streets with the tiles of Assets/Resources/Art/City Tiles (Rule Tiles, animated water and grass). " +
                  "Off, or without that set: they're painted as before. Takes effect in the next city.")]
         public bool UseCityTiles = true;
@@ -560,13 +564,31 @@ public class StreetView : MonoBehaviour
     }
 
     // Locked districts are fogged; emptied ones are dim and have no kill spots left.
+    // Turns what's behind the fog of an emptied area gray.
+    private static Material _grayMaterial;
+    private static bool _grayLoaded;
+    private static Material GrayMaterial
+    {
+        get
+        {
+            if (_grayLoaded) return _grayMaterial;
+            _grayLoaded = true;
+            Shader shader = Resources.Load<Shader>("Shaders/UI Gray Behind");
+            if (shader != null && shader.isSupported) _grayMaterial = new Material(shader) { name = "Ghost Town Gray (runtime)" };
+            return _grayMaterial;
+        }
+    }
+
     public void RefreshDistricts()
     {
         if (_map == null || _city.Model == null) return;
         for (int d = 0; d < _fog.Count && d < _city.Model.Districts.Count; d++)
         {
             CityDistrict district = _city.Model.Districts[d];
+            bool gray = district.Unlocked && district.IsGhostTown && Config.GhostTownsGray && GrayMaterial != null;
+            _fog[d].material = gray ? GrayMaterial : null;
             _fog[d].color = !district.Unlocked ? new Color(0.08f, 0.08f, 0.12f, 0.88f)
+                : gray ? Config.GhostTownGray
                 : district.IsGhostTown ? new Color(0.05f, 0.05f, 0.15f, 0.35f) : Color.clear;
         }
         foreach (Chunk c in _chunks.Values)

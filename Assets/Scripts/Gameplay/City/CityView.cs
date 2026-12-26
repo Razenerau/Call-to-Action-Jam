@@ -41,6 +41,14 @@ public class CityView : MonoBehaviour
         public float MinimapRadius = 80f;
         [Tooltip("Canvas units per meter on the big map (takes effect in the next city).")]
         public float BigMapScale = 1.6f;
+        [Tooltip("With the research tree: what no placed pigeon sees, and you don't either, is grayed out on the round minimap.")]
+        public bool SightFogOnMinimap = true;
+        [Tooltip("The same on the big map.")]
+        public bool SightFogOnBigMap = true;
+        [Tooltip("The gray over what nobody sees (its see-through-ness too).")]
+        public Color SightFogColor = new Color(0.42f, 0.42f, 0.45f, 0.72f);
+        [Tooltip("Meters per pixel of the gray (bigger: blockier edges, less work).")]
+        [Range(1f, 8f)] public float SightFogMetersPerPixel = 3f;
 
         [Header("Phone")]
         [Tooltip("Share of the phone screen used by the joystick and buttons at the bottom. Not used while the phone is in the scene: resize City View and City Controller there.")]
@@ -825,6 +833,7 @@ public class CityView : MonoBehaviour
         var ground = NewLayer("Ground").gameObject.AddComponent<RawImage>();
         ground.texture = _mapTexture;
         ground.raycastTarget = false;
+        BuildSightFog(street);
         _labelLayer = NewLayer("District Names");
         _droneLayer = NewLayer("Placed Pigeons");
         _pigeonLayer = NewLayer("Teleport Pigeons");
@@ -1010,6 +1019,7 @@ public class CityView : MonoBehaviour
         float size = _city.Street.Size;
         float r = MinimapRadius;
         _minimapImage.uvRect = new Rect((p.x - r) / size, (p.y - r) / size, 2f * r / size, 2f * r / size);
+        UpdateSightFog(p);
 
         _street.GetProtesters(_protesters);
         // With the research tree, only protests close to you or to a placed pigeon show. The areas with
@@ -1204,7 +1214,7 @@ public class CityView : MonoBehaviour
                 ShowToast("Nobody lives there: pick another spot");
                 return;
             }
-            PickPlace(meters);
+            PickPlace(FreeSpotNear(meters, i => i == d || IsFirstPigeonArea(i)));
             return;
         }
         bool first = tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0;
@@ -1218,8 +1228,59 @@ public class CityView : MonoBehaviour
             ShowToast("Pigeons go in open areas, or right next to one");
             return;
         }
-        PickPlace(meters);
+        PickPlace(FreeSpotNear(meters, CanPlaceIn));
     }
+
+    private bool IsFirstPigeonArea(int d) =>
+        _city.Model != null && d >= 0 && d < _city.Model.Districts.Count && _city.Model.Districts[d].Population > 0;
+
+    // A pigeon dropped on a building, a road (cars), a tree, a parked car, a kill spot or another pigeon goes to
+    // the nearest free spot of pavement or grass instead, in an area it may go in.
+    private Vector2 FreeSpotNear(Vector2 meters, System.Func<int, bool> areaOk)
+    {
+        StreetMap street = _city.Street;
+        if (street == null) return meters;
+        int x0 = Mathf.FloorToInt(meters.x), y0 = Mathf.FloorToInt(meters.y);
+        // Only the kill spots and pigeons close by are checked.
+        _nearThings.Clear();
+        bool premade = _street != null && _street.Config.PremadePigeons;
+        foreach (StreetSpot spot in street.Spots)
+            if ((spot.Type != CityMapGenerator.KillPigeon || premade) && Mathf.Abs(spot.X - meters.x) < 66f && Mathf.Abs(spot.Y - meters.y) < 66f)
+                _nearThings.Add(new Vector3(spot.X, spot.Y, 3f));
+        if (ResearchTree.Instance != null)
+            foreach (Vector2 other in ResearchTree.Instance.PlacedPigeons) _nearThings.Add(new Vector3(other.x, other.y, 4f));
+        if (FreeForPigeon(street, x0, y0, areaOk)) return meters;
+        for (int r = 1; r <= 60; r++)
+        {
+            float best = float.MaxValue;
+            Vector2 found = meters;
+            for (int dy = -r; dy <= r; dy++)
+                for (int dx = -r; dx <= r; dx++)
+                {
+                    if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != r || !FreeForPigeon(street, x0 + dx, y0 + dy, areaOk)) continue;
+                    Vector2 p = new Vector2(x0 + dx + 0.5f, y0 + dy + 0.5f);
+                    float dist = (p - meters).sqrMagnitude;
+                    if (dist < best) { best = dist; found = p; }
+                }
+            if (best < float.MaxValue) return found;
+        }
+        return meters;
+    }
+
+    private bool FreeForPigeon(StreetMap street, int x, int y, System.Func<int, bool> areaOk)
+    {
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (!street.IsFootpath(x + dx, y + dy)) return false;
+        Vector2 p = new Vector2(x + 0.5f, y + 0.5f);
+        if (!areaOk(street.DistrictAt(p.x, p.y))) return false;
+        foreach (Vector3 t in _nearThings)
+            if (Mathf.Abs(t.x - p.x) < t.z && Mathf.Abs(t.y - p.y) < t.z) return false;
+        return true;
+    }
+
+    // Kill spots (x, y, how close a pigeon may get) near the spot being checked.
+    private readonly List<Vector3> _nearThings = new List<Vector3>();
 
     private void PickPlace(Vector2 meters)
     {
@@ -2048,6 +2109,101 @@ public class CityView : MonoBehaviour
         }
         return frame;
     }
+
+    #region Sight fog
+
+    // What no placed pigeon sees, and you don't either, grayed out on the maps: a small picture, repainted a few
+    // times a second, over the map picture on both maps.
+    private Texture2D _fogTexture;
+    private Color32[] _fogPixels;
+    private RawImage _miniFog, _bigFog;
+    private float _fogNext;
+    private string _fogState;
+
+    private void BuildSightFog(StreetMap street)
+    {
+        if (_fogTexture != null) Destroy(_fogTexture);
+        _fogTexture = null;
+        _fogState = null;
+        bool on = ResearchTree.Instance != null && (Config.SightFogOnMinimap || Config.SightFogOnBigMap);
+        if (_miniFog == null && _minimapImage != null)
+        {
+            Transform found = _minimapImage.transform.parent.Find("Sight Fog");
+            _miniFog = found != null ? found.GetComponent<RawImage>() : null;
+            if (_miniFog == null)
+            {
+                RectTransform rt = NewRect(_minimapImage.transform.parent, "Sight Fog");
+                rt.SetSiblingIndex(_minimapImage.transform.GetSiblingIndex() + 1);
+                Stretch(rt);
+                _miniFog = rt.gameObject.AddComponent<RawImage>();
+                _miniFog.raycastTarget = false;
+            }
+        }
+        _bigFog = NewLayer("Sight Fog").gameObject.AddComponent<RawImage>();
+        _bigFog.raycastTarget = false;
+        if (!on)
+        {
+            if (_miniFog != null) _miniFog.enabled = false;
+            _bigFog.enabled = false;
+            return;
+        }
+        int n = Mathf.Max(8, Mathf.CeilToInt(street.Size / Mathf.Max(1f, Config.SightFogMetersPerPixel)));
+        _fogTexture = new Texture2D(n, n, TextureFormat.RGBA32, false)
+        {
+            filterMode = FilterMode.Bilinear,
+            wrapMode = TextureWrapMode.Clamp,
+            name = "Sight Fog"
+        };
+        _fogPixels = new Color32[n * n];
+        if (_miniFog != null) { _miniFog.texture = _fogTexture; _miniFog.enabled = Config.SightFogOnMinimap; }
+        _bigFog.texture = _fogTexture;
+        _bigFog.enabled = Config.SightFogOnBigMap;
+        _fogNext = 0f;
+    }
+
+    private void UpdateSightFog(Vector2 player)
+    {
+        if (_fogTexture == null || _city.Street == null) return;
+        if (_miniFog != null) _miniFog.uvRect = _minimapImage.uvRect;
+        ResearchTree tree = ResearchTree.Instance;
+        if (tree == null) return;
+        float pigeonR = tree.SpotRadius, playerR = tree.PlayerSpotRadius;
+        string state = tree.PlacedPigeons.Count + "/" + pigeonR + "/" + playerR;
+        if (state == _fogState && Time.unscaledTime < _fogNext) return;
+        _fogState = state;
+        _fogNext = Time.unscaledTime + 0.2f;
+
+        int n = _fogTexture.width;
+        float mpp = _city.Street.Size / (float)n;
+        Color32 fog = Config.SightFogColor;
+        for (int i = 0; i < _fogPixels.Length; i++) _fogPixels[i] = fog;
+        ClearCircle(player, playerR, mpp, n, fog);
+        if (pigeonR > 0f)
+            foreach (Vector2 p in tree.PlacedPigeons) ClearCircle(p, pigeonR, mpp, n, fog);
+        _fogTexture.SetPixels32(_fogPixels);
+        _fogTexture.Apply(false);
+    }
+
+    // Clears the gray inside a circle (meters), with a soft edge a pixel wide.
+    private void ClearCircle(Vector2 at, float radius, float mpp, int n, Color32 fog)
+    {
+        if (radius <= 0f) return;
+        float cx = at.x / mpp, cy = at.y / mpp, r = radius / mpp;
+        int x0 = Mathf.Max(0, Mathf.FloorToInt(cx - r - 1)), x1 = Mathf.Min(n - 1, Mathf.CeilToInt(cx + r + 1));
+        int y0 = Mathf.Max(0, Mathf.FloorToInt(cy - r - 1)), y1 = Mathf.Min(n - 1, Mathf.CeilToInt(cy + r + 1));
+        for (int y = y0; y <= y1; y++)
+            for (int x = x0; x <= x1; x++)
+            {
+                float dx = x + 0.5f - cx, dy = y + 0.5f - cy;
+                float edge = Mathf.Sqrt(dx * dx + dy * dy) - r;   // < 0 inside
+                if (edge >= 1f) continue;
+                int i = y * n + x;
+                byte a = (byte)(fog.a * Mathf.Clamp01(edge));
+                if (a < _fogPixels[i].a) _fogPixels[i].a = a;
+            }
+    }
+
+    #endregion
 
     private RectTransform NewLayer(string name)
     {

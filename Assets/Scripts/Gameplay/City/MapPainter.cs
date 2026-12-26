@@ -74,8 +74,16 @@ public static class MapPainter
                (py > 0 && img.Kind[(py - 1) * n + px] != k) || (py < n - 1 && img.Kind[(py + 1) * n + px] != k);
     }
 
+    // The same color in gray (emptied districts are all gray), a little darker.
+    public static uint Gray(uint c)
+    {
+        double lum = 0.3 * ((c >> 16) & 0xFF) + 0.59 * ((c >> 8) & 0xFF) + 0.11 * (c & 0xFF);
+        uint g = (uint)Math.Min(255.0, lum * 0.85);
+        return (c & 0xFF000000u) | (g << 16) | (g << 8) | g;
+    }
+
     // Draws the map as the player knows it into output (0xAARRGGBB per pixel).
-    // unlocked/ghost: per district. Emptied districts (ghost towns) are drawn dim.
+    // unlocked/ghost: per district. Emptied districts (ghost towns) are drawn in gray.
     public static void Compose(MapImage img, StreetMap s, IList<bool> unlocked, IList<bool> ghost, uint[] output)
     {
         int n = img.Size;
@@ -118,7 +126,7 @@ public static class MapPainter
                 else if (known)
                 {
                     c = img.Color[i];
-                    if (d < ghost.Count && ghost[d]) c = CityMapGenerator.Mix(c, 0x10122A, 0.5);
+                    if (d < ghost.Count && ghost[d]) c = Gray(c);
                     // A light line where the unlocked area ends.
                     if (Neighbor(img, px, py, unlocked) ) c = CityMapGenerator.Mix(c, 0xFFFFFF, 0.45);
                 }
