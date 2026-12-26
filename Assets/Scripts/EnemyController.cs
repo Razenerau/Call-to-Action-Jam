@@ -338,6 +338,7 @@ public class EnemyController : MonoBehaviour
             if (refund > 0) SpawnFloatingText(killPosition, refund, RefundTextColor, "+");
             // It was one of the city's humans: one fewer in its district.
             if (drag.District >= 0 && CityManager.Instance != null) CityManager.Instance.Model.Kill(drag.District, true);
+            else GameStats.Killed(true);
             drag.District = -1;
             drag.ResetForPool();
         }

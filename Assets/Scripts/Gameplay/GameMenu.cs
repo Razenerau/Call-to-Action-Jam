@@ -22,6 +22,8 @@ public class GameMenu : MonoBehaviour
     [SerializeField] private TextMeshProUGUI _volumeText;
     [SerializeField] private Slider _effects;
     [SerializeField] private TextMeshProUGUI _effectsText;
+    [SerializeField] private Button _leaderboardButton;
+    [SerializeField] private LeaderboardWindow _leaderboard;
 
     [Tooltip("The game stands still while the menu is open (the streak, captchas, protests and income wait).")]
     public bool PauseWhileOpen = true;
@@ -135,7 +137,38 @@ public class GameMenu : MonoBehaviour
 
         _confirm.gameObject.SetActive(false);
         AddEffectsSlider();
+        AddLeaderboard();
         _panel.gameObject.SetActive(false);
+    }
+
+    // The LEADERBOARD button, under Erase Progress, and the leaderboard window it opens (added to menus made
+    // before it existed). True if anything was made.
+    public bool AddLeaderboard()
+    {
+        bool made = false;
+        if (_font == null && _volumeText != null) _font = _volumeText.font;
+        if (_leaderboardButton == null && _erase != null)
+        {
+            var erase = (RectTransform)_erase.transform;
+            var window = (RectTransform)erase.parent;
+            _leaderboardButton = Place(MakeButton(window, "Leaderboard", "LEADERBOARD", new Color(0.55f, 0.4f, 0.1f), erase.sizeDelta, 40f),
+                                       erase.anchoredPosition - new Vector2(0f, erase.sizeDelta.y + 30f));
+            var button = (RectTransform)_leaderboardButton.transform;
+            float need = -(button.anchoredPosition.y - button.sizeDelta.y / 2f) + 50f;
+            if (window.sizeDelta.y / 2f < need)
+            {
+                window.sizeDelta = new Vector2(window.sizeDelta.x, need * 2f);
+                Transform edge = window.parent != null ? window.parent.Find(window.name + " Edge") : null;
+                if (edge is RectTransform e) e.sizeDelta = window.sizeDelta + new Vector2(12f, 12f);
+            }
+            made = true;
+        }
+        if (_leaderboard == null)
+        {
+            _leaderboard = LeaderboardWindow.Build((RectTransform)transform, _font);
+            made = true;
+        }
+        return made;
     }
 
     // The sound effects slider, under the volume slider (added to menus made before it existed). True if made.
@@ -175,6 +208,9 @@ public class GameMenu : MonoBehaviour
         if (_wired || _menuButton == null) return;
         _wired = true;
         AddEffectsSlider();
+        AddLeaderboard();
+        if (_leaderboardButton != null && _leaderboard != null) _leaderboardButton.onClick.AddListener(_leaderboard.Open);
+        if (_leaderboard != null) _leaderboard.gameObject.SetActive(false);
         if (_effects != null)
         {
             _effects.SetValueWithoutNotify(SoundManager.EffectsVolume);
@@ -218,6 +254,7 @@ public class GameMenu : MonoBehaviour
         }
         else if (!on) Unpause();
         if (!on && _confirm != null) _confirm.gameObject.SetActive(false);
+        if (!on && _leaderboard != null) _leaderboard.Close();
         else if (_volume != null) _volume.SetValueWithoutNotify(AudioListener.volume);
     }
 
@@ -255,6 +292,7 @@ public class GameMenu : MonoBehaviour
     private void EraseProgress()
     {
         SaveGame.Delete();
+        GameStats.ResetProgress();
         if (GameManager.instance != null) GameManager.instance.SaveProgress = false; // no autosave on the way out
         _paused = false;
         Time.timeScale = 1f;

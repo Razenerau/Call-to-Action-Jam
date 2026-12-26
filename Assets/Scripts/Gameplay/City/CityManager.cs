@@ -377,7 +377,13 @@ public class CityManager : MonoBehaviour
         while (!IsReady || _loading || ResearchTree.Instance == null) yield return null;
         yield return null;
         ResearchTree tree = ResearchTree.Instance;
-        if (tree.PlacedPigeons.Count > 0) yield break;
+        if (tree.PlacedPigeons.Count > 0)
+        {
+            // The first pigeon is out but protests weren't allowed yet (under 25 KB mined, no Deploy Drones II),
+            // so the first protest hasn't come: it still comes near that pigeon once they are.
+            if (!ProtestsAllowed) Run(FirstProtest());
+            yield break;
+        }
         Run(FirstProtest());
         if (tree.OpenMapForFirstPigeon && tree.PigeonsToPlace > 0) Run(OpenMapToPlacePigeon());
     }

@@ -151,6 +151,16 @@ public class KeyboardManager : MonoBehaviour
     public bool ComputerKeyboardToo = true;
     // True on a computer (the editor and desktop browsers), false on phones and tablets.
     public static bool ComputerKeysWork => !Application.isMobilePlatform;
+    // A text field has the keyboard (the leaderboard username, the developer panel's boxes).
+    public static bool TypingInField
+    {
+        get
+        {
+            var events = UnityEngine.EventSystems.EventSystem.current;
+            GameObject selected = events != null ? events.currentSelectedGameObject : null;
+            return selected != null && selected.TryGetComponent(out TMP_InputField field) && field.isFocused;
+        }
+    }
 
     [Header("Streak tier sounds")]
     [Tooltip("Played when reaching tiers 1 to 5 (streak 10 to 75).")]
@@ -253,10 +263,7 @@ public class KeyboardManager : MonoBehaviour
     private void ReadComputerKeys()
     {
         if (!ComputerKeyboardToo || !ComputerKeysWork || Letters == null) return;
-        // Typing in a text field (the developer panel) isn't playing.
-        GameObject selected = UnityEngine.EventSystems.EventSystem.current != null
-            ? UnityEngine.EventSystems.EventSystem.current.currentSelectedGameObject : null;
-        if (selected != null && selected.GetComponent<TMP_InputField>() != null) return;
+        if (TypingInField) return;   // typing in a text field (a username, the developer panel) isn't playing
         bool canType = KeyCatcher == null && Time.timeScale > 0f && !ResearchCompleteWindow.Showing;
         for (int i = 0; i < 26; i++)
         {
@@ -320,7 +327,9 @@ public class KeyboardManager : MonoBehaviour
             _sameInRow = 0;
             StartCoroutine(WrongLetter());
             SoundManager.PlaySound(SoundType.WRONG);
-            if (_streak.RegisterWrong() > 0) OnStreakLost();
+            int lost = _streak.RegisterWrong();
+            GameStats.StreakEnded(lost, "wrong");
+            if (lost > 0) OnStreakLost();
             if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
         }
 
@@ -328,21 +337,28 @@ public class KeyboardManager : MonoBehaviour
     }
 
     // A right key: the streak goes up and `times` keys' worth of data is mined.
-    private void Correct(double times)
+    private void Correct(double times, bool held = false)
     {
         _rightKeys++;
+        double doubleLetter = 1.0;
         // The same letter as the one just typed right: 3x, then 6x, 9x... with a rising sound.
         if (TargetLetter == _lastRight)
         {
             _sameInRow++;
-            times *= DoubleLetterMultiplier * _sameInRow;
+            doubleLetter = DoubleLetterMultiplier * _sameInRow;
+            times *= doubleLetter;
             SoundManager.PlayClip(DoubleLetterSound, DoubleLetterVolume, DoubleLetterPitch + DoubleLetterPitchStep * (_sameInRow - 1), "Double Letter");
         }
         else _sameInRow = 0;
         _lastRight = TargetLetter;
         bool tierUp = _streak.RegisterCorrect();
+        // The statistics: the streak, how fast, and everything multiplying this key's data.
+        GameStats.CorrectKey(_streak.Count, _streak.Multiplier * doubleLetter * Boosts.Data, held);
         if (CanFreeze && !_streak.Frozen && _streak.Count > 0 && _streak.TimeFraction >= 0.999f && Time.time >= _freezeReadyAt)
+        {
             _streak.Freeze(StreakFreezeSeconds);
+            GameStats.Event("any_key_bonus", "", _streak.Count);
+        }
         BigDouble gained = OnCorrectClicked(times);
         StartCoroutine(CorrectLetter());
         SoundManager.PlaySound(SoundType.CORRECT, 1f, CorrectPitch());
@@ -403,7 +419,7 @@ public class KeyboardManager : MonoBehaviour
         if (_holdTime < _holdNeed) return;
         _holding = false;
         _holdKey = false;
-        Correct(HoldDataPerSecond * _holdNeed);
+        Correct(HoldDataPerSecond * _holdNeed, held: true);
         ChooseLetter();
     }
 
@@ -560,6 +576,7 @@ public class KeyboardManager : MonoBehaviour
         if (TierDownSound != null && !SlowDownTierDownSound) SoundManager.PlayClip(TierDownSound, TierDownVolume);
         else SoundManager.PlayClipSlowingDown(TierDownSound != null ? TierDownSound : TierUpSound, TierDownVolume);
         if (StreakBackground != null) StreakBackground.SetTier(_streak.TierIndex);
+        GameStats.Event("streak_timeout", "", _streak.Count);
         if (_streak.Count == 0)
         {
             OnStreakLost();

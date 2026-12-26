@@ -334,6 +334,7 @@ public class ResearchTree : MonoBehaviour
     {
         if (!CanResearch(item) || item == Active) return;
         Active = item;
+        GameStats.Event("research_chosen", item.Title);
         if (item.DataNeeded <= 0) Finish(item);
         Changed?.Invoke();
         SaveGame.SaveSoon();

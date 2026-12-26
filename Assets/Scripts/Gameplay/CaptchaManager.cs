@@ -452,7 +452,7 @@ public class CaptchaManager : MonoBehaviour
         if (_window.gameObject.activeSelf != show) _window.gameObject.SetActive(show);
         if (!show) return;
 
-        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !string.IsNullOrEmpty(Input.inputString))
+        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !KeyboardManager.TypingInField && !string.IsNullOrEmpty(Input.inputString))
             foreach (char c in Input.inputString)
                 if (char.IsLetter(c) || c == ' ') OnKey(c == ' ' ? " " : c.ToString().ToUpperInvariant());
 
@@ -587,10 +587,12 @@ public class CaptchaManager : MonoBehaviour
         {
             if (_stage == Stage.Check || (!_started && _lives == Mathf.Max(1, Lives))) { Close(); return; }   // closed before playing
             int before = Step;
+            GameStats.Captcha(false, _game.ToString(), _lives);
             if (outOfLives) Step = Step - 1;
             ShowEnd(Step < before ? "No bonus this time.\n<size=75%>The next one is a little easier.</size>" : "No bonus this time.", Color.white, 1.5f);
             return;
         }
+        GameStats.Captcha(true, _game.ToString(), _lives);
         Step = Step + 1;
         StartRoulette();
     }
@@ -787,6 +789,7 @@ public class CaptchaManager : MonoBehaviour
     // Gives the bonus (on ACCEPT): a multiplier starts now, a share of the data is added now.
     private void ApplyBonus(Bonus b)
     {
+        GameStats.Bonus($"{b.Rarity.Name}: " + (b.Kind == 0 ? $"data x{b.Value:0.#}" : $"+{b.Value:0}% of {(b.Kind == 1 ? "current" : "total")} data"), b.Value);
         if (b.Kind == 0)
         {
             Boosts.StartCaptchaMultiplier(b.Value, MultiplierSeconds);

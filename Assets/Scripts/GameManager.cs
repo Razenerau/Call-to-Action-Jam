@@ -83,6 +83,9 @@ public class GameManager : MonoBehaviour {
 
     // Fired after every upgrade purchase (the city opens when "Key Loggers" is bought, see CityManager).
     public static event System.Action<ResourceUpgrade> UpgradeBought;
+    // The last purchase (for the statistics): how many were bought, and what they cost together.
+    public struct Purchase { public int Count; public double Cost; }
+    public static Purchase LastPurchase;
 
     // The data counter at the top of the screen (shaken when protesters steal data).
     public TextMeshProUGUI ResourceCountText => _resourceCountText;
@@ -102,6 +105,7 @@ public class GameManager : MonoBehaviour {
         
         // Ensure player starts on the main game screen, not the upgrade menu
         _codeUpgradeCanvas.SetActive(false);
+        if (_AIUpgradeCanvas != null) _AIUpgradeCanvas.SetActive(false);
         MainGameCanvas.SetActive(true);
         
         // Fetch the component and create all upgrade buttons on startup
@@ -136,6 +140,7 @@ public class GameManager : MonoBehaviour {
         {
             Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
             DevPanel.Create(canvas != null ? canvas.rootCanvas : null);
+            OnlineGame.Create();
             CaptchaManager.Create(canvas != null ? canvas.rootCanvas : null);
             if (ResearchTree.Instance != null || FindObjectOfType<ResearchTree>(true) != null)
                 ResearchCompleteWindow.Create(canvas != null ? canvas.rootCanvas : null);
@@ -744,8 +749,16 @@ public class GameManager : MonoBehaviour {
         if (placed != null && placed.ignoreLayout) return;   // done already
         panel.SetAsFirstSibling();
         IgnoreLayout(panel);
+        // Its size in the scene. A grid on the list may have squeezed it into an upgrade card's cell already: then
+        // it gets the width of the list (less a margin) and the line's height instead.
         Vector2 size = panel.rect.size;
-        if (size.x < 10f || size.y < 10f) size = new Vector2(800f, PigeonsActiveHeight);
+        var grid = content.GetComponent<UnityEngine.UI.GridLayoutGroup>();
+        bool squeezed = grid != null && grid.enabled && Vector2.Distance(size, grid.cellSize) < 1f;
+        if (squeezed || size.x < 10f || size.y < 10f)
+        {
+            float width = ((RectTransform)content).rect.width;
+            size = new Vector2(width > 100f ? Mathf.Min(825f, width - 40f) : 800f, Mathf.Max(PigeonsActiveHeight, 131f));
+        }
         panel.anchorMin = panel.anchorMax = new Vector2(0.5f, 1f);
         panel.pivot = new Vector2(0.5f, 1f);
         panel.sizeDelta = size;
@@ -845,6 +858,7 @@ public class GameManager : MonoBehaviour {
         upgrade.CurrentUpgradeCost *= BigDouble.Pow(growth, count);
         RefreshUpgradeButtons();
         RefreshResourceTexts();
+        LastPurchase = new Purchase { Count = count, Cost = 0 };
         UpgradeBought?.Invoke(upgrade);
     }
 
@@ -899,6 +913,7 @@ public class GameManager : MonoBehaviour {
             if (buttonRef.UpgradeButtonLevelText != null) buttonRef.UpgradeButtonLevelText.text = "Lvl: " + upgrade.Level;
         }
         SoundManager.PlaySound(SoundType.UPGRADE);
+        LastPurchase = new Purchase { Count = count, Cost = total.ToDouble() };
         UpgradeBought?.Invoke(upgrade);
         return count;
     }
