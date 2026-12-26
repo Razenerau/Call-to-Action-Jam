@@ -50,6 +50,15 @@ public static class SceneObjectsPlacer
                 EditorUtility.SetDirty(menu);
                 made = true;
             }
+            if (menu != null && menu.AddLeaderboard())
+            {
+                EditorUtility.SetDirty(menu);
+                made = true;
+            }
+        }
+        if (game != null)
+        {
+            made |= OnlineGame.PlaceInScene();
         }
         if (game != null && game.MainGameCanvas != null)
         {

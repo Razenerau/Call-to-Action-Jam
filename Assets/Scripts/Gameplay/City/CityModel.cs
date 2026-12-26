@@ -170,6 +170,7 @@ public class CityModel
         CityDistrict d = Districts[district];
         if (d.Alive <= 0) return;
         d.Alive--;
+        GameStats.Killed(wasOnClicker);
         if (wasOnClicker && d.OnClicker > 0) d.OnClicker--;
         Changed?.Invoke();
         if (d.Alive == 0) DistrictEmptied?.Invoke(district);

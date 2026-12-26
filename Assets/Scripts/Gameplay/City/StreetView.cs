@@ -899,6 +899,7 @@ public class StreetView : MonoBehaviour
         w.Protest = true;
         w.ProtestSince = Time.time;
         w.Stolen = 0;
+        GameStats.ProtesterJoined(w.Group);
         w.Pause = 0f;
         w.Slogan = Slogans[Random.Range(0, Slogans.Length)];
         if (w.Rect != null)
@@ -1190,6 +1191,7 @@ public class StreetView : MonoBehaviour
     private void KillWalker(Walker walker, int district, Vector2 at, Chain chain)
     {
         bool protest = walker != null && walker.Protest;
+        if (protest) GameStats.ProtesterKilled(walker.Group, Time.time - walker.ProtestSince, walker.Stolen.ToDouble());
         _city.Model.Kill(district, protest);
 
         // The data it stole comes back with a bonus, plus a little for every kill, times the chain bonus.

@@ -83,6 +83,9 @@ public class GameManager : MonoBehaviour {
 
     // Fired after every upgrade purchase (the city opens when "Key Loggers" is bought, see CityManager).
     public static event System.Action<ResourceUpgrade> UpgradeBought;
+    // The last purchase (for the statistics): how many were bought, and what they cost together.
+    public struct Purchase { public int Count; public double Cost; }
+    public static Purchase LastPurchase;
 
     // The data counter at the top of the screen (shaken when protesters steal data).
     public TextMeshProUGUI ResourceCountText => _resourceCountText;
@@ -137,6 +140,7 @@ public class GameManager : MonoBehaviour {
         {
             Canvas canvas = MainGameCanvas != null ? MainGameCanvas.GetComponentInParent<Canvas>() : null;
             DevPanel.Create(canvas != null ? canvas.rootCanvas : null);
+            OnlineGame.Create();
             CaptchaManager.Create(canvas != null ? canvas.rootCanvas : null);
             if (ResearchTree.Instance != null || FindObjectOfType<ResearchTree>(true) != null)
                 ResearchCompleteWindow.Create(canvas != null ? canvas.rootCanvas : null);
@@ -854,6 +858,7 @@ public class GameManager : MonoBehaviour {
         upgrade.CurrentUpgradeCost *= BigDouble.Pow(growth, count);
         RefreshUpgradeButtons();
         RefreshResourceTexts();
+        LastPurchase = new Purchase { Count = count, Cost = 0 };
         UpgradeBought?.Invoke(upgrade);
     }
 
@@ -908,6 +913,7 @@ public class GameManager : MonoBehaviour {
             if (buttonRef.UpgradeButtonLevelText != null) buttonRef.UpgradeButtonLevelText.text = "Lvl: " + upgrade.Level;
         }
         SoundManager.PlaySound(SoundType.UPGRADE);
+        LastPurchase = new Purchase { Count = count, Cost = total.ToDouble() };
         UpgradeBought?.Invoke(upgrade);
         return count;
     }
