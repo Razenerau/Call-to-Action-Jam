@@ -800,9 +800,21 @@ public class CityManager : MonoBehaviour
         bool restored = RestoreDistricts();
         _savedProtesters = restored && saved.Protesters != null && saved.Protesters.Count > 0 ? saved.Protesters : null;
         _savedUprisingActive = restored && saved.UprisingActive;
-        // The starting district, quietly (only when none is open: a loaded game keeps its own open areas, and
-        // later areas open in Tick, with a pigeon in them).
-        if (Model.UnlockedCount == 0) Model.UpdateUnlocks(TotalDataMined(), 1);
+        // With First Pigeon Opens Its Area: no area is open until the first pigeon is placed (its area opens then).
+        // An older save with only its untouched starting area open and no pigeon yet closes it again.
+        // Otherwise the starting district opens quietly (only when none is open: a loaded game keeps its own open
+        // areas, and later areas open in Tick, with a pigeon in them).
+        ResearchTree tree = ResearchTree.Instance != null ? ResearchTree.Instance : FindObjectOfType<ResearchTree>(true);
+        bool pigeonsHere = restored && saved.Pigeons != null && saved.Pigeons.Count > 0;
+        if (tree != null && tree.FirstPigeonOpensItsArea && tree.AreasNeedAPigeon && !pigeonsHere)
+        {
+            if (Model.UnlockedCount == 1)
+            {
+                CityDistrict open = Model.Districts.Find(d => d.Unlocked);
+                if (open.Alive >= open.Population) open.Unlocked = false;
+            }
+        }
+        else if (Model.UnlockedCount == 0) Model.UpdateUnlocks(TotalDataMined(), 1);
         _unlockWait = SecondsBetweenUnlocks;
         Model.DistrictUnlocked += OnDistrictUnlocked;
         // An uprising that was already dealt with doesn't start again after a restart.

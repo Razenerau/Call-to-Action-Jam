@@ -906,7 +906,12 @@ public class CityView : MonoBehaviour
         _dirty = true;
         RefreshDistricts();
         ClearAlerts();
+        // Nothing open yet: the city is only the big map, to place the first pigeon.
+        if (NothingOpenYet) OpenMap();
     }
+
+    // No area is open and the first pigeon isn't placed: the streets can't be entered yet.
+    private bool NothingOpenYet => FirstPigeonAnywhere && _city.Model.UnlockedCount == 0;
 
     private void ToggleCity()
     {
@@ -982,6 +987,7 @@ public class CityView : MonoBehaviour
     public void CloseMap()
     {
         _bigMap.gameObject.SetActive(false);
+        if (NothingOpenYet) Close();   // back to the clicker: no streets to walk yet
     }
 
     private void OnPigeonTapped(StreetSpot spot)

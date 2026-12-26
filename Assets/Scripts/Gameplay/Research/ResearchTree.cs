@@ -34,7 +34,9 @@ public class ResearchTree : MonoBehaviour
     public float PigeonsPerDistrict = 3f;
     [Tooltip("How far (meters) a placed pigeon spots protests, by Deploy Drones level: the first entry is for none " +
              "done, the second for Deploy Drones I, then II, III, IV and V.")]
-    public float[] SpotRadiusByDronesLevel = { 0f, 0f, 25f, 35f, 50f, 50f };
+    public float[] SpotRadiusByDronesLevel = { 0f, 15f, 25f, 35f, 50f, 50f };
+    // Settings that changed after the scene was saved are brought up to date once (see UpgradeSettings).
+    [SerializeField, HideInInspector] private int _settingsVersion;
     [Tooltip("Protests this close to you (meters) show on the maps too.")]
     public float PlayerSpotRadius = 50f;
     [Tooltip("On: pigeons go in open areas and in locked areas right next to one. Off: open areas only.")]
@@ -340,6 +342,24 @@ public class ResearchTree : MonoBehaviour
     private void Awake()
     {
         if (Instance == null || Instance == this) Instance = this;
+        UpgradeSettings();
+    }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (UpgradeSettings()) SoundManager.MarkChanged(this);
+    }
+#endif
+
+    // Version 1: Deploy Drones I pigeons see 15 m (they saw nothing before). True when something changed.
+    private bool UpgradeSettings()
+    {
+        if (_settingsVersion >= 1) return false;
+        _settingsVersion = 1;
+        if (SpotRadiusByDronesLevel != null && SpotRadiusByDronesLevel.Length > 1 && SpotRadiusByDronesLevel[1] <= 0f)
+            SpotRadiusByDronesLevel[1] = 15f;
+        return true;
     }
 
     private void OnDestroy()

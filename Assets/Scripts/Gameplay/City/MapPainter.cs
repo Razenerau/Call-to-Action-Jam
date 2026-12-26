@@ -112,7 +112,8 @@ public static class MapPainter
                     float dy = Math.Max(0f, Math.Max(r.y0 - my, my - r.y1));
                     best = Math.Min(best, (float)Math.Sqrt(dx * dx + dy * dy));
                 }
-                fade[by * nb + bx] = Math.Max(0f, 1f - best / FadeMeters);
+                // Nothing open yet (before the first pigeon): every street shows faintly, to pick a spot.
+                fade[by * nb + bx] = open.Count == 0 ? 0.6f : Math.Max(0f, 1f - best / FadeMeters);
             }
 
         for (int py = 0; py < n; py++)
