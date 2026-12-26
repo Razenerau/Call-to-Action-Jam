@@ -854,7 +854,7 @@ public class CityView : MonoBehaviour
         // Pigeons: the teleport points (only shown in unlocked districts).
         foreach (StreetSpot spot in street.Spots)
         {
-            if (spot.Type != CityMapGenerator.KillPigeon) continue;
+            if (spot.Type != CityMapGenerator.KillPigeon || !_street.Config.PremadePigeons) continue;
             float icon = Config.PigeonIconSize;
             Image button = PlaceholderShapes.AddImage(_pigeonLayer, "Pigeon", PlaceholderShapes.Circle, new Color(1f, 0.85f, 0.2f, 0.95f), new Vector2(icon, icon), Vector2.zero);
             button.raycastTarget = true;
@@ -1181,9 +1181,10 @@ public class CityView : MonoBehaviour
         if (_placeButton != null) _placeButton.interactable = _hasPlaceAt;
     }
 
-    private static string WhereToPlace()
+    private string WhereToPlace()
     {
         ResearchTree tree = ResearchTree.Instance;
+        if (FirstPigeonAnywhere) return "Tap anywhere: its area opens first.";
         if (tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0) return "Tap an open area.";
         if (tree != null && !tree.PlaceNextToOpenAreas) return "Tap an open area.";
         return "Tap an open area, or one right next to it.";
@@ -1196,6 +1197,16 @@ public class CityView : MonoBehaviour
         Vector2 meters = (local - _map.rect.min) / BigMapScale;
         int d = _city.Street.DistrictAt(meters.x, meters.y);
         ResearchTree tree = ResearchTree.Instance;
+        if (FirstPigeonAnywhere)
+        {
+            if (d < 0 || d >= _city.Model.Districts.Count || _city.Model.Districts[d].Population <= 0)
+            {
+                ShowToast("Nobody lives there: pick another spot");
+                return;
+            }
+            PickPlace(meters);
+            return;
+        }
         bool first = tree != null && tree.FirstPigeonInOpenArea && tree.PlacedPigeons.Count == 0;
         if (first && (d < 0 || d >= _city.Model.Districts.Count || !_city.Model.Districts[d].Unlocked))
         {
@@ -1207,10 +1218,26 @@ public class CityView : MonoBehaviour
             ShowToast("Pigeons go in open areas, or right next to one");
             return;
         }
+        PickPlace(meters);
+    }
+
+    private void PickPlace(Vector2 meters)
+    {
         _placeAt = meters;
         _hasPlaceAt = true;
         ShowPreview(meters);
         UpdatePlacementBar();
+    }
+
+    // The first pigeon of a city can go anywhere (its area opens first), unless several areas are open already.
+    private bool FirstPigeonAnywhere
+    {
+        get
+        {
+            ResearchTree tree = ResearchTree.Instance;
+            return tree != null && tree.FirstPigeonOpensItsArea && tree.PlacedPigeons.Count == 0
+                && _city.Model != null && _city.Model.UnlockedCount <= 1;
+        }
     }
 
     private bool CanPlaceIn(int d)

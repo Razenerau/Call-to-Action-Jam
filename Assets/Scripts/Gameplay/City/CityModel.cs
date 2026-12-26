@@ -83,6 +83,23 @@ public class CityModel
         return count;
     }
 
+    // The first area moves to where the first pigeon went: `to` opens in place of `from` and takes over its cost
+    // and population, and `from` closes again with the cost and population `to` had (its dead stay dead).
+    public void MoveFirstArea(int from, int to)
+    {
+        if (from == to || from < 0 || to < 0 || from >= Districts.Count || to >= Districts.Count) return;
+        CityDistrict a = Districts[from], b = Districts[to];
+        int killed = Math.Max(0, a.Population - a.Alive);
+        (a.UnlockAt, b.UnlockAt) = (b.UnlockAt, a.UnlockAt);
+        (a.Population, b.Population) = (b.Population, a.Population);
+        b.Alive = b.Population;
+        a.Alive = Math.Max(a.OnClicker, a.Population - killed);
+        a.Unlocked = false;
+        b.Unlocked = true;
+        DistrictUnlocked?.Invoke(to);
+        Changed?.Invoke();
+    }
+
     public int UnlockedCount
     {
         get

@@ -42,6 +42,9 @@ public class ResearchTree : MonoBehaviour
     [Tooltip("On: the first pigeon can only go in an open area (the first protest starts near it, on an open area's pavement). " +
              "Later pigeons follow Place Next To Open Areas.")]
     public bool FirstPigeonInOpenArea = true;
+    [Tooltip("On: the first pigeon can go anywhere, and its area becomes the one open area (you're moved there). " +
+             "Games that already have several areas open keep them. Off: First Pigeon In Open Area decides.")]
+    public bool FirstPigeonOpensItsArea = true;
     [Tooltip("An area opens only once a pigeon is placed in it and its data amount is mined (the first area is open " +
              "for free). Off: areas open with data alone.")]
     public bool AreasNeedAPigeon = true;

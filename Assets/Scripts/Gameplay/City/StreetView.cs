@@ -38,6 +38,9 @@ public class StreetView : MonoBehaviour
         public bool HumansOnRoads = true;
         [Tooltip("A human dropped in the water drowns. (The old water puddle kill spots are gone.)")]
         public bool WaterKills = true;
+        [Tooltip("The pigeons that came with the map (3 per area). Off: only the pigeons you place are on the streets, " +
+                 "as kill spots and teleport points.")]
+        public bool PremadePigeons = false;
         [Tooltip("Draw the streets with the tiles of Assets/Resources/Art/City Tiles (Rule Tiles, animated water and grass). " +
                  "Off, or without that set: they're painted as before. Takes effect in the next city.")]
         public bool UseCityTiles = true;
@@ -243,6 +246,9 @@ public class StreetView : MonoBehaviour
             view._carLayer = view.NewLayer("Cars");
             view._carLayer.SetSiblingIndex(view._graveLayer.GetSiblingIndex() + 1);
         }
+        // Blood stays on the ground, under the kill spots, cars, people and trees (older scenes had it higher).
+        if (view._bloodLayer != null && view._ground != null && view._bloodLayer.GetSiblingIndex() != view._ground.GetSiblingIndex() + 1)
+            view._bloodLayer.SetSiblingIndex(view._ground.GetSiblingIndex() + 1);
         return view;
     }
 
@@ -253,8 +259,8 @@ public class StreetView : MonoBehaviour
         _world.pivot = Vector2.zero;
         _world.SetAsFirstSibling();
         _ground = NewLayer("Ground");
-        _zoneLayer = NewLayer("Kill Spots");
         _bloodLayer = NewLayer("Blood");
+        _zoneLayer = NewLayer("Kill Spots");
         _graveLayer = NewLayer("Gravestones");
         _pickupLayer = NewLayer("Power-ups");
         _actorLayer = NewLayer("People");
@@ -320,6 +326,10 @@ public class StreetView : MonoBehaviour
                 layer.GetChild(i).DOKill();
                 Destroy(layer.GetChild(i).gameObject);
             }
+        foreach (KillZone z in _placedZones) if (z != null) Destroy(z.gameObject);
+        _placedZones.Clear();
+        _placedZoneDistricts.Clear();
+        _placedZoneCount = -1;
         _graves.Clear();
         _pickups.Clear();
         _cars.Clear();
@@ -343,6 +353,7 @@ public class StreetView : MonoBehaviour
     public void Tick(Vector2 move, float dt)
     {
         if (_map == null) return;
+        SyncPlacedPigeons();
         MovePlayer(move, dt);
         UpdateCamera(false);
         if (_tiles != null) _tiles.Show(UnitsPerMeter);
@@ -565,6 +576,7 @@ public class StreetView : MonoBehaviour
                 CityDistrict d = _city.Model.Districts[c.ZoneDistricts[i]];
                 c.Zones[i].gameObject.SetActive(d.Unlocked && !d.IsGhostTown);
             }
+        ShowPlacedPigeons();
     }
 
     #endregion
@@ -575,6 +587,15 @@ public class StreetView : MonoBehaviour
     public void TeleportTo(Vector2 meters, RectTransform fadeOver)
     {
         _city.Run(TeleportRoutine(meters, fadeOver));
+    }
+
+    // Puts the player next to this spot right away (the first pigeon's area while the big map is open).
+    public void MovePlayerTo(Vector2 meters)
+    {
+        if (_map == null) return;
+        _pos = NearestWalkable(meters + new Vector2(0f, -1.5f), 30);
+        _facing = Vector2.up;
+        UpdateCamera(true);
     }
 
     private IEnumerator TeleportRoutine(Vector2 meters, RectTransform fadeOver)
@@ -1031,7 +1052,54 @@ public class StreetView : MonoBehaviour
 
     // Kill spots in use: no water puddles (the water itself kills), no car lanes unless Road Kills is on.
     private bool SpotUsed(StreetSpot spot) =>
-        spot.Type != CityMapGenerator.KillWater && (RoadKills || spot.Type != CityMapGenerator.KillVehicle);
+        spot.Type != CityMapGenerator.KillWater && (RoadKills || spot.Type != CityMapGenerator.KillVehicle)
+        && (Config.PremadePigeons || spot.Type != CityMapGenerator.KillPigeon);
+
+    // The pigeons you placed, as kill spots on the streets (made again when one is added or the city changes).
+    private readonly List<KillZone> _placedZones = new List<KillZone>();
+    private readonly List<int> _placedZoneDistricts = new List<int>();
+    private int _placedZoneCount = -1;
+
+    private void SyncPlacedPigeons()
+    {
+        ResearchTree tree = ResearchTree.Instance;
+        int count = tree != null ? tree.PlacedPigeons.Count : 0;
+        if (count == _placedZoneCount) return;
+        // Fewer than before (a new city, or removed in the developer panel): all made again. More: the new ones added.
+        if (count < _placedZones.Count)
+        {
+            foreach (KillZone z in _placedZones) if (z != null) Destroy(z.gameObject);
+            _placedZones.Clear();
+            _placedZoneDistricts.Clear();
+        }
+        _placedZoneCount = count;
+        for (int i = _placedZones.Count; i < count; i++)
+        {
+            Vector2 at = tree.PlacedPigeons[i];
+            KillZone zone = KillZone.Create(_zoneLayer, KillZoneType.Pigeon, Vector2.zero);
+            zone.Group = 1;
+            zone.name = "Placed Pigeon " + (i + 1);
+            var zr = (RectTransform)zone.transform;
+            zr.anchorMin = zr.anchorMax = Vector2.zero;
+            zr.anchoredPosition = at * UnitsPerMeter;
+            zr.localScale = Vector3.one * KillZoneScale;
+            zone.Radius *= KillZoneScale;
+            _placedZones.Add(zone);
+            _placedZoneDistricts.Add(_map.DistrictAt(at.x, at.y));
+        }
+        ShowPlacedPigeons();
+    }
+
+    private void ShowPlacedPigeons()
+    {
+        for (int i = 0; i < _placedZones.Count; i++)
+        {
+            if (_placedZones[i] == null || _placedZones[i].IsBusy) continue;
+            int d = _placedZoneDistricts[i];
+            CityDistrict district = d >= 0 && d < _city.Model.Districts.Count ? _city.Model.Districts[d] : null;
+            _placedZones[i].gameObject.SetActive(district == null || (district.Unlocked && !district.IsGhostTown));
+        }
+    }
 
     // People lower on the screen are drawn in front.
     private void SortPeople()
