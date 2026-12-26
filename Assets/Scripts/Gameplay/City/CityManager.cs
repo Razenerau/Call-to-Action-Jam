@@ -306,6 +306,15 @@ public class CityManager : MonoBehaviour
         _cityUnlocked = true;
         _minedSinceUnlock = 0;
         if (!LockCityUntilUpgrade) return;
+        if (ProtestRound.ReplacesCity)
+        {
+            // Protest rounds: no first pigeon to place and no first protest in the streets. The rounds start
+            // by themselves once protests are allowed; the City button shows the map of cleared areas.
+            if (View != null && ViewSettings.UnlockNotifications)
+                View.ShowAd("CITY MAP UNLOCKED", $"Protests will break out in {(Model != null ? Model.CityName : "the city")}.\nTap City to see which areas are cleared.",
+                    new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
+            return;
+        }
         Run(FirstProtest());
         ResearchTree tree = ResearchTree.Instance;
         if (tree != null && tree.OpenMapForFirstPigeon && tree.PigeonsToPlace > 0)
@@ -376,6 +385,7 @@ public class CityManager : MonoBehaviour
     {
         while (!IsReady || _loading || ResearchTree.Instance == null) yield return null;
         yield return null;
+        if (ProtestRound.ReplacesCity) yield break;   // protest rounds: no first pigeon, no first street protest
         ResearchTree tree = ResearchTree.Instance;
         if (tree.PlacedPigeons.Count > 0)
         {
@@ -513,6 +523,7 @@ public class CityManager : MonoBehaviour
     // With the research tree an area also needs a pigeon in it before it opens (the first area is open for free).
     public bool CanOpen(int district)
     {
+        if (ProtestRound.ReplacesCity) return true;
         ResearchTree tree = ResearchTree.Instance;
         return tree == null || !tree.AreasNeedAPigeon || tree.HasPigeonIn(district);
     }
@@ -522,6 +533,17 @@ public class CityManager : MonoBehaviour
         _lockedHintTimer -= Time.deltaTime;
         CountMinedSinceUnlock();
         if (Model == null) return;
+        if (ProtestRound.ReplacesCity)
+        {
+            // Protest rounds: every area is open (the research items for the city don't count for now), and
+            // nobody protests in the streets (the saved street protesters of an older game don't come back).
+            if (!Model.AllUnlocked) Model.UpdateUnlocks(double.MaxValue);
+            _savedProtesters = null;
+            _uprisingStarted = true;
+            if (View != null && Model.NoHumansLeft && !_loading && (_picker == null || !_picker.gameObject.activeSelf))
+                View.ShowNoHumansLeft();
+            return;
+        }
         // One area at a time, with a pause between two.
         _unlockWait -= Time.deltaTime;
         if (_unlockWait <= 0f && Model.UpdateUnlocks(TotalDataMined(), 1, CanOpen) > 0) _unlockWait = SecondsBetweenUnlocks;
@@ -900,8 +922,9 @@ public class CityManager : MonoBehaviour
 
     private void OnDistrictUnlocked(int district)
     {
-        // Before Key Loggers the city isn't there yet, so its districts open quietly.
-        if (View == null || !CityAvailable || !ViewSettings.UnlockNotifications) return;
+        // Before Key Loggers the city isn't there yet, so its districts open quietly (and with protest rounds,
+        // where every area is open at once).
+        if (ProtestRound.ReplacesCity || View == null || !CityAvailable || !ViewSettings.UnlockNotifications) return;
         View.ShowAd("NEW AREA UNLOCKED", $"{Model.Districts[district].Name} is open.\nIts humans are waiting.", new Color(0.2f, 0.7f, 0.35f), 5f, OpenCity);
     }
 }

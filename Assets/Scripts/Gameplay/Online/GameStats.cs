@@ -218,6 +218,9 @@ public static class GameStats
         if (p.Stolen > 0 && current > 0 && p.Stolen >= current * 0.1) AdMoment("a protest stole a lot", p.Stolen);
     }
 
+    // A protest round ended: whoever is left of it isn't waited for any more.
+    public static void ProtestOver(int group) => _protests.Remove(group);
+
     public static void DataStolen(double amount) => R.Stolen += Safe(amount);
 
     public static void UpgradeBought(string upgrade, int count, double cost, int level)

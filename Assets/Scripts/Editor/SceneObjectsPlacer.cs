@@ -65,6 +65,7 @@ public static class SceneObjectsPlacer
             Canvas canvas = game.MainGameCanvas.GetComponentInParent<Canvas>(true);
             if (canvas != null) made |= DevPanel.PlaceInScene(canvas.rootCanvas);
             if (canvas != null) made |= CaptchaManager.PlaceInScene(canvas.rootCanvas);
+            if (canvas != null) made |= ProtestRound.PlaceInScene(canvas.rootCanvas);
             CaptchaManager captcha = Object.FindObjectOfType<CaptchaManager>(true);
             if (captcha != null && captcha.AddMissingParts())
             {

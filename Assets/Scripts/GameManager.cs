@@ -142,6 +142,7 @@ public class GameManager : MonoBehaviour {
             DevPanel.Create(canvas != null ? canvas.rootCanvas : null);
             OnlineGame.Create();
             CaptchaManager.Create(canvas != null ? canvas.rootCanvas : null);
+            ProtestRound.Create(canvas != null ? canvas.rootCanvas : null);
             if (ResearchTree.Instance != null || FindObjectOfType<ResearchTree>(true) != null)
                 ResearchCompleteWindow.Create(canvas != null ? canvas.rootCanvas : null);
         }

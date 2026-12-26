@@ -911,7 +911,9 @@ public class CityView : MonoBehaviour
     }
 
     // No area is open and the first pigeon isn't placed: the streets can't be entered yet.
-    private bool NothingOpenYet => FirstPigeonAnywhere && _city.Model.UnlockedCount == 0;
+    // With protest rounds (ProtestRound) the city is only the big map, showing which areas are cleared.
+    private bool NothingOpenYet => MapOnly || (FirstPigeonAnywhere && _city.Model.UnlockedCount == 0);
+    private static bool MapOnly => ProtestRound.ReplacesCity;
 
     private void ToggleCity()
     {
@@ -992,6 +994,7 @@ public class CityView : MonoBehaviour
 
     private void OnPigeonTapped(StreetSpot spot)
     {
+        if (MapOnly) return;   // protest rounds: no streets to go to
         CityDistrict district = _city.Model.Districts[spot.District];
         if (!district.Unlocked)
         {
@@ -1191,7 +1194,7 @@ public class CityView : MonoBehaviour
     }
 #endif
 
-    private static int ToPlace => ResearchTree.Instance != null ? ResearchTree.Instance.PigeonsToPlace : 0;
+    private static int ToPlace => !MapOnly && ResearchTree.Instance != null ? ResearchTree.Instance.PigeonsToPlace : 0;
 
     private void OnResearchChanged()
     {
@@ -1206,6 +1209,7 @@ public class CityView : MonoBehaviour
         if (_placeBar != null) _placeBar.gameObject.SetActive(placing);
         if (_mapTitle != null)
             _mapTitle.text = placing ? "Tap the map where your pigeon should go."
+                           : MapOnly ? "Gray areas are cleared. Protests break out in the others."
                                      : "Drag to look around. Tap a pigeon to teleport there.";
         // No spot chosen (yet, or any more): no preview pigeon.
         if (!placing || !_hasPlaceAt)
@@ -1395,7 +1399,7 @@ public class CityView : MonoBehaviour
     {
         if (_droneLayer == null) return;
         ResearchTree tree = ResearchTree.Instance;
-        int count = tree != null ? tree.PlacedPigeons.Count : 0;
+        int count = tree != null && !MapOnly ? tree.PlacedPigeons.Count : 0;
         float radius = tree != null ? tree.SpotRadius : 0f;
         string state = count + "/" + radius;
         if (state != _droneState)
@@ -1731,7 +1735,7 @@ public class CityView : MonoBehaviour
             TextMeshProUGUI label = _labels[d];
             if (district.IsGhostTown)
             {
-                label.text = $"{district.Name}\n<size=75%>empty</size>";
+                label.text = $"{district.Name}\n<size=75%>{(MapOnly ? "cleared" : "empty")}</size>";
                 label.color = new Color(0.75f, 0.75f, 0.85f, 0.8f);
             }
             else if (district.Unlocked)
@@ -1755,7 +1759,7 @@ public class CityView : MonoBehaviour
         }
 
         foreach (var (icon, district) in _pigeons)
-            icon.gameObject.SetActive(model.Districts[district].Unlocked);
+            icon.gameObject.SetActive(!MapOnly && model.Districts[district].Unlocked);
 
         _street.RefreshDistricts();
         UpdateHeader();

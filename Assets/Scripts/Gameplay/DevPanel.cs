@@ -338,6 +338,9 @@ public class DevPanel : MonoBehaviour
                 return c == null ? "None" : c.CityAvailable ? (c.Model != null ? c.Model.CityName : "Unlocked") : "Locked";
             },
             ("UNLOCK", () => CityManager.Instance?.DevUnlockCity()), ("OPEN", () => { Close(); CityManager.Instance?.OpenCity(); }));
+        Buttons("Protest round", () => ProtestRound.Instance != null ? ProtestRound.Instance.DevState : "None",
+            ("START", () => { Close(); ProtestRound.Instance?.StartSoon(); }),
+            ("END", () => { Close(); ProtestRound.Instance?.DevEndRound(); }));
         Buttons("Protesting now", () =>
             {
                 StreetView street = Street();

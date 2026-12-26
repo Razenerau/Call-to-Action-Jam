@@ -48,6 +48,7 @@ public class SaveData
     public List<Vector2> Pigeons = new List<Vector2>();      // pigeons placed on the map (meters), in PigeonCity
     public string PigeonCity;
     public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;
+    public int ProtestRounds;                            // protest rounds played (the first one comes sooner)
     public string ResearchPickOwed;                      // a research was done and the next one not chosen yet (its item)   // captchas played (their goal grows)
 }
 
@@ -164,6 +165,7 @@ public static class SaveGame
         if (ResearchTree.Instance != null) ResearchTree.Instance.Capture(data);
         if (CaptchaManager.Instance != null) CaptchaManager.Instance.Capture(data);
         data.ResearchPickOwed = ResearchCompleteWindow.PickOwed;
+        if (ProtestRound.Instance != null) ProtestRound.Instance.Capture(data);
 
         CityManager city = CityManager.Instance;
         if (city != null)
