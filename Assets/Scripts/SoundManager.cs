@@ -23,9 +23,26 @@ public class SoundManager : MonoBehaviour
         else { Destroy(gameObject); }
     }
 
+    // The sound effects slider in the MENU (all sounds played here; not the music). Saved.
+    public const string EffectsVolumeKey = "AITakeover.EffectsVolume";
+    private static float _effects = -1f;
+    public static float EffectsVolume
+    {
+        get
+        {
+            if (_effects < 0f) _effects = PlayerPrefs.GetFloat(EffectsVolumeKey, 1f);
+            return _effects;
+        }
+        set
+        {
+            _effects = Mathf.Clamp01(value);
+            PlayerPrefs.SetFloat(EffectsVolumeKey, _effects);
+        }
+    }
+
     public static void PlaySound(SoundType sound, float volume = 1f)
     {
-        Instance.AudioSource.PlayOneShot(Instance._soundList[(int)sound], volume);
+        Instance.AudioSource.PlayOneShot(Instance._soundList[(int)sound], volume * EffectsVolume);
     }
 
     // Plays a sound at a different pitch (e.g. the correct-key sound rising with the typing streak).
@@ -43,7 +60,7 @@ public class SoundManager : MonoBehaviour
         if (Instance._pitchedSource == null) Instance._pitchedSource = Instance.AddExtraSource();
 
         Instance._pitchedSource.pitch = pitch;
-        Instance._pitchedSource.PlayOneShot(Instance._soundList[(int)sound], volume);
+        Instance._pitchedSource.PlayOneShot(Instance._soundList[(int)sound], volume * EffectsVolume);
     }
 
     // Plays any clip at a pitch, on its own AudioSource so it doesn't change other sounds' pitch.
@@ -55,7 +72,7 @@ public class SoundManager : MonoBehaviour
         if (clip == null || Instance == null) return;
         if (Instance._clipSource == null) Instance._clipSource = Instance.AddExtraSource();
         Instance._clipSource.pitch = pitch;
-        Instance._clipSource.PlayOneShot(clip, volume);
+        Instance._clipSource.PlayOneShot(clip, volume * EffectsVolume);
     }
 
     // Plays a clip on an AudioSource of its own, named by `channel`, so its pitch doesn't change other sounds
@@ -68,7 +85,7 @@ public class SoundManager : MonoBehaviour
         if (!Instance._channels.TryGetValue(channel, out AudioSource source) || source == null)
             Instance._channels[channel] = source = Instance.AddExtraSource();
         source.pitch = pitch;
-        source.PlayOneShot(clip, Mathf.Clamp01(volume));
+        source.PlayOneShot(clip, Mathf.Clamp01(volume) * EffectsVolume);
     }
 
     // Plays a clip that slows down (and drops in pitch) while it plays, like a record winding down.
@@ -84,7 +101,7 @@ public class SoundManager : MonoBehaviour
         if (Instance._slowing != null) Instance.StopCoroutine(Instance._slowing);
         source.Stop();
         source.clip = clip;
-        source.volume = Instance.AudioSource.volume * volume;
+        source.volume = Instance.AudioSource.volume * volume * EffectsVolume;
         source.pitch = from;
         source.Play();
         Instance._slowing = Instance.StartCoroutine(Instance.SlowDown(source, from, to, Mathf.Min(clip.length, 1.2f)));

@@ -44,6 +44,12 @@ public static class SceneObjectsPlacer
         {
             Canvas canvas = game.MainGameCanvas.GetComponentInParent<Canvas>(true);
             if (canvas != null) made |= GameMenu.PlaceInScene(canvas.rootCanvas);
+            GameMenu menu = Object.FindObjectOfType<GameMenu>(true);
+            if (menu != null && menu.AddEffectsSlider())
+            {
+                EditorUtility.SetDirty(menu);
+                made = true;
+            }
         }
         if (game != null && game.MainGameCanvas != null)
         {

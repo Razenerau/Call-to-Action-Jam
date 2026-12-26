@@ -17,6 +17,10 @@ public class ResearchCompleteWindow : MonoBehaviour
     // The developer panel finishes items without the window.
     public static bool Quiet;
 
+    // The item whose window is up, or whose next pick is still owed (saved, so it's asked again after a load).
+    public static string PickOwed { get; private set; }
+    private bool _askedAfterLoad;
+
     [Tooltip("Pause the game (Time Scale 0) while the window is up and until the next item is chosen.")]
     public bool PauseGame = true;
     public string TitleText = "RESEARCH COMPLETE";
@@ -129,6 +133,7 @@ public class ResearchCompleteWindow : MonoBehaviour
     private void Awake()
     {
         if (Instance == null || Instance == this) Instance = this;
+        PickOwed = null;
         if (_button != null) _button.onClick.AddListener(OnButton);
         if (_panel != null) _panel.SetActive(false);
     }
@@ -139,12 +144,35 @@ public class ResearchCompleteWindow : MonoBehaviour
     private void OnDestroy()
     {
         if (Instance == this) Instance = null;
-        Unpause();
+        // Leaving the scene (MENU > Main Menu): the next scene runs at normal speed.
+        if (_paused) Time.timeScale = 1f;
+        _paused = false;
+    }
+
+    // A pick owed from before the game was closed: the window again, as soon as the game is running.
+    private void Update()
+    {
+        if (_askedAfterLoad) return;
+        GameManager game = GameManager.instance;
+        ResearchTree tree = ResearchTree.Instance;
+        if (game == null || !game.ProgressLoaded || tree == null || !SceneTimer.timerIsRunning) return;
+        _askedAfterLoad = true;
+        SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
+        string owed = saved != null ? saved.ResearchPickOwed : null;
+        if (string.IsNullOrEmpty(owed) || !SomethingToResearch()) return;
+        foreach (ResearchItem item in tree.Items)
+            if (item != null && item.Id == owed) { Show(item); return; }
     }
 
     private void OnCompleted(ResearchItem item)
     {
         if (Quiet || item == null || _panel == null || GameManager.instance == null || !GameManager.instance.ProgressLoaded) return;
+        Show(item);
+    }
+
+    private void Show(ResearchItem item)
+    {
+        PickOwed = item.Id;
         if (_title != null) _title.text = TitleText;
         if (_name != null) _name.text = item.Title;
         if (_description != null) _description.text = item.Description;
@@ -165,6 +193,7 @@ public class ResearchCompleteWindow : MonoBehaviour
         if (_panel != null) _panel.SetActive(false);
         if (!SomethingToResearch())
         {
+            PickOwed = null;
             Unpause();
             return;
         }
@@ -172,10 +201,16 @@ public class ResearchCompleteWindow : MonoBehaviour
         ResearchScreen screen = ResearchScreen.Instance;
         if (screen == null)
         {
+            PickOwed = null;
             Unpause();
             return;
         }
-        screen.OpenToChoose(Unpause);
+        screen.OpenToChoose(() =>
+        {
+            PickOwed = null;
+            SaveGame.SaveSoon();
+            Unpause();
+        });
     }
 
     public static bool SomethingToResearch()
