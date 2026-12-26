@@ -268,6 +268,9 @@ public class GameManager : MonoBehaviour {
     [Tooltip("While a research pick is needed (Research Complete, then the research screen until one is chosen), " +
              "the footer buttons (Hack, City, Automate, Research) slide down off the screen, and back up after.")]
     public bool HideFooterWhilePicking = true;
+    [Tooltip("A shade behind the footer buttons that's much wider than the game (like Menu Buttons > Gradient) is " +
+             "made as wide as the screen, so wide browser windows don't show its edges.")]
+    public bool WidenFooterShade = true;
     public float FooterSlideSeconds = 0.35f;
     private float _listsFitAt;
 
@@ -299,6 +302,7 @@ public class GameManager : MonoBehaviour {
     private void Update()
     {
         SlideFooter();
+        WidenFooterShades();
         FitUpgradeLists();
         if (!_countersFitted)
         {
@@ -427,6 +431,45 @@ public class GameManager : MonoBehaviour {
             button.DOAnchorPos(target, FooterSlideSeconds).SetEase(away ? Ease.InBack : Ease.OutBack).SetUpdate(true);
         }
         if (!away) _footerHomes.Clear();
+    }
+
+    // Shades in the footer's part of the canvas wider than 1.5 times the game's width, with their widths in the scene.
+    private List<(RectTransform shade, float width)> _footerShades;
+    private float _shadeCanvasWidth = -1f;
+
+    private void WidenFooterShades()
+    {
+        if (!WidenFooterShade || MainGameCanvas == null) return;
+        Canvas canvas = MainGameCanvas.GetComponentInParent<Canvas>(true);
+        var root = canvas != null ? canvas.rootCanvas.transform as RectTransform : null;
+        if (root == null) return;
+        float width = root.rect.width;
+        if (Mathf.Abs(width - _shadeCanvasWidth) < 1f) return;
+        _shadeCanvasWidth = width;
+        if (_footerShades == null)
+        {
+            _footerShades = new List<(RectTransform, float)>();
+            RectTransform button = FindFooterButton(FooterButtonNames[0]);
+            Transform top = button;
+            while (top != null && top.parent != null && top.parent != root) top = top.parent;
+            if (top == null || top == root || top == MainGameCanvas.transform) return;
+            var scaler = canvas.rootCanvas.GetComponent<UnityEngine.UI.CanvasScaler>();
+            float game = scaler != null ? scaler.referenceResolution.x : 1080f;
+            foreach (UnityEngine.UI.Image image in top.GetComponentsInChildren<UnityEngine.UI.Image>(true))
+            {
+                RectTransform rt = image.rectTransform;
+                if (image.GetComponent<UnityEngine.UI.Selectable>() != null || !Mathf.Approximately(rt.anchorMin.x, rt.anchorMax.x)) continue;
+                float scale = rt.lossyScale.x / Mathf.Max(0.0001f, root.lossyScale.x);
+                if (rt.sizeDelta.x * scale >= game * 1.5f) _footerShades.Add((rt, rt.sizeDelta.x));
+            }
+        }
+        foreach (var (shade, sceneWidth) in _footerShades)
+        {
+            if (shade == null) continue;
+            float scale = shade.lossyScale.x / Mathf.Max(0.0001f, root.lossyScale.x);
+            float need = (width + 40f) / Mathf.Max(0.0001f, scale);
+            shade.sizeDelta = new Vector2(Mathf.Max(sceneWidth, need), shade.sizeDelta.y);
+        }
     }
 
     private static readonly string[] FooterButtonNames = { "CodeUpgradeScreenButton", "AIUpgradeScreenButton", "CityScreenButton", "ResearchScreenButton" };
