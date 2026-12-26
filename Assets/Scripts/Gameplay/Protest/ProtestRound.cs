@@ -19,9 +19,9 @@ using UnityEngine.UI;
 // - On a hydrant: water shoots out to all 4 sides.
 // Vehicles that hit other vehicles, trucks or hydrants set them off too, so kills chain; kills close together pay
 // more. The battery drains all the time; at 0 (or once everybody is down) the results show what was recovered and
-// lost, with CONTINUE back to the clicker. Killed protesters sometimes drop bonuses: data multipliers (start after
-// the round), tap to kill and drag humans (start at once). Taking most of a round's protesters clears its area,
-// which shows gray on the city map.
+// lost, with CONTINUE back to the clicker. Killed protesters sometimes drop bonuses, picked up by tapping them:
+// data multipliers (start after the round), tap to kill and drag humans (start at once). Taking most of a round's
+// protesters clears its area, which shows gray on the city map.
 // The screen, its texts, the battery, the pigeon card and the results are in the scene (AI Takeover > Place
 // script-made objects in the scene puts them at the end of the game's Canvas, as "Protest Round"), so they can be
 // moved and restyled. The board itself is laid out anew for each round, with the colors set below.
@@ -104,12 +104,15 @@ public class ProtestRound : MonoBehaviour
 
     [Header("Bonuses dropped by protesters")]
     [Range(0f, 1f)] public float DropChance = 0.2f;
+    [Tooltip("A dropped bonus stays on its cell until it's tapped (tapping it doesn't use a pigeon), for this many " +
+             "seconds (0: until the round ends). Bonuses not tapped are lost.")]
+    public float BonusStaysSeconds = 0f;
     [Tooltip("Data x2 and kill data x3: they start when the round is over (CONTINUE).")]
     public bool DropMultipliers = true;
-    [Tooltip("Tap a protester to take it without a pigeon, for a few seconds, from the moment it drops.")]
+    [Tooltip("Tap a protester to take it without a pigeon, for a few seconds, from the moment its bonus is tapped.")]
     public bool DropTapToKill = true;
     public float TapToKillSeconds = 5f;
-    [Tooltip("Drag protesters to other cells (in front of a car...), for a few seconds, from the moment it drops.")]
+    [Tooltip("Drag protesters to other cells (in front of a car...), for a few seconds, from the moment its bonus is tapped.")]
     public bool DropDragHumans = true;
     public float DragHumansSeconds = 6f;
 
@@ -199,6 +202,14 @@ public class ProtestRound : MonoBehaviour
         public float Joined;
     }
 
+    private class Bonus
+    {
+        public Vector2Int Cell;
+        public RectTransform Rt;
+        public int Type;       // 0 data x2, 1 kill data x3 (after the round), 2 tap to kill, 3 drag humans (at once)
+        public float Left;
+    }
+
     private class Lure
     {
         public Vector2Int Cell;
@@ -232,6 +243,7 @@ public class ProtestRound : MonoBehaviour
     private readonly List<Piece> _allPieces = new List<Piece>();
     private readonly List<Person> _allPeople = new List<Person>();
     private readonly List<Lure> _lures = new List<Lure>();
+    private readonly List<Bonus> _bonuses = new List<Bonus>();
     private RectTransform _groundLayer, _marksLayer, _thingsLayer, _peopleLayer, _fxLayer;
     private float _cell;
     private Vector2 _origin;
@@ -509,6 +521,7 @@ public class ProtestRound : MonoBehaviour
             }
         }
         TickLures(dt);
+        TickBonuses(dt);
         UpdateHud();
 
         if (_state == State.Playing)
@@ -666,6 +679,7 @@ public class ProtestRound : MonoBehaviour
         _allPieces.Clear();
         _allPeople.Clear();
         _lures.Clear();
+        _bonuses.Clear();
         _highlight = null;
         if (_ghost != null) Destroy(_ghost.gameObject);
         _ghost = null;
@@ -1268,7 +1282,7 @@ public class ProtestRound : MonoBehaviour
         DOTween.Kill(body);
         body.DOScale(0f, 0.25f).SetEase(Ease.InBack).SetLink(body.gameObject).OnComplete(() => Destroy(body.gameObject));
 
-        Drop(at);
+        Drop(p.Cell);
     }
 
     private void ShowChain(double bonus)
@@ -1284,8 +1298,8 @@ public class ProtestRound : MonoBehaviour
         _chainText.DOFade(0f, 0.4f).SetDelay(ChainSeconds).SetTarget(_chainText);
     }
 
-    // Sometimes a bonus drops where a protester fell.
-    private void Drop(Vector2 at)
+    // Sometimes a bonus drops where a protester fell. It stays there until it's tapped.
+    private void Drop(Vector2Int cell)
     {
         if (Random.value >= DropChance) return;
         var options = new List<int>();
@@ -1293,33 +1307,87 @@ public class ProtestRound : MonoBehaviour
         if (DropTapToKill) options.Add(2);
         if (DropDragHumans) options.Add(3);
         if (options.Count == 0) return;
-        string label;
-        Color color;
-        switch (options[Random.Range(0, options.Count)])
+        int type = options[Random.Range(0, options.Count)];
+        if (_bonuses.Exists(b => b.Cell == cell)) return;
+        BonusLook(type, out string icon, out _, out Color color);
+        float s = _cell;
+        RectTransform rt = PlaceholderShapes.AddEmpty(_fxLayer, "Bonus", Pos(cell));
+        rt.sizeDelta = Vector2.one * s;
+        Img(rt, "Glow", PlaceholderShapes.Circle, new Color(color.r, color.g, color.b, 0.35f), s * 0.95f, s * 0.95f, 0f, 0f);
+        Img(rt, "Coin", PlaceholderShapes.Circle, color, s * 0.66f, s * 0.66f, 0f, 0f);
+        Img(rt, "Inside", PlaceholderShapes.Circle, PlaceholderShapes.Shade(color, 0.6f), s * 0.52f, s * 0.52f, 0f, 0f);
+        TextMeshProUGUI t = MakeText(rt, "Icon", icon, s * 0.22f, TextAlignmentOptions.Center);
+        t.rectTransform.sizeDelta = new Vector2(s * 0.6f, s * 0.4f);
+        t.fontStyle = FontStyles.Bold;
+        t.enableWordWrapping = false;
+        rt.localScale = Vector3.zero;
+        rt.DOScale(1f, 0.25f).SetEase(Ease.OutBack).SetLink(rt.gameObject)
+            .OnComplete(() => rt.DOScale(1.12f, 0.4f).SetLoops(-1, LoopType.Yoyo).SetLink(rt.gameObject));
+        _bonuses.Add(new Bonus { Cell = cell, Rt = rt, Type = type, Left = BonusStaysSeconds > 0f ? BonusStaysSeconds : float.MaxValue });
+    }
+
+    private static void BonusLook(int type, out string icon, out string label, out Color color)
+    {
+        switch (type)
         {
             case 0:
-                _afterRound.Add(BoostType.DataMultiplier);
+                icon = Boosts.Icons[(int)BoostType.DataMultiplier];
                 label = $"{Boosts.Names[(int)BoostType.DataMultiplier]}\n<size=70%>after the protest</size>";
                 color = Boosts.Colors[(int)BoostType.DataMultiplier];
                 break;
             case 1:
-                _afterRound.Add(BoostType.KillMultiplier);
+                icon = Boosts.Icons[(int)BoostType.KillMultiplier];
                 label = $"{Boosts.Names[(int)BoostType.KillMultiplier]}\n<size=70%>after the protest</size>";
                 color = Boosts.Colors[(int)BoostType.KillMultiplier];
                 break;
             case 2:
-                _tapToKill += Mathf.Max(0f, TapToKillSeconds);
+                icon = Boosts.Icons[(int)BoostType.TapToKill];
                 label = "TAP TO KILL!\n<size=70%>tap protesters</size>";
                 color = Boosts.Colors[(int)BoostType.TapToKill];
                 break;
             default:
-                _dragHumans += Mathf.Max(0f, DragHumansSeconds);
+                icon = "DRAG";
                 label = "DRAG HUMANS!\n<size=70%>move them around</size>";
                 color = Boosts.Colors[(int)BoostType.Speed];
                 break;
         }
+    }
+
+    // Bonuses that stay only a while fade out.
+    private void TickBonuses(float dt)
+    {
+        for (int i = _bonuses.Count - 1; i >= 0; i--)
+        {
+            Bonus b = _bonuses[i];
+            if (b.Left == float.MaxValue) continue;
+            b.Left -= dt;
+            if (b.Left > 0f) continue;
+            _bonuses.RemoveAt(i);
+            RectTransform rt = b.Rt;
+            DOTween.Kill(rt);
+            rt.DOScale(0f, 0.2f).SetLink(rt.gameObject).OnComplete(() => Destroy(rt.gameObject));
+        }
+    }
+
+    // A bonus is tapped: it's picked up (no pigeon used).
+    private void Collect(Bonus b)
+    {
+        _bonuses.Remove(b);
+        BonusLook(b.Type, out _, out string label, out Color color);
+        switch (b.Type)
+        {
+            case 0: _afterRound.Add(BoostType.DataMultiplier); break;
+            case 1: _afterRound.Add(BoostType.KillMultiplier); break;
+            case 2: _tapToKill += Mathf.Max(0f, TapToKillSeconds); break;
+            default: _dragHumans += Mathf.Max(0f, DragHumansSeconds); break;
+        }
         GameStats.Bonus("round " + label.Split('\n')[0].ToLowerInvariant(), 0);
-        FloatText(at + new Vector2(0f, _cell * 0.4f), label, color, _cell * 0.32f, 1.4f);
+        FloatText(Pos(b.Cell) + new Vector2(0f, _cell * 0.4f), label, color, _cell * 0.32f, 1.4f);
+        RectTransform rt = b.Rt;
+        DOTween.Kill(rt);
+        rt.DOScale(1.6f, 0.2f).SetLink(rt.gameObject);
+        foreach (Image img in rt.GetComponentsInChildren<Image>()) img.DOFade(0f, 0.2f).SetLink(rt.gameObject);
+        DOVirtual.DelayedCall(0.22f, () => { if (rt != null) Destroy(rt.gameObject); }).SetLink(rt.gameObject);
     }
 
     private void FloatText(Vector2 at, string text, Color color, float size, float seconds = 0.9f)
@@ -1420,6 +1488,12 @@ public class ProtestRound : MonoBehaviour
         if (data.dragging || _noClick || _state != State.Playing || !LocalPoint(data, out Vector2 local)) return;
         Vector2Int c = CellAt(local);
         if (!Inside(c)) return;
+        Bonus bonus = _bonuses.Find(b => b.Cell == c);
+        if (bonus != null)
+        {
+            Collect(bonus);
+            return;
+        }
         if (_tapToKill > 0f && _people[c.x, c.y] != null)
         {
             Kill(_people[c.x, c.y]);
