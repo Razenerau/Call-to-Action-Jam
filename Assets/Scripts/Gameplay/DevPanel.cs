@@ -20,8 +20,28 @@ public class DevPanel : MonoBehaviour
 
     [Tooltip("Typing this opens the panel (letters only, any case).")]
     public string Code = "QUIRKY";
-    [Tooltip("Off: it only opens in the Unity editor. On: in built games too (browser and others).")]
-    public bool WorksOutsideEditor = false;
+    [Tooltip("Off: it only opens in the Unity editor. On: in built games too (browser and others). " +
+             "A save where the panel changed something no longer sends scores to the leaderboard, and its statistics " +
+             "are marked \"(dev panel)\" in the platform column.")]
+    public bool WorksOutsideEditor = true;
+    // Settings that changed after the scene was saved are brought up to date once.
+    [SerializeField, HideInInspector] private int _settingsVersion;
+
+    // Version 1: the panel opens in the browser build too.
+    private bool UpgradeSettings()
+    {
+        if (_settingsVersion >= 1) return false;
+        WorksOutsideEditor = true;
+        _settingsVersion = 1;
+        return true;
+    }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (UpgradeSettings()) SoundManager.MarkChanged(this);
+    }
+#endif
     [Tooltip("The computer's keyboard can type the code too, not only the in-game keyboard.")]
     public bool ComputerKeyboardToo = true;
 
@@ -185,6 +205,7 @@ public class DevPanel : MonoBehaviour
 
     private void Awake()
     {
+        UpgradeSettings();
         if (Instance == null || Instance == this) Instance = this;
         Wire();
     }
@@ -572,7 +593,8 @@ public class DevPanel : MonoBehaviour
         TextMeshProUGUI text = MakeText(image.rectTransform, "Text", label, FontSize * 0.85f, TextAlignmentOptions.Center);
         Stretch(text.rectTransform);
         text.margin = new Vector4(4f, 2f, 4f, 2f);
-        button.onClick.AddListener(() => click());
+        // Anything done here marks the save as changed by the panel (no more leaderboard scores from it).
+        button.onClick.AddListener(() => { GameStats.DevPanelUsed(label); click(); });
     }
 
     private static void Width(GameObject go, float width)

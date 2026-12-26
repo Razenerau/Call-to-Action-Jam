@@ -19,6 +19,7 @@ public static class GameStats
         public double Kills, ProtestersKilled, BestMultiplier = 1, Spent, Stolen, PlaySeconds, BestMined;
         public int BestStreak, Sessions, Protests, Bonuses, CaptchasWon, CaptchasLost, UpgradesBought;
         public float BestTyping;
+        public bool DevPanel;
     }
 
     private static Records _records;
@@ -240,6 +241,18 @@ public static class GameStats
     }
 
     #endregion
+
+    // The developer panel changed something in this save: its scores don't go to the leaderboard any more, and its
+    // statistics are marked (until progress is erased).
+    public static bool DevPanelWasUsed => R.DevPanel;
+
+    public static void DevPanelUsed(string what)
+    {
+        Event("dev_panel", what);
+        if (R.DevPanel) return;
+        R.DevPanel = true;
+        Save();
+    }
 
     // Counted by OnlineGame while the game runs.
     public static void AddPlayTime(double seconds)

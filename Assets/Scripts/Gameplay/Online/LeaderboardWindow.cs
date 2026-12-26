@@ -122,6 +122,7 @@ public class LeaderboardWindow : MonoBehaviour
         if (_myName != null) _myName.text = GameStats.Joined ? GameStats.PlayerName : "You";
         if (_myValue != null) _myValue.text = GameStats.BoardText(board, GameStats.BoardValue(board));
         if (_joinButton != null) _joinButton.gameObject.SetActive(!GameStats.Joined);
+        if (GameStats.DevPanelWasUsed && _myName != null) _myName.text += " (dev panel: not sent)";
     }
 
     private void AddRow(OnlineGame.BoardRow row)

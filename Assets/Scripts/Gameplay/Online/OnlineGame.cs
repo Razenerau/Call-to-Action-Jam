@@ -149,8 +149,9 @@ public class OnlineGame : MonoBehaviour
         GameStats.AdMoment("research will take long: " + tree.Active.Title, Math.Round(minutes, 1));
     }
 
+    // "computer WebGLPlayer", plus " (dev panel)" for a save the developer panel changed.
     public static string Platform() =>
-        $"{(Application.isMobilePlatform ? "mobile" : "computer")} {Application.platform}";
+        $"{(Application.isMobilePlatform ? "mobile" : "computer")} {Application.platform}{(GameStats.DevPanelWasUsed ? " (dev panel)" : "")}";
 
     #region Snapshots and events
 
@@ -290,7 +291,8 @@ public class OnlineGame : MonoBehaviour
     // The best scores so far (the sheet keeps the highest of each).
     public void SendScores(Action done = null)
     {
-        if (!IsSetUp) { done?.Invoke(); return; }
+        // Not from a save the developer panel changed.
+        if (!IsSetUp || GameStats.DevPanelWasUsed) { done?.Invoke(); return; }
         StartCoroutine(Post(ScoresJson(), (_, __) => done?.Invoke()));
     }
 
