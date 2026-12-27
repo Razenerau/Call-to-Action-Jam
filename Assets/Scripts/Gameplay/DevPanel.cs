@@ -341,6 +341,17 @@ public class DevPanel : MonoBehaviour
         Buttons("Protest round", () => ProtestRound.Instance != null ? ProtestRound.Instance.DevState : "None",
             ("START", () => { Close(); ProtestRound.Instance?.StartSoon(); }),
             ("END", () => { Close(); ProtestRound.Instance?.DevEndRound(); }));
+        ProtestRound round = ProtestRound.Instance;
+        if (round != null)
+        {
+            NumberRow("Rounds won (board size)", () => round.DevRoundsWon.ToString(CultureInfo.InvariantCulture), v => round.DevRoundsWon = Mathf.Max(0, (int)v));
+            NumberRow("Upgrade: battery per pigeon (0-11)", () => round.BatteryLevel.ToString(CultureInfo.InvariantCulture), v => round.BatteryLevel = Mathf.Clamp((int)v, 0, 11));
+            NumberRow("Upgrade: pigeon respawn (0-5)", () => round.RespawnLevel.ToString(CultureInfo.InvariantCulture), v => round.RespawnLevel = Mathf.Clamp((int)v, 0, 5));
+            NumberRow("Upgrade: lure 7x7 (0-1)", () => round.LureLevel.ToString(CultureInfo.InvariantCulture), v => round.LureLevel = Mathf.Clamp((int)v, 0, 1));
+            NumberRow("Upgrade: explosion 5x5 (0-1)", () => round.ExplosionLevel.ToString(CultureInfo.InvariantCulture), v => round.ExplosionLevel = Mathf.Clamp((int)v, 0, 1));
+            NumberRow("Upgrade: hydrant range (0-4)", () => round.HydrantLevel.ToString(CultureInfo.InvariantCulture), v => round.HydrantLevel = Mathf.Clamp((int)v, 0, 4));
+            NumberRow("Upgrade: gas 5x5 (0-1)", () => round.GasLevel.ToString(CultureInfo.InvariantCulture), v => round.GasLevel = Mathf.Clamp((int)v, 0, 1));
+        }
         Buttons("Protesting now", () =>
             {
                 StreetView street = Street();

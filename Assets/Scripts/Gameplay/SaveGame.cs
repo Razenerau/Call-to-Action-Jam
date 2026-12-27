@@ -49,6 +49,7 @@ public class SaveData
     public string PigeonCity;
     public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;
     public int ProtestRounds;                            // protest rounds played (the first one comes sooner)
+    public int ProtestRoundsWon;                         // protest rounds that cleared their area (the board grows)
     public string ResearchPickOwed;                      // a research was done and the next one not chosen yet (its item)   // captchas played (their goal grows)
 }
 

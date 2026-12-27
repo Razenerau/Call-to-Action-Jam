@@ -15,8 +15,28 @@ public class OnlineGame : MonoBehaviour
 {
     public static OnlineGame Instance { get; private set; }
 
+    // The "AI Takeover Stats" sheet's web app (its URL is public on purpose, see above).
+    public const string SheetUrl = "https://script.google.com/macros/s/AKfycbxplXYl-VvIFVXZSZ9X4e4evtlhtrZmVo0IOrfvqTUE4WUtQxwsk6GFUetKuYXneA3z7A/exec";
+
     [Tooltip("The Web app URL of the sheet's Apps Script (Deploy > Manage deployments). Empty: offline.")]
-    public string ServerUrl = "";
+    public string ServerUrl = SheetUrl;
+
+    // An Online object put in the scene before the sheet existed has an empty Server Url: it gets the sheet's.
+    [SerializeField, HideInInspector] private int _settingsVersion;
+    private bool UpgradeSettings()
+    {
+        if (_settingsVersion >= 1) return false;
+        _settingsVersion = 1;
+        if (string.IsNullOrEmpty(ServerUrl)) ServerUrl = SheetUrl;
+        return true;
+    }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (UpgradeSettings()) SoundManager.MarkChanged(this);
+    }
+#endif
     [Tooltip("Send the developer statistics (anonymous: a random id per browser).")]
     public bool SendStats = true;
     [Tooltip("Seconds of play between snapshots (data, income, upgrades...). Events go with them.")]
@@ -58,6 +78,7 @@ public class OnlineGame : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(this); return; }
         Instance = this;
+        UpgradeSettings();
     }
 
     private void Start()

@@ -66,6 +66,12 @@ public static class SceneObjectsPlacer
             if (canvas != null) made |= DevPanel.PlaceInScene(canvas.rootCanvas);
             if (canvas != null) made |= CaptchaManager.PlaceInScene(canvas.rootCanvas);
             if (canvas != null) made |= ProtestRound.PlaceInScene(canvas.rootCanvas);
+            ProtestRound round = Object.FindObjectOfType<ProtestRound>(true);
+            if (round != null && round.AddMissingParts())
+            {
+                EditorUtility.SetDirty(round);
+                made = true;
+            }
             CaptchaManager captcha = Object.FindObjectOfType<CaptchaManager>(true);
             if (captcha != null && captcha.AddMissingParts())
             {
