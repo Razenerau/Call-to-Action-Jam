@@ -548,6 +548,9 @@ public class ResearchTree : MonoBehaviour
     private static readonly Dictionary<string, int> RemovedKillItems = new Dictionary<string, int>
     {
         { "Fast Pigeons I", 6 }, { "Fast Pigeons II", 9 }, { "Fast Pigeons III", 28 }, { "Fast Pigeons IV", 40 }, { "Fast Pigeons V", 55 },
+        // Folded into the other Battery Saver and Water Pressure levels in the ring ladder (they cost what they did).
+        { "Battery Saver IV", 25 }, { "Battery Saver V", 30 }, { "Battery Saver VI", 32 }, { "Battery Saver VII", 35 },
+        { "Battery Saver VIII", 38 }, { "Battery Saver IX", 40 }, { "Battery Saver X", 45 }, { "Water Pressure III", 30 },
     };
 
     private void RefundRemovedItems()
