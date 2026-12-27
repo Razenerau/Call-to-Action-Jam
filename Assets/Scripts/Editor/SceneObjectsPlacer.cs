@@ -70,6 +70,7 @@ public static class SceneObjectsPlacer
             if (round != null && round.AddMissingParts())
             {
                 EditorUtility.SetDirty(round);
+                foreach (Graphic g in round.GetComponentsInChildren<Graphic>(true)) EditorUtility.SetDirty(g);
                 made = true;
             }
             CaptchaManager captcha = Object.FindObjectOfType<CaptchaManager>(true);

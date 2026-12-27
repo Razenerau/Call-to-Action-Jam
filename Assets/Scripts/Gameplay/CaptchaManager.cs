@@ -431,7 +431,8 @@ public class CaptchaManager : MonoBehaviour
 
     private static bool InClicker =>
         SceneTimer.timerIsRunning && StreakBackground.ClickerVisible && !ResearchCompleteWindow.Showing && Time.timeScale > 0f &&
-        (DevPanel.Instance == null || !DevPanel.Instance.IsOpen);
+        (DevPanel.Instance == null || !DevPanel.Instance.IsOpen) &&
+        !ProtestRound.Busy;   // not during a protest round's warning, the round or its results
 
     private void Update()
     {
