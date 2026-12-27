@@ -37,7 +37,20 @@ public class FooterButtonLook : MonoBehaviour
         _label = GetComponentInChildren<TextMeshProUGUI>(true);
         var button = GetComponent<Button>();
         _background = button != null && button.targetGraphic is Image image ? image : GetComponent<Image>();
-        if (_label != null) _normalText = _label.text;
+        if (_label != null)
+        {
+            _normalText = _label.text;
+            // One line with a little room at the sides ("Automate" touched its edges); it shrinks to fit.
+            _label.enableWordWrapping = false;
+            if (!_label.enableAutoSizing)
+            {
+                _label.fontSizeMax = _label.fontSize;
+                _label.fontSizeMin = Mathf.Min(_label.fontSize, 14f);
+                _label.enableAutoSizing = true;
+            }
+            Vector4 m = _label.margin;
+            _label.margin = new Vector4(Mathf.Max(m.x, 8f), m.y, Mathf.Max(m.z, 8f), m.w);
+        }
         if (_background != null) _normalColor = _background.color;
 
         // Its own layer on top, so it isn't covered by the screens it opens.

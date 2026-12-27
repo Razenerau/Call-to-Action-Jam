@@ -800,7 +800,11 @@ public class ProtestRound : MonoBehaviour
         if (_resultTitle != null) _resultTitle.text = alive == 0 ? "ALL CLEAR!" : "BATTERY DEAD";
         if (_resultKills != null) _resultKills.text = $"Taken: {_killed} of {_total} protesters";
         if (_resultRecovered != null) _resultRecovered.text = $"Data recovered: +{Adding.FormatBytes(_recovered)}";
-        if (_resultLost != null) _resultLost.text = lost > 0 ? $"Data lost: -{Adding.FormatBytes(lost)}" : "No data lost";
+        if (_resultLost != null)
+        {
+            _resultLost.text = lost > 0 ? $"Data lost: -{Adding.FormatBytes(lost)}" : "No data lost";
+            _resultLost.color = lost > 0 ? LostColor : RecoveredColor;
+        }
         if (_resultMore != null)
         {
             var more = new System.Text.StringBuilder();
@@ -1899,12 +1903,13 @@ public class ProtestRound : MonoBehaviour
     // Fixes to how the screen looks, for a Protest Round saved in the scene before them: round corners that don't
     // stretch, and texts that shrink to fit on one line instead of wrapping. True when anything changed.
     [SerializeField, HideInInspector] private int _lookVersion;
-    private const int LookVersion = 2;
+    private const int LookVersion = 3;
     private bool FixLooks()
     {
         if (_lookVersion >= LookVersion) return false;
         if (_lookVersion < 1) FixLooks1();
         if (_lookVersion < 2) FixLooks2();
+        if (_lookVersion < 3 && _titleText != null) _titleText.fontSizeMin = Mathf.Min(_titleText.fontSizeMin, 16f);   // long area names
         _lookVersion = LookVersion;
         return true;
     }
@@ -1923,7 +1928,7 @@ public class ProtestRound : MonoBehaviour
         }
         if (_titleText != null)
         {
-            OneLine(_titleText, 24f);
+            OneLine(_titleText, 16f);
             _titleText.rectTransform.sizeDelta = new Vector2(Mathf.Max(580f, _titleText.rectTransform.sizeDelta.x), 70f);
             if (_titleText.rectTransform.anchoredPosition.y > -50f)
                 _titleText.rectTransform.anchoredPosition = new Vector2(_titleText.rectTransform.anchoredPosition.x, -50f);

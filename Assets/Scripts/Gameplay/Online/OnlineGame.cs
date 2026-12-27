@@ -259,6 +259,10 @@ public class OnlineGame : MonoBehaviour
         bool ok = false;
         yield return Post(JsonUtility.ToJson(message), (success, _) => ok = success);
         foreach (GameStats.StatEvent e in events) GameStats.Sending.Remove(e);
+        // Saved again straight away, so the list of unsent events no longer holds the ones that got through (closing
+        // the game before the next save would send them twice).
+        GameStats.Save();
+        PlayerPrefs.Save();
         // Not sent: the events go back in the queue for the next try.
         if (!ok)
         {

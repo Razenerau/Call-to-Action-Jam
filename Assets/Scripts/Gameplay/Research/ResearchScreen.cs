@@ -113,8 +113,37 @@ public class ResearchScreen : MonoBehaviour
         if (CityManager.Instance != null && CityManager.Instance.IsOpen) CityManager.Instance.View.Close();
         Panel.SetActive(true);
         Refresh();
-        // Start at the bottom, where the tree begins.
-        if (Scroll != null) Scroll.verticalNormalizedPosition = 0f;
+        // Start at the bottom, where the tree begins, or at a protest upgrade that can be bought now (they're in
+        // the columns on the right, easy to miss on a phone).
+        if (Scroll != null)
+        {
+            Scroll.verticalNormalizedPosition = 0f;
+            Scroll.horizontalNormalizedPosition = 0f;
+            ResearchBox buy = CheapestToBuy(tree);
+            if (buy != null) ScrollTo(buy);
+        }
+    }
+
+    private ResearchBox CheapestToBuy(ResearchTree tree)
+    {
+        ResearchBox best = null;
+        foreach (ResearchBox box in _boxes)
+            if (box.Item != null && tree.CanBuyWithKills(box.Item) && (best == null || box.Item.KillsNeeded < best.Item.KillsNeeded))
+                best = box;
+        return best;
+    }
+
+    // Scrolls the tree so the box is in the middle of the view.
+    private void ScrollTo(ResearchBox box)
+    {
+        if (Scroll == null || Content == null || box == null) return;
+        Canvas.ForceUpdateCanvases();
+        RectTransform view = Scroll.viewport != null ? Scroll.viewport : (RectTransform)Scroll.transform;
+        Vector2 at = (Vector2)Content.InverseTransformPoint(box.transform.position) - Content.rect.min;
+        Vector2 room = Content.rect.size - view.rect.size;
+        if (room.x > 0f) Scroll.horizontalNormalizedPosition = Mathf.Clamp01((at.x - view.rect.width * 0.5f) / room.x);
+        if (room.y > 0f) Scroll.verticalNormalizedPosition = Mathf.Clamp01((at.y - view.rect.height * 0.5f) / room.y);
+        Select(box);
     }
 
     // Opens the tree, which can't be closed until an item is chosen; then `chosen` runs.
@@ -210,7 +239,7 @@ public class ResearchScreen : MonoBehaviour
         if (Header != null && game != null)
         {
             Header.text = $"DATA MINED\n{Adding.FormatBytesTitle(game.TotalResourceCount)}";
-            if (HasKillItems(tree)) Header.text += $"\n<size=55%>{tree.KillsToSpend} protesters killed to spend</size>";
+            if (HasKillItems(tree)) Header.text += $"\n<size=55%><voffset=-0.35em>{tree.KillsToSpend} protesters killed to spend</voffset></size>";
         }
         if (Status != null)
             Status.text = tree.Active != null

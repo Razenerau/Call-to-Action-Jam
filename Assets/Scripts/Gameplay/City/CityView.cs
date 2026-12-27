@@ -1664,9 +1664,12 @@ public class CityView : MonoBehaviour
         UpdateCityButtonAlarm();
         if (_city.CityButton != null) FooterButtonLook.On(_city.CityButton).SetReturning(IsOpen);
 
+        // The research tree covers the whole screen: the power-up timers and pop-ups wait behind it.
+        bool research = ResearchScreen.Instance != null && ResearchScreen.Instance.IsOpen;
+        if (_adLayer != null && _adLayer.gameObject.activeSelf == research) _adLayer.gameObject.SetActive(!research);
         bool any = false;
         float x = 0f;
-        for (int i = 0; i < _boostBacks.Count; i++)
+        for (int i = 0; i < _boostBacks.Count && !research; i++)
         {
             var type = (BoostType)i;
             bool on = Boosts.IsActive(type);
