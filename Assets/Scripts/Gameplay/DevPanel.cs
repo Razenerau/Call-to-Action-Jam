@@ -310,6 +310,7 @@ public class DevPanel : MonoBehaviour
             Buttons("Research tree", () => tree.Unlocked ? "Unlocked" : "Locked", ("UNLOCK", tree.DevUnlock),
                 ("FINISH ACTIVE", () => { if (tree.Active != null) tree.DevSetDone(tree.Active, true); }),
                 ("ALL", () => { foreach (ResearchItem i in tree.Items) if (i != null) tree.DevSetDone(i, true); }));
+            NumberRow("Protesters killed to spend", () => tree.KillsToSpend.ToString(CultureInfo.InvariantCulture), v => tree.DevSetKillsToSpend((int)v));
             foreach (ResearchItem item in tree.Items)
             {
                 if (item == null) continue;

@@ -10,6 +10,10 @@ using UnityEngine;
 // bit of data mined from then on (typing, passive income, kill bonuses, and what was mined while the game was
 // closed) goes into that item's bar until it reaches the item's Data Needed. Picking another item pauses the
 // first one, which keeps its progress.
+//
+// The protest round upgrades are paid with protesters killed instead: every protester killed in a round adds
+// one to spend, and researching one of them spends its Kills Needed at once (the kill totals for the stats and
+// the leaderboard never go down).
 public class ResearchTree : MonoBehaviour
 {
     public static ResearchTree Instance { get; private set; }
@@ -78,6 +82,25 @@ public class ResearchTree : MonoBehaviour
 
     public ResearchItem Active { get; private set; }
 
+    // Protesters killed in protest rounds, and how many of them research has spent.
+    public int KillsEarned { get; private set; }
+    public int KillsSpent { get; private set; }
+    public int KillsToSpend => Mathf.Max(0, KillsEarned - KillsSpent);
+
+    public void AddKill()
+    {
+        KillsEarned++;
+        Changed?.Invoke();
+    }
+
+    public bool CanAfford(ResearchItem item) => item != null && (!item.PaidWithKills || KillsToSpend >= item.KillsNeeded);
+
+    // Something to pick for the data bar (not the items bought with kills).
+    public bool CanMine(ResearchItem item) => CanResearch(item) && !item.PaidWithKills;
+
+    // An item paid with kills that can be bought now.
+    public bool CanBuyWithKills(ResearchItem item) => item != null && item.PaidWithKills && CanResearch(item) && CanAfford(item);
+
     // Pigeons placed on the map of the current city (meters). A new city starts with none placed.
     public readonly List<Vector2> PlacedPigeons = new List<Vector2>();
     private string _pigeonCity = "";
@@ -111,6 +134,9 @@ public class ResearchTree : MonoBehaviour
     }
 
     public static bool Has(ResearchEffect effect, int level = 1) => Level(effect) >= level;
+
+    // Like Level, but 0 without a research tree in the scene (protest upgrades aren't free then).
+    public static int BoughtLevel(ResearchEffect effect) => Instance == null ? 0 : Level(effect);
 
     // The level of this kind done in a save, before the tree has loaded it (offline earnings are worked out
     // first thing). -1 when there's no research tree in the scene.
@@ -157,6 +183,7 @@ public class ResearchTree : MonoBehaviour
     public BigDouble Progress(ResearchItem item)
     {
         if (item == null) return 0;
+        if (item.PaidWithKills) return IsDone(item) ? item.KillsNeeded : Mathf.Min(KillsToSpend, item.KillsNeeded);
         if (IsDone(item)) return item.DataNeeded;
         return _progress.TryGetValue(item.Id, out BigDouble p) ? p : 0;
     }
@@ -165,6 +192,7 @@ public class ResearchTree : MonoBehaviour
     {
         if (item == null) return 0f;
         if (IsDone(item)) return 1f;
+        if (item.PaidWithKills) return item.KillsNeeded <= 0 ? 1f : Mathf.Clamp01(KillsToSpend / (float)item.KillsNeeded);
         BigDouble need = item.DataNeeded;
         if (need <= 0) return 0f;
         return Mathf.Clamp01((float)(Progress(item) / need).ToDouble());
@@ -333,6 +361,17 @@ public class ResearchTree : MonoBehaviour
     public void Choose(ResearchItem item)
     {
         if (!CanResearch(item) || item == Active) return;
+        if (item.PaidWithKills)
+        {
+            // Bought at once with protesters killed; the research being mined carries on.
+            if (!CanAfford(item)) return;
+            KillsSpent += Mathf.Max(0, item.KillsNeeded);
+            GameStats.Event("research_bought", item.Title, item.KillsNeeded);
+            ResearchCompleteWindow.Quiet = true;   // no "research complete" window: the tree is open already
+            try { Finish(item); }
+            finally { ResearchCompleteWindow.Quiet = false; }
+            return;
+        }
         Active = item;
         GameStats.Event("research_chosen", item.Title);
         if (item.DataNeeded <= 0) Finish(item);
@@ -453,6 +492,13 @@ public class ResearchTree : MonoBehaviour
         SaveGame.SaveSoon();
     }
 
+    public void DevSetKillsToSpend(int count)
+    {
+        KillsEarned = KillsSpent + Mathf.Max(0, count);
+        Changed?.Invoke();
+        SaveGame.SaveSoon();
+    }
+
     public void DevRemovePlacedPigeons()
     {
         PlacedPigeons.Clear();
@@ -478,6 +524,8 @@ public class ResearchTree : MonoBehaviour
         data.ActiveResearch = Active != null ? Active.Id : "";
         data.Pigeons = new List<Vector2>(PlacedPigeons);
         data.PigeonCity = _pigeonCity;
+        data.ResearchKillsEarned = KillsEarned;
+        data.ResearchKillsSpent = KillsSpent;
         foreach (ResearchItem item in Items)
         {
             if (item == null) continue;
@@ -497,8 +545,11 @@ public class ResearchTree : MonoBehaviour
         PlacedPigeons.Clear();
         _pigeonCity = "";
         Active = null;
+        KillsEarned = KillsSpent = 0;
         if (data == null) return;
         if (!data.HasResearch) return;
+        KillsEarned = Mathf.Max(0, data.ResearchKillsEarned);
+        KillsSpent = Mathf.Clamp(data.ResearchKillsSpent, 0, KillsEarned);
         _unlocked = data.ResearchUnlocked;
         PlacedPigeons.Clear();
         if (data.Pigeons != null) PlacedPigeons.AddRange(data.Pigeons);

@@ -196,9 +196,9 @@ public class ResearchScreen : MonoBehaviour
         if (!show) return;
         FooterButtonLook.On(FooterButton).SetReturning(IsOpen);
         bool idle = false;
-        if (PulseWhenIdle && !IsOpen && tree.Active == null)
+        if (PulseWhenIdle && !IsOpen)
             foreach (ResearchItem item in tree.Items)
-                if (tree.CanResearch(item)) { idle = true; break; }
+                if ((tree.Active == null && tree.CanMine(item)) || tree.CanBuyWithKills(item)) { idle = true; break; }
         if (GameManager.instance != null)
             GameManager.instance.PulseButton((RectTransform)FooterButton.transform, idle, ref _footerScale, ref _footerPulsing);
     }
@@ -207,7 +207,11 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         GameManager game = GameManager.instance;
-        if (Header != null && game != null) Header.text = $"DATA MINED\n{Adding.FormatBytesTitle(game.TotalResourceCount)}";
+        if (Header != null && game != null)
+        {
+            Header.text = $"DATA MINED\n{Adding.FormatBytesTitle(game.TotalResourceCount)}";
+            if (HasKillItems(tree)) Header.text += $"\n<size=55%>{tree.KillsToSpend} protesters killed to spend</size>";
+        }
         if (Status != null)
             Status.text = tree.Active != null
                 ? $"Researching {tree.Active.Title}: {Mathf.FloorToInt(tree.Fraction(tree.Active) * 100f)}%"
@@ -216,6 +220,15 @@ public class ResearchScreen : MonoBehaviour
         foreach (var (line, from, to) in _lines)
             if (line != null) line.color = tree.IsDone(from) && tree.IsDone(to) ? LineDoneColor : LineColor;
         if (_selected != null) ShowInfo(_selected);
+    }
+
+    // Any item bought with kills that the player can see.
+    private static bool HasKillItems(ResearchTree tree)
+    {
+        if (tree.KillsEarned > 0) return true;
+        foreach (ResearchItem item in tree.Items)
+            if (item != null && item.PaidWithKills && tree.IsRevealed(item)) return true;
+        return false;
     }
 
     #region Info and choosing
@@ -246,15 +259,19 @@ public class ResearchScreen : MonoBehaviour
             }
             int pigeons = item.Pigeons + tree.BonusPigeons(item);
             string bonus = pigeons > 0 && revealed ? $"\nBonus: {pigeons} pigeon{(pigeons == 1 ? "" : "s")}" : "";
-            string data = revealed ? $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}" : "";
+            string data = !revealed ? "" : item.PaidWithKills
+                ? $"\nCosts {item.KillsNeeded} protesters killed (you have {tree.KillsToSpend})"
+                : $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}";
             InfoText.text = (revealed ? item.Description : "Research what comes before it to find out.") + data + bonus + needs;
         }
         if (InfoButton != null)
         {
             bool can = tree.CanResearch(item) && tree.Active != item;
-            InfoButton.interactable = can;
+            bool afford = tree.CanAfford(item);
+            InfoButton.interactable = can && afford;
             if (InfoButtonText != null)
-                InfoButtonText.text = tree.IsDone(item) ? "DONE" : tree.Active == item ? "RESEARCHING" : can ? "RESEARCH" : "LOCKED";
+                InfoButtonText.text = tree.IsDone(item) ? "DONE" : tree.Active == item ? "RESEARCHING" : !can ? "LOCKED" :
+                    !afford ? $"{item.KillsNeeded - tree.KillsToSpend} MORE KILLS" : "RESEARCH";
         }
     }
 
@@ -262,7 +279,7 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         if (_selected == null || tree == null) return;
-        bool can = tree.CanResearch(_selected.Item) && tree.Active != _selected.Item;
+        bool can = tree.CanResearch(_selected.Item) && tree.Active != _selected.Item && tree.CanAfford(_selected.Item);
         tree.Choose(_selected.Item);
         if (can) SoundManager.PlayClip(ResearchSelectedSound, ResearchSelectedVolume, 1f, "Research");
         Refresh();

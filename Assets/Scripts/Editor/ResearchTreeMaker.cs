@@ -35,11 +35,16 @@ public static class ResearchTreeMaker
         public ResearchEffect Effect;
         public float Amount;
         public DataUnit Unit;
+        public int Kills;   // more than 0: paid with protesters killed instead of data
         public Row(string title, int branch, ResearchEffect effect, int level, float amount, DataUnit unit, string needs, int pigeons, string description)
         {
             Title = title; Branch = branch; Effect = effect; Level = level; Amount = amount; Unit = unit;
-            Needs = needs; Pigeons = pigeons; Description = description;
+            Needs = needs; Pigeons = pigeons; Description = description; Kills = 0;
         }
+
+        // A protest round upgrade, bought with protesters killed.
+        public static Row Bought(string title, int branch, ResearchEffect effect, int level, int kills, string needs, string description) =>
+            new Row(title, branch, effect, level, 0f, DataUnit.Bytes, needs, 0, description) { Kills = kills };
     }
 
     // The planner doc's research table. Amounts: what a typical player mines in the doc's time for each item.
@@ -72,9 +77,36 @@ public static class ResearchTreeMaker
         new Row("Takeover I", 5, ResearchEffect.Takeover, 1, 16f, DataUnit.GB, "Deploy Drones III", 0, "Tap a car to make it drive."),
         new Row("Takeover II", 5, ResearchEffect.Takeover, 2, 70f, DataUnit.GB, "Takeover I", 0, "Tap a gravestone to detonate it."),
         new Row("Takeover III", 5, ResearchEffect.Takeover, 3, 70f, DataUnit.GB, "Takeover II", 0, "Pick up 3 humans at once, within 3 m of each other."),
+
+        // Protest round upgrades (City View tab), bought with protesters killed. Costs: about one protest's kills
+        // each for the first ones, then 2 to 3 protests' worth.
+        Row.Bought("Battery Saver I", 6, ResearchEffect.ProtestBattery, 1, 8, "Deploy Drones II", "Each pigeon placed in a protest uses 14% of the battery instead of 15%."),
+        Row.Bought("Battery Saver II", 6, ResearchEffect.ProtestBattery, 2, 12, "Battery Saver I", "Each pigeon placed uses 13% of the battery."),
+        Row.Bought("Battery Saver III", 6, ResearchEffect.ProtestBattery, 3, 14, "Battery Saver II", "Each pigeon placed uses 12% of the battery."),
+        Row.Bought("Battery Saver IV", 6, ResearchEffect.ProtestBattery, 4, 25, "Battery Saver III", "Each pigeon placed uses 11% of the battery."),
+        Row.Bought("Battery Saver V", 6, ResearchEffect.ProtestBattery, 5, 32, "Battery Saver IV", "Each pigeon placed uses 10% of the battery."),
+        Row.Bought("Battery Saver VI", 6, ResearchEffect.ProtestBattery, 6, 38, "Battery Saver V", "Each pigeon placed uses 9% of the battery."),
+        Row.Bought("Battery Saver VII", 6, ResearchEffect.ProtestBattery, 7, 48, "Battery Saver VI", "Each pigeon placed uses 8% of the battery."),
+        Row.Bought("Battery Saver VIII", 6, ResearchEffect.ProtestBattery, 8, 50, "Battery Saver VII", "Each pigeon placed uses 7% of the battery."),
+        Row.Bought("Battery Saver IX", 6, ResearchEffect.ProtestBattery, 9, 58, "Battery Saver VIII", "Each pigeon placed uses 6% of the battery."),
+        Row.Bought("Battery Saver X", 6, ResearchEffect.ProtestBattery, 10, 62, "Battery Saver IX", "Each pigeon placed uses 5% of the battery."),
+        Row.Bought("Endless Battery", 6, ResearchEffect.ProtestBattery, 11, 75, "Battery Saver X", "Placing pigeons uses no battery at all."),
+        Row.Bought("Fast Pigeons I", 7, ResearchEffect.ProtestRespawn, 1, 10, "Deploy Drones II", "A used-up pigeon comes back in 9 seconds instead of 10."),
+        Row.Bought("Fast Pigeons II", 7, ResearchEffect.ProtestRespawn, 2, 12, "Fast Pigeons I", "Used-up pigeons come back in 8 seconds."),
+        Row.Bought("Fast Pigeons III", 7, ResearchEffect.ProtestRespawn, 3, 28, "Fast Pigeons II", "Used-up pigeons come back in 7 seconds."),
+        Row.Bought("Fast Pigeons IV", 7, ResearchEffect.ProtestRespawn, 4, 40, "Fast Pigeons III", "Used-up pigeons come back in 6 seconds."),
+        Row.Bought("Fast Pigeons V", 7, ResearchEffect.ProtestRespawn, 5, 55, "Fast Pigeons IV", "Used-up pigeons come back in 5 seconds."),
+        Row.Bought("Big Blast", 8, ResearchEffect.ProtestExplosion, 1, 12, "Deploy Drones II", "Oil trucks explode in a 5x5 square instead of 3x3."),
+        Row.Bought("Toxic Cloud", 8, ResearchEffect.ProtestGas, 1, 14, "Big Blast", "Trash can gas fills a 5x5 square instead of 3x3."),
+        Row.Bought("Wide Lure", 8, ResearchEffect.ProtestLure, 1, 35, "Toxic Cloud", "A pigeon on the ground lures protesters from a 7x7 square instead of 5x5."),
+        Row.Bought("Water Pressure I", 9, ResearchEffect.ProtestHydrant, 1, 10, "Deploy Drones II", "Hydrant water reaches 3 squares to each side instead of 2."),
+        Row.Bought("Water Pressure II", 9, ResearchEffect.ProtestHydrant, 2, 30, "Water Pressure I", "Hydrant water reaches 4 squares to each side."),
+        Row.Bought("Water Pressure III", 9, ResearchEffect.ProtestHydrant, 3, 45, "Water Pressure II", "Hydrant water reaches 5 squares to each side."),
+        Row.Bought("Fire Hose", 9, ResearchEffect.ProtestHydrant, 4, 65, "Water Pressure III", "Hydrant water reaches the edge of the board (until something is in the way)."),
     };
 
-    private static readonly string[] BranchIcons = { "Typing Streak", "Longer Streak", "Deploy Drones", "Synthesis", "Cloud Computing", "Takeover" };
+    private static readonly string[] BranchIcons = { "Typing Streak", "Longer Streak", "Deploy Drones", "Synthesis", "Cloud Computing", "Takeover",
+                                                     "Battery Saver", "Fast Pigeons", "Blast", "Water Pressure" };
 
 
     [MenuItem("AI Takeover/Make research tree", true)]
@@ -87,6 +119,7 @@ public static class ResearchTreeMaker
         List<ResearchItem> items = MakeItems(made);
         GameObject boxPrefab = MakeBoxPrefab(made);
         PlaceInScene(items, boxPrefab, made);
+        AddMissingBoxes(items, boxPrefab, made);
         PlacePigeonBar(made);
         PlacePigeonsActive(made);
         AssetDatabase.SaveAssets();
@@ -116,6 +149,8 @@ public static class ResearchTreeMaker
                 item.Effect = row.Effect;
                 item.Level = row.Level;
                 item.Pigeons = row.Pigeons;
+                item.PaidWithKills = row.Kills > 0;
+                item.KillsNeeded = row.Kills;
                 // Bonus pigeons for everything that comes after Deploy Drones I, except Deploy Drones itself.
                 item.BonusPigeonWeight = row.Effect != ResearchEffect.DeployDrones && item.DataNeeded >= (BigDouble)1024 * 1024 * 1024 ? 1f : 0f;
                 item.Illustration = Icon(BranchIcons[row.Branch]);
@@ -260,6 +295,78 @@ public static class ResearchTreeMaker
             "..#WWWWWWWWW#...",
             "...#WWWWWWW#....",
             "....#######.....",
+            "................",
+            "................",
+        } },
+        { "Battery Saver", new[] {
+            "................",
+            "................",
+            "................",
+            ".############...",
+            ".#WWWWWWWWWW#...",
+            ".#WGGGGGGGGW##..",
+            ".#WGGGGGGGGWW#..",
+            ".#WGGGGGGGGWW#..",
+            ".#WGGGGGGGGW##..",
+            ".#WWWWWWWWWW#...",
+            ".############...",
+            "................",
+            "................",
+            "................",
+            "................",
+            "................",
+        } },
+        { "Fast Pigeons", new[] {
+            "................",
+            ".....######.....",
+            "....#WWWWWW#....",
+            "...#WWWkWWWW#...",
+            "..#WWWWkWWWWW#..",
+            "..#WWWWkWWWWW#..",
+            "..#WWWWkkkkWW#..",
+            "..#WWWWWWWWWW#..",
+            "..#WWWWWWWWWW#..",
+            "...#WWWWWWWW#...",
+            "....#WWWWWW#....",
+            ".....######.....",
+            "..yy............",
+            ".yyyy...........",
+            "..yy............",
+            "................",
+        } },
+        { "Blast", new[] {
+            "................",
+            ".......o........",
+            "...o...oo...o...",
+            "....o.oyyo.o....",
+            ".....oyyyyo.....",
+            "..ooyyyWWyyyoo..",
+            "...oyyWWWWyyo...",
+            "..ooyyWWWWyyoo..",
+            "...oyyyWWyyyo...",
+            ".....oyyyyo.....",
+            "....o.oyyo.o....",
+            "...o...oo...o...",
+            ".......o........",
+            "................",
+            "................",
+            "................",
+        } },
+        { "Water Pressure", new[] {
+            "................",
+            "......####......",
+            ".....#oooo#.....",
+            "....##oooo##....",
+            "...#oooooooo#bbb",
+            "...#oooooooo#bbb",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "....#oooooo#....",
+            "...##oooooo##...",
+            "...#oooooooo#...",
+            "...##########...",
+            "................",
             "................",
             "................",
         } },
@@ -617,6 +724,60 @@ public static class ResearchTreeMaker
         EditorUtility.SetDirty(screen);
         EditorSceneManager.MarkSceneDirty(rootGo.scene);
         made.Add($"the Research screen in the scene with {items.Count} boxes");
+    }
+
+    // A tree made before some items existed (the protest upgrades): adds them to the tree and gives each a box,
+    // in its column, at the row its prerequisites put it in. Boxes already there aren't moved.
+    private static void AddMissingBoxes(List<ResearchItem> items, GameObject boxPrefab, List<string> made)
+    {
+        ResearchTree tree = Object.FindObjectOfType<ResearchTree>(true);
+        ResearchScreen screen = Object.FindObjectOfType<ResearchScreen>(true);
+        if (tree == null || screen == null || screen.Content == null || boxPrefab == null) return;
+        var inTree = new List<ResearchItem>(tree.Items ?? new ResearchItem[0]);
+        int added = 0;
+        foreach (ResearchItem item in items)
+            if (item != null && !inTree.Contains(item)) { inTree.Add(item); added++; }
+        if (added > 0)
+        {
+            Undo.RecordObject(tree, "Add research items");
+            tree.Items = inTree.ToArray();
+            EditorUtility.SetDirty(tree);
+            made.Add($"{added} items added to the research tree");
+        }
+
+        var boxed = new HashSet<ResearchItem>();
+        foreach (ResearchBox b in screen.Content.GetComponentsInChildren<ResearchBox>(true)) if (b.Item != null) boxed.Add(b.Item);
+        var depth = new Dictionary<ResearchItem, int>();
+        int columns = 1, rows = 1, boxes = 0;
+        foreach (ResearchItem item in inTree)
+        {
+            if (item == null) continue;
+            columns = Mathf.Max(columns, item.Branch + 1);
+            rows = Mathf.Max(rows, Depth(item, depth, 0) + 1);
+        }
+        foreach (ResearchItem item in inTree)
+        {
+            if (item == null || boxed.Contains(item)) continue;
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(boxPrefab, screen.Content);
+            Undo.RegisterCreatedObjectUndo(go, "Add research boxes");
+            go.name = item.Title;
+            var rt = (RectTransform)go.transform;
+            rt.anchorMin = rt.anchorMax = Vector2.zero;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(Margin + (item.Branch + 0.5f) * ColumnWidth - 45f,
+                                              Margin + (depth[item] + 0.5f) * RowHeight + 20f);
+            var box = go.GetComponent<ResearchBox>();
+            box.Item = item;
+            box.Title.text = item.Title;
+            if (item.Illustration != null) box.Illustration.sprite = item.Illustration;
+            boxes++;
+        }
+        if (boxes == 0) return;
+        Vector2 size = new Vector2(columns * ColumnWidth + Margin * 2f, rows * RowHeight + Margin * 2f);
+        Undo.RecordObject(screen.Content, "Add research boxes");
+        screen.Content.sizeDelta = Vector2.Max(screen.Content.sizeDelta, size);
+        EditorSceneManager.MarkSceneDirty(screen.gameObject.scene);
+        made.Add($"{boxes} research boxes (protest upgrades are in the columns on the right)");
     }
 
     private static int Depth(ResearchItem item, Dictionary<ResearchItem, int> known, int guard)

@@ -119,7 +119,7 @@ public class ProtestRound : MonoBehaviour
     [Tooltip("The first round starts with a panel explaining the yellow and red highlights.")]
     public bool ExplainHighlights = true;
 
-    [Header("Upgrades (levels; where they're bought isn't decided yet)")]
+    [Header("Upgrades: extra levels for testing (the Research tab sells them for protesters killed)")]
     [Tooltip("Each level: placements use 1% less battery. Level 11: no battery at all.")]
     [Range(0, 11)] public int BatteryLevel;
     [Tooltip("Each level: pigeons come back 1 second sooner.")]
@@ -260,13 +260,25 @@ public class ProtestRound : MonoBehaviour
         return true;
     }
 
-    // With the upgrades.
-    private float RespawnSeconds => Mathf.Max(0f, PigeonRespawnSeconds - RespawnLevel);
-    private float BatteryPerPlacement => BatteryLevel >= 11 ? 0f : Mathf.Max(0f, PlacementBattery - 0.01f * BatteryLevel);
-    private int LureReach => Mathf.Max(1, (LureSize + (LureLevel > 0 ? 2 : 0)) / 2);
-    private int ExplosionReach => Mathf.Max(0, (ExplosionSize + (ExplosionLevel > 0 ? 2 : 0)) / 2);
-    private int GasReach => Mathf.Max(0, (GasSize + (GasLevel > 0 ? 2 : 0)) / 2);
-    private int WaterRange => HydrantLevel >= 4 ? 0 : Mathf.Max(1, HydrantRange + HydrantLevel);
+    // With the upgrades: the level researched (Research tab, paid with protesters killed), or the one set above
+    // for testing, whichever is higher.
+    private static int Upgrade(int testing, ResearchEffect effect, int most) =>
+        Mathf.Clamp(Mathf.Max(testing, ResearchTree.BoughtLevel(effect)), 0, most);
+    private int Battery => Upgrade(BatteryLevel, ResearchEffect.ProtestBattery, 11);
+    private int Respawn => Upgrade(RespawnLevel, ResearchEffect.ProtestRespawn, 5);
+    private float RespawnSeconds => Mathf.Max(0f, PigeonRespawnSeconds - Respawn);
+    private float BatteryPerPlacement => Battery >= 11 ? 0f : Mathf.Max(0f, PlacementBattery - 0.01f * Battery);
+    private int LureReach => Mathf.Max(1, (LureSize + (Upgrade(LureLevel, ResearchEffect.ProtestLure, 1) > 0 ? 2 : 0)) / 2);
+    private int ExplosionReach => Mathf.Max(0, (ExplosionSize + (Upgrade(ExplosionLevel, ResearchEffect.ProtestExplosion, 1) > 0 ? 2 : 0)) / 2);
+    private int GasReach => Mathf.Max(0, (GasSize + (Upgrade(GasLevel, ResearchEffect.ProtestGas, 1) > 0 ? 2 : 0)) / 2);
+    private int WaterRange
+    {
+        get
+        {
+            int level = Upgrade(HydrantLevel, ResearchEffect.ProtestHydrant, 4);
+            return level >= 4 ? 0 : Mathf.Max(1, HydrantRange + level);
+        }
+    }
 
     private enum State { Idle, Warning, Playing, Ending, Results }
     private enum Ground { Grass, Sidewalk, Road }
@@ -780,6 +792,9 @@ public class ProtestRound : MonoBehaviour
             if (bonus > 0) more.Append($"Battery left: +{Adding.FormatBytes(bonus)} (in data recovered)\n");
             more.Append(cleared ? $"{_districtName} is cleared!\n" : $"Take {needed} to clear {_districtName}.\n");
             foreach (BoostType b in _afterRound) more.Append($"{Boosts.Names[(int)b]} for {Boosts.Durations[(int)b]:0} s starts now.\n");
+            ResearchTree tree = ResearchTree.Instance;
+            if (tree != null && tree.Unlocked && _killed > 0)
+                more.Append($"Research: {tree.KillsToSpend} protesters killed to spend on upgrades.\n");
             _resultMore.text = more.ToString().TrimEnd('\n');
         }
         _results.gameObject.SetActive(true);
@@ -1542,6 +1557,7 @@ public class ProtestRound : MonoBehaviour
         if (_people[p.Cell.x, p.Cell.y] == p) _people[p.Cell.x, p.Cell.y] = null;
         if (_dragged == p) _dragged = null;
         _killed++;
+        if (ResearchTree.Instance != null) ResearchTree.Instance.AddKill();   // the Research tab spends these
         _chain = _roundTime - _lastKillAt <= ChainSeconds ? _chain + 1 : 1;
         _lastKillAt = _roundTime;
         double chainBonus = 1.0 + ChainStep * (_chain - 1);
