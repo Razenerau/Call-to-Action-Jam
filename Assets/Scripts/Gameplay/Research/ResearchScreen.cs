@@ -113,8 +113,37 @@ public class ResearchScreen : MonoBehaviour
         if (CityManager.Instance != null && CityManager.Instance.IsOpen) CityManager.Instance.View.Close();
         Panel.SetActive(true);
         Refresh();
-        // Start at the bottom, where the tree begins.
-        if (Scroll != null) Scroll.verticalNormalizedPosition = 0f;
+        // Start at the bottom, where the tree begins, or at a protest upgrade that can be bought now (they're in
+        // the columns on the right, easy to miss on a phone).
+        if (Scroll != null)
+        {
+            Scroll.verticalNormalizedPosition = 0f;
+            Scroll.horizontalNormalizedPosition = 0f;
+            ResearchBox buy = CheapestToBuy(tree);
+            if (buy != null) ScrollTo(buy);
+        }
+    }
+
+    private ResearchBox CheapestToBuy(ResearchTree tree)
+    {
+        ResearchBox best = null;
+        foreach (ResearchBox box in _boxes)
+            if (box.Item != null && tree.CanBuyWithKills(box.Item) && (best == null || box.Item.KillsNeeded < best.Item.KillsNeeded))
+                best = box;
+        return best;
+    }
+
+    // Scrolls the tree so the box is in the middle of the view.
+    private void ScrollTo(ResearchBox box)
+    {
+        if (Scroll == null || Content == null || box == null) return;
+        Canvas.ForceUpdateCanvases();
+        RectTransform view = Scroll.viewport != null ? Scroll.viewport : (RectTransform)Scroll.transform;
+        Vector2 at = (Vector2)Content.InverseTransformPoint(box.transform.position) - Content.rect.min;
+        Vector2 room = Content.rect.size - view.rect.size;
+        if (room.x > 0f) Scroll.horizontalNormalizedPosition = Mathf.Clamp01((at.x - view.rect.width * 0.5f) / room.x);
+        if (room.y > 0f) Scroll.verticalNormalizedPosition = Mathf.Clamp01((at.y - view.rect.height * 0.5f) / room.y);
+        Select(box);
     }
 
     // Opens the tree, which can't be closed until an item is chosen; then `chosen` runs.
@@ -196,9 +225,9 @@ public class ResearchScreen : MonoBehaviour
         if (!show) return;
         FooterButtonLook.On(FooterButton).SetReturning(IsOpen);
         bool idle = false;
-        if (PulseWhenIdle && !IsOpen && tree.Active == null)
+        if (PulseWhenIdle && !IsOpen)
             foreach (ResearchItem item in tree.Items)
-                if (tree.CanResearch(item)) { idle = true; break; }
+                if ((tree.Active == null && tree.CanMine(item)) || tree.CanBuyWithKills(item)) { idle = true; break; }
         if (GameManager.instance != null)
             GameManager.instance.PulseButton((RectTransform)FooterButton.transform, idle, ref _footerScale, ref _footerPulsing);
     }
@@ -207,7 +236,11 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         GameManager game = GameManager.instance;
-        if (Header != null && game != null) Header.text = $"DATA MINED\n{Adding.FormatBytesTitle(game.TotalResourceCount)}";
+        if (Header != null && game != null)
+        {
+            Header.text = $"DATA MINED\n{Adding.FormatBytesTitle(game.TotalResourceCount)}";
+            if (HasKillItems(tree)) Header.text += $"\n<size=55%><voffset=-0.35em>{tree.KillsToSpend} protesters killed to spend</voffset></size>";
+        }
         if (Status != null)
             Status.text = tree.Active != null
                 ? $"Researching {tree.Active.Title}: {Mathf.FloorToInt(tree.Fraction(tree.Active) * 100f)}%"
@@ -216,6 +249,15 @@ public class ResearchScreen : MonoBehaviour
         foreach (var (line, from, to) in _lines)
             if (line != null) line.color = tree.IsDone(from) && tree.IsDone(to) ? LineDoneColor : LineColor;
         if (_selected != null) ShowInfo(_selected);
+    }
+
+    // Any item bought with kills that the player can see.
+    private static bool HasKillItems(ResearchTree tree)
+    {
+        if (tree.KillsEarned > 0) return true;
+        foreach (ResearchItem item in tree.Items)
+            if (item != null && item.PaidWithKills && tree.IsRevealed(item)) return true;
+        return false;
     }
 
     #region Info and choosing
@@ -246,15 +288,19 @@ public class ResearchScreen : MonoBehaviour
             }
             int pigeons = item.Pigeons + tree.BonusPigeons(item);
             string bonus = pigeons > 0 && revealed ? $"\nBonus: {pigeons} pigeon{(pigeons == 1 ? "" : "s")}" : "";
-            string data = revealed ? $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}" : "";
+            string data = !revealed ? "" : item.PaidWithKills
+                ? $"\nCosts {item.KillsNeeded} protesters killed (you have {tree.KillsToSpend})"
+                : $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}";
             InfoText.text = (revealed ? item.Description : "Research what comes before it to find out.") + data + bonus + needs;
         }
         if (InfoButton != null)
         {
             bool can = tree.CanResearch(item) && tree.Active != item;
-            InfoButton.interactable = can;
+            bool afford = tree.CanAfford(item);
+            InfoButton.interactable = can && afford;
             if (InfoButtonText != null)
-                InfoButtonText.text = tree.IsDone(item) ? "DONE" : tree.Active == item ? "RESEARCHING" : can ? "RESEARCH" : "LOCKED";
+                InfoButtonText.text = tree.IsDone(item) ? "DONE" : tree.Active == item ? "RESEARCHING" : !can ? "LOCKED" :
+                    !afford ? $"{item.KillsNeeded - tree.KillsToSpend} MORE KILLS" : "RESEARCH";
         }
     }
 
@@ -262,7 +308,7 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         if (_selected == null || tree == null) return;
-        bool can = tree.CanResearch(_selected.Item) && tree.Active != _selected.Item;
+        bool can = tree.CanResearch(_selected.Item) && tree.Active != _selected.Item && tree.CanAfford(_selected.Item);
         tree.Choose(_selected.Item);
         if (can) SoundManager.PlayClip(ResearchSelectedSound, ResearchSelectedVolume, 1f, "Research");
         Refresh();

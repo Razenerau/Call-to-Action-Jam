@@ -906,6 +906,10 @@ public class CityView : MonoBehaviour
         _dirty = true;
         RefreshDistricts();
         ClearAlerts();
+        // Protest rounds: no streets to walk, so no joystick and no MAP button (the map is all there is).
+        if (_stick != null) _stick.gameObject.SetActive(!MapOnly);
+        if (_mapButton != null) _mapButton.gameObject.SetActive(!MapOnly);
+        if (_fogTexture != null) _fogState = null;
         // Nothing open yet: the city is only the big map, to place the first pigeon.
         if (NothingOpenYet) OpenMap();
     }
@@ -1660,9 +1664,12 @@ public class CityView : MonoBehaviour
         UpdateCityButtonAlarm();
         if (_city.CityButton != null) FooterButtonLook.On(_city.CityButton).SetReturning(IsOpen);
 
+        // The research tree covers the whole screen: the power-up timers and pop-ups wait behind it.
+        bool research = ResearchScreen.Instance != null && ResearchScreen.Instance.IsOpen;
+        if (_adLayer != null && _adLayer.gameObject.activeSelf == research) _adLayer.gameObject.SetActive(!research);
         bool any = false;
         float x = 0f;
-        for (int i = 0; i < _boostBacks.Count; i++)
+        for (int i = 0; i < _boostBacks.Count && !research; i++)
         {
             var type = (BoostType)i;
             bool on = Boosts.IsActive(type);
@@ -2228,6 +2235,11 @@ public class CityView : MonoBehaviour
     private void UpdateSightFog(Vector2 player)
     {
         if (_fogTexture == null || _city.Street == null) return;
+        // Protest rounds: no pigeons walk the streets, so there is no "what no pigeon sees" gray. Only cleared areas
+        // are gray (drawn by the area overlay).
+        if (_bigFog != null) _bigFog.enabled = !MapOnly && Config.SightFogOnBigMap;
+        if (_miniFog != null) _miniFog.enabled = !MapOnly && Config.SightFogOnMinimap;
+        if (MapOnly) return;
         if (_miniFog != null) _miniFog.uvRect = _minimapImage.uvRect;
         ResearchTree tree = ResearchTree.Instance;
         if (tree == null) return;

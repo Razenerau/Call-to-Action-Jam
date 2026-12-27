@@ -47,8 +47,11 @@ public class SaveData
     public List<ResearchSave> Research = new List<ResearchSave>();
     public List<Vector2> Pigeons = new List<Vector2>();      // pigeons placed on the map (meters), in PigeonCity
     public string PigeonCity;
+    public int ResearchKillsEarned;                      // protesters killed in protest rounds (research spends them)
+    public int ResearchKillsSpent;                       // ...and how many of them research has spent
     public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;
     public int ProtestRounds;                            // protest rounds played (the first one comes sooner)
+    public int ProtestRoundsWon;                         // protest rounds that cleared their area (the board grows)
     public string ResearchPickOwed;                      // a research was done and the next one not chosen yet (its item)   // captchas played (their goal grows)
 }
 

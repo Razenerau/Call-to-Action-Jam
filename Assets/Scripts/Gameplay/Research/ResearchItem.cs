@@ -10,7 +10,14 @@ public enum ResearchEffect
     DeployDrones,    // opens the city and gives pigeons to place
     Synthesis,       // which power-ups killed humans can drop
     CloudComputing,  // how long the game keeps mining while it's closed
-    Takeover         // tap cars, detonate gravestones, pick up several humans
+    Takeover,        // tap cars, detonate gravestones, pick up several humans
+    // Protest round upgrades (bought with protesters killed). Level is the upgrade's level.
+    ProtestBattery,  // each level: placements use 1% less battery; level 11: none
+    ProtestRespawn,  // each level: pigeons come back 1 second sooner
+    ProtestLure,     // pigeons on the ground lure in a 7x7 square
+    ProtestExplosion,// oil trucks explode in a 5x5 square
+    ProtestHydrant,  // water reaches 1 square farther each level; level 4: to the edge
+    ProtestGas       // trash can gas in a 5x5 square
 }
 
 public enum DataUnit { Bytes, KB, MB, GB, TB, PB, EB }
@@ -18,6 +25,7 @@ public enum DataUnit { Bytes, KB, MB, GB, TB, PB, EB }
 // One box of the research tree (see "Research Tree" in the planner doc). Made by AI Takeover > Make research
 // tree in Assets/Research/Items; change any of them in the Inspector. Nothing is spent on research: once the
 // player picks an item, the data they mine from then on fills its bar until it reaches Data Needed.
+// Items Paid With Kills are different: they're researched at once, by spending protesters killed in protest rounds.
 [CreateAssetMenu(menuName = "AI Takeover/Research Item", fileName = "Research Item")]
 public class ResearchItem : ScriptableObject
 {
@@ -32,6 +40,12 @@ public class ResearchItem : ScriptableObject
     [Header("Data to mine after it's chosen")]
     public float DataAmount = 1f;
     public DataUnit Unit = DataUnit.MB;
+
+    [Header("Or paid with protesters killed")]
+    [Tooltip("On: researched at once by spending this many protesters killed in protest rounds (no data to mine, " +
+             "and it doesn't take the place of the research being mined).")]
+    public bool PaidWithKills;
+    public int KillsNeeded = 10;
 
     [Header("Tree")]
     [Tooltip("All of these have to be done before it can be researched. Empty: it's one of the first items.")]

@@ -39,7 +39,7 @@ public class ResearchBox : MonoBehaviour
         bool done = tree.IsDone(Item);
         bool revealed = done || tree.IsRevealed(Item);
         bool active = tree.Active == Item;
-        bool ready = tree.CanResearch(Item);
+        bool ready = tree.CanResearch(Item) && tree.CanAfford(Item);
 
         if (Title != null) Title.text = revealed ? Item.Title : HiddenTitle;
         if (Illustration != null)
@@ -64,6 +64,7 @@ public class ResearchBox : MonoBehaviour
         }
         if (ProgressText != null)
             ProgressText.text = done ? "DONE" : !revealed ? "" :
+                Item.PaidWithKills ? $"{Mathf.Min(tree.KillsToSpend, Item.KillsNeeded)} / {Item.KillsNeeded} kills" :
                 Item.DataNeeded <= 0 ? "FREE" :
                 $"{Adding.FormatBytes(tree.Progress(Item))} / {Adding.FormatBytes(Item.DataNeeded, false)}";
 

@@ -124,8 +124,17 @@ public class LeaderboardWindow : MonoBehaviour
             _myName.text = GameStats.Joined ? GameStats.PlayerName : "You";
             _myName.enableWordWrapping = false;   // one line: the text shrinks to fit instead
         }
-        if (_myValue != null) _myValue.text = GameStats.BoardText(board, GameStats.BoardValue(board));
-        if (_joinButton != null) _joinButton.gameObject.SetActive(!GameStats.Joined);
+        if (_myValue != null)
+        {
+            _myValue.text = GameStats.BoardText(board, GameStats.BoardValue(board));
+            OneLine(_myValue);   // the row saved in the scene before this wrapped long amounts ("2.54 Terabytes")
+        }
+        if (_myRank != null) OneLine(_myRank);
+        if (_joinButton != null)
+        {
+            _joinButton.gameObject.SetActive(!GameStats.Joined);
+            foreach (TextMeshProUGUI label in _joinButton.GetComponentsInChildren<TextMeshProUGUI>(true)) OneLine(label);
+        }
         if (GameStats.DevPanelWasUsed && _myName != null) _myName.text += " <size=70%>(dev panel, not sent)</size>";
     }
 
@@ -137,7 +146,7 @@ public class LeaderboardWindow : MonoBehaviour
         copy.name = $"Row {row.rank}";
         var background = copy.GetComponent<Image>();
         if (background != null) background.color = row.me ? MyRowColor : RowColor;
-        foreach (TextMeshProUGUI text in copy.GetComponentsInChildren<TextMeshProUGUI>(true)) text.enableWordWrapping = false;
+        foreach (TextMeshProUGUI text in copy.GetComponentsInChildren<TextMeshProUGUI>(true)) OneLine(text);
         SetChildText(copy, "Rank", $"#{row.rank}");
         SetChildText(copy, "Name", row.name);
         SetChildText(copy, "Value", string.IsNullOrEmpty(row.text) ? GameStats.BoardText(OnlineGame.Boards[_tab], row.value) : row.text);
@@ -309,6 +318,16 @@ public class LeaderboardWindow : MonoBehaviour
         _joinButton = MakeButton(_window, "Join Leaderboard", "JOIN LEADERBOARD", new Color(0.25f, 0.4f, 0.7f), new Vector2(560f, 100f), 36f, new Vector2(0f, -695f));
 
         MakeJoinPanel();
+    }
+
+    // One line that shrinks to fit its box instead of wrapping.
+    private static void OneLine(TextMeshProUGUI text)
+    {
+        text.enableWordWrapping = false;
+        if (text.enableAutoSizing) return;
+        text.fontSizeMax = text.fontSize;
+        text.fontSizeMin = Mathf.Min(text.fontSize, 18f);
+        text.enableAutoSizing = true;
     }
 
     private RectTransform MakeRow(RectTransform parent, string name, Color color, out TextMeshProUGUI rank, out TextMeshProUGUI who, out TextMeshProUGUI value)

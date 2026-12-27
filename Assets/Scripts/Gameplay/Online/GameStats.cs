@@ -12,6 +12,7 @@ public static class GameStats
     private const string RecordsKey = "AITakeover.Stats";
     private const string PlayerKey = "AITakeover.PlayerId";
     private const string NameKey = "AITakeover.PlayerName";
+    private const string UnsentKey = "AITakeover.StatsUnsent";
 
     [Serializable]
     private class Records
@@ -127,6 +128,37 @@ public static class GameStats
     }
     public static readonly List<StatEvent> Pending = new List<StatEvent>();
     public const int MaxPending = 400;
+    // Events on their way to the sheet (its script can take half a minute to answer). Saved with the ones waiting,
+    // so closing the game before an answer doesn't lose them.
+    public static readonly List<StatEvent> Sending = new List<StatEvent>();
+
+    [Serializable]
+    private class EventList { public List<StatEvent> Items = new List<StatEvent>(); }
+
+    // Events saved by an earlier session that never reached the sheet go first in the queue.
+    public static void LoadUnsent()
+    {
+        string json = PlayerPrefs.GetString(UnsentKey, "");
+        if (string.IsNullOrEmpty(json)) return;
+        try
+        {
+            EventList list = JsonUtility.FromJson<EventList>(json);
+            if (list != null && list.Items != null) Pending.InsertRange(0, list.Items);
+        }
+        catch (Exception) { }
+        if (Pending.Count > MaxPending) Pending.RemoveRange(0, Pending.Count - MaxPending);
+        PlayerPrefs.DeleteKey(UnsentKey);
+    }
+
+    private static void SaveUnsent()
+    {
+        var list = new EventList();
+        list.Items.AddRange(Sending);
+        list.Items.AddRange(Pending);
+        if (list.Items.Count > MaxPending) list.Items.RemoveRange(0, list.Items.Count - MaxPending);
+        if (list.Items.Count == 0) PlayerPrefs.DeleteKey(UnsentKey);
+        else PlayerPrefs.SetString(UnsentKey, JsonUtility.ToJson(list));
+    }
 
     public static void Event(string type, string detail = "", double value = 0, double value2 = 0)
     {
@@ -272,6 +304,7 @@ public static class GameStats
 
     public static void Save()
     {
+        SaveUnsent();
         if (_records == null) return;
         PlayerPrefs.SetString(RecordsKey, JsonUtility.ToJson(_records));
     }

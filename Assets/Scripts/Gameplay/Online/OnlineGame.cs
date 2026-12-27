@@ -15,8 +15,28 @@ public class OnlineGame : MonoBehaviour
 {
     public static OnlineGame Instance { get; private set; }
 
+    // The "AI Takeover Stats" sheet's web app (its URL is public on purpose, see above).
+    public const string SheetUrl = "https://script.google.com/macros/s/AKfycbxplXYl-VvIFVXZSZ9X4e4evtlhtrZmVo0IOrfvqTUE4WUtQxwsk6GFUetKuYXneA3z7A/exec";
+
     [Tooltip("The Web app URL of the sheet's Apps Script (Deploy > Manage deployments). Empty: offline.")]
-    public string ServerUrl = "";
+    public string ServerUrl = SheetUrl;
+
+    // An Online object put in the scene before the sheet existed has an empty Server Url: it gets the sheet's.
+    [SerializeField, HideInInspector] private int _settingsVersion;
+    private bool UpgradeSettings()
+    {
+        if (_settingsVersion >= 1) return false;
+        _settingsVersion = 1;
+        if (string.IsNullOrEmpty(ServerUrl)) ServerUrl = SheetUrl;
+        return true;
+    }
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        if (UpgradeSettings()) SoundManager.MarkChanged(this);
+    }
+#endif
     [Tooltip("Send the developer statistics (anonymous: a random id per browser).")]
     public bool SendStats = true;
     [Tooltip("Seconds of play between snapshots (data, income, upgrades...). Events go with them.")]
@@ -58,10 +78,12 @@ public class OnlineGame : MonoBehaviour
     {
         if (Instance != null && Instance != this) { Destroy(this); return; }
         Instance = this;
+        UpgradeSettings();
     }
 
     private void Start()
     {
+        GameStats.LoadUnsent();
         GameStats.SessionStarted();
         string platform = Platform();
         GameStats.Event("session_start", platform, Screen.width, Screen.height);
@@ -228,6 +250,7 @@ public class OnlineGame : MonoBehaviour
         _sending = true;
         var events = new List<GameStats.StatEvent>(GameStats.Pending);
         GameStats.Pending.Clear();
+        GameStats.Sending.AddRange(events);
         var message = new StatsMessage
         {
             player = GameStats.PlayerId, session = GameStats.SessionId, platform = Platform(),
@@ -235,6 +258,11 @@ public class OnlineGame : MonoBehaviour
         };
         bool ok = false;
         yield return Post(JsonUtility.ToJson(message), (success, _) => ok = success);
+        foreach (GameStats.StatEvent e in events) GameStats.Sending.Remove(e);
+        // Saved again straight away, so the list of unsent events no longer holds the ones that got through (closing
+        // the game before the next save would send them twice).
+        GameStats.Save();
+        PlayerPrefs.Save();
         // Not sent: the events go back in the queue for the next try.
         if (!ok)
         {
@@ -317,12 +345,14 @@ public class OnlineGame : MonoBehaviour
         StartCoroutine(Post(json, (ok, text) =>
         {
             BoardResult result = Parse(ok, text);
-            if (result.ok)
+            if (!result.ok)
             {
-                GameStats.PlayerName = string.IsNullOrEmpty(result.name) ? name : result.name;
-                SendScores();
+                done(result);
+                return;
             }
-            done(result);
+            GameStats.PlayerName = string.IsNullOrEmpty(result.name) ? name : result.name;
+            // The scores first, so the board shown right after joining has them (not 0).
+            SendScores(() => done(result));
         }));
     }
 
@@ -341,6 +371,10 @@ public class OnlineGame : MonoBehaviour
 
     #region HTTP
 
+    // The sheet's script can take over 30 s to answer. Requests run in the background (nothing waits on them),
+    // and stats that don't get through go back in the queue for the next try.
+    private const int RequestTimeout = 60;
+
     // Plain text, so the browser sends it straight to the Apps Script (no CORS preflight).
     private IEnumerator Post(string json, Action<bool, string> done)
     {
@@ -348,7 +382,7 @@ public class OnlineGame : MonoBehaviour
         {
             request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json)) { contentType = "text/plain;charset=utf-8" };
             request.downloadHandler = new DownloadHandlerBuffer();
-            request.timeout = 20;
+            request.timeout = RequestTimeout;
             yield return request.SendWebRequest();
             bool ok = request.result == UnityWebRequest.Result.Success;
             done(ok, ok ? request.downloadHandler.text : request.error);
@@ -359,7 +393,7 @@ public class OnlineGame : MonoBehaviour
     {
         using (UnityWebRequest request = UnityWebRequest.Get(url))
         {
-            request.timeout = 20;
+            request.timeout = RequestTimeout;
             yield return request.SendWebRequest();
             bool ok = request.result == UnityWebRequest.Result.Success;
             done(ok, ok ? request.downloadHandler.text : request.error);

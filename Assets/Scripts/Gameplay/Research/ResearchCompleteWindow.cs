@@ -219,7 +219,7 @@ public class ResearchCompleteWindow : MonoBehaviour
         ResearchTree tree = ResearchTree.Instance;
         if (tree == null || tree.Active != null) return false;
         foreach (ResearchItem item in tree.Items)
-            if (tree.CanResearch(item)) return true;
+            if (tree.CanMine(item)) return true;   // the ones bought with kills don't hold the tree open
         return false;
     }
 
