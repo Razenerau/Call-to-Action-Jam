@@ -50,6 +50,7 @@ public class SaveData
     public int ResearchKillsEarned;                      // protesters killed in protest rounds (research spends them)
     public int ResearchKillsSpent;                       // ...and how many of them research has spent
     public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;
+    public int BricksPlays, PigeonPlays, SwarmPlays, BlocksPlays;   // the newer captchas' steps (their goal grows)
     public int ProtestRounds;                            // protest rounds played (the first one comes sooner)
     public int ProtestRoundsWon;                         // protest rounds that cleared their area (the board grows)
     public bool ProtestCarTutorialDone;                  // the car tutorial round was played (after Car Hack)

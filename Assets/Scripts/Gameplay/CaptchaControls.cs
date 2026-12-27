@@ -25,6 +25,13 @@ public partial class CaptchaManager
     [Tooltip("The FLAP button's share of the keyboard's width and height.")]
     public Vector2 JumpButtonShare = new Vector2(0.9f, 0.8f);
 
+    [Tooltip("Largest size of the joystick (canvas units). It shrinks to fit over the keyboard.")]
+    public float JoystickSize = 320f;
+    [Tooltip("Stick moves smaller than this share of its reach count as no move.")]
+    [Range(0f, 0.5f)] public float JoystickDeadZone = 0.15f;
+    [Tooltip("The JUMP button's share of the keyboard's width (beside the joystick).")]
+    [Range(0.2f, 0.6f)] public float JumpButtonWidth = 0.4f;
+
     [Header("Win screen (before the roulette)")]
     [Tooltip("Seconds it shows before the roulette starts by itself (a tap starts it sooner).")]
     public float WinScreenSeconds = 2.2f;
@@ -42,9 +49,15 @@ public partial class CaptchaManager
     public Color HitColor = new Color(1f, 0.15f, 0.2f, 1f);
 
     private RectTransform _controls;
+    private Vector2 _stick;    // the joystick, -1..1 on each side
+    private float _keysX;      // the computer's left and right keys (-1, 0, 1)
+
+    // Left and right from the joystick and the computer's keys together.
+    private float StickX => Mathf.Clamp(_stick.x + _keysX, -1f, 1f);
     private float _performance;   // 0: won with one life left, 1: no life lost
     private int _stars;
     private float _winLeft;
+    private float _playTime;   // seconds played this game (one-life games rate the run by it)
 
     private static readonly string[] ArrowArt =
     {
@@ -143,6 +156,7 @@ public partial class CaptchaManager
 
     private void HideControls()
     {
+        _stick = Vector2.zero;
         if (_controls != null) Destroy(_controls.gameObject);
         _controls = null;
     }
@@ -210,15 +224,82 @@ public partial class CaptchaManager
         text.rectTransform.sizeDelta = size * 0.9f;
     }
 
+    // A pixel joystick over the keyboard; with a jump action, a JUMP button beside it on the right.
+    private void ShowJoystick(Action jump)
+    {
+        RectTransform panel = MakeControls();
+        if (panel == null) return;
+        Rect r = panel.rect;
+        float gap = ArrowKeyGap;
+        float stickWidth = jump != null ? r.width * (1f - JumpButtonWidth) - gap : r.width;
+        float stickX = jump != null ? -r.width / 2f + stickWidth / 2f : 0f;
+
+        // The whole left part takes the drag, so a thumb that slides off the ring still steers.
+        Image area = PlaceholderShapes.AddImage(panel, "Joystick", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.001f),
+            new Vector2(stickWidth, r.height), new Vector2(stickX, 0f));
+        area.raycastTarget = true;
+        float size = Mathf.Min(JoystickSize, r.height - gap * 2f, stickWidth - gap * 2f);
+        Image ring = PlaceholderShapes.AddImage(area.rectTransform, "Ring", PlaceholderShapes.PixelRing(24, 2), ControlColor, Vector2.one * size, Vector2.zero);
+        ring.raycastTarget = false;
+        Image inside = PlaceholderShapes.AddImage(ring.rectTransform, "Inside", PlaceholderShapes.PixelDisc(24), ControlInside, Vector2.one * size * 0.84f, Vector2.zero);
+        inside.raycastTarget = false;
+        // Little arrows left and right on the ring.
+        Sprite arrow = PlaceholderShapes.PixelArt("Captcha Arrow", ArrowArt);
+        for (int side = -1; side <= 1; side += 2)
+        {
+            Image a = PlaceholderShapes.AddImage(ring.rectTransform, side < 0 ? "Left" : "Right", arrow, ControlColor, Vector2.one * size * 0.14f, new Vector2(side * size * 0.33f, 0f));
+            a.raycastTarget = false;
+            a.rectTransform.localEulerAngles = new Vector3(0f, 0f, side < 0 ? 90f : -90f);
+        }
+        Image knob = PlaceholderShapes.AddImage(ring.rectTransform, "Knob", PlaceholderShapes.PixelDisc(12), ControlColor, Vector2.one * size * 0.4f, Vector2.zero);
+        knob.raycastTarget = false;
+        float reach = size * 0.32f;
+
+        void Move(PointerEventData e)
+        {
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(ring.rectTransform, e.position, e.pressEventCamera, out Vector2 local)) return;
+            Vector2 at = Vector2.ClampMagnitude(local, reach);
+            knob.rectTransform.anchoredPosition = at;
+            Vector2 v = at / Mathf.Max(1f, reach);
+            _stick = new Vector2(Mathf.Abs(v.x) < JoystickDeadZone ? 0f : v.x, Mathf.Abs(v.y) < JoystickDeadZone ? 0f : v.y);
+        }
+        void Release(PointerEventData _)
+        {
+            _stick = Vector2.zero;
+            knob.rectTransform.anchoredPosition = Vector2.zero;
+            inside.color = ControlInside;
+        }
+        ProtestPointer pointer = area.gameObject.AddComponent<ProtestPointer>();
+        pointer.Down = e => { inside.color = Color.Lerp(ControlInside, ControlPressed, 0.5f); Move(e); };
+        pointer.Drag = Move;
+        pointer.Up = Release;
+        pointer.EndDrag = Release;
+
+        if (jump == null) return;
+        Vector2 jumpSize = new Vector2(r.width * JumpButtonWidth - gap, Mathf.Min(r.height - gap * 2f, size));
+        RectTransform key = MakePadKey(panel, "Jump Button", jumpSize, new Vector2(r.width / 2f - jumpSize.x / 2f - gap / 2f, 0f), jump);
+        TextMeshProUGUI text = MakeText(key, "Label", "JUMP", Mathf.Min(80f, jumpSize.y * 0.35f), TextAlignmentOptions.Center);
+        text.color = ControlColor;
+        text.fontStyle = FontStyles.Bold;
+        text.enableWordWrapping = false;
+        text.rectTransform.sizeDelta = jumpSize * 0.9f;
+    }
+
     #endregion
 
     #region Win screen
 
     // How well the game went: the lives kept. It sets the bonus odds and the stars on the win screen.
+    // One-life games (Block Drop) go by time instead: within Par Seconds a goal step is perfect, twice that is the base.
     private void RatePerformance()
     {
-        int lives = Mathf.Max(1, Lives);
-        _performance = lives > 1 ? Mathf.Clamp01((_lives - 1f) / (lives - 1f)) : 1f;
+        int lives = StartLives;
+        if (lives > 1) _performance = Mathf.Clamp01((_lives - 1f) / (lives - 1f));
+        else
+        {
+            float par = Mathf.Max(1f, BlocksParSecondsPerLine * Mathf.Max(1, _goal));
+            _performance = Mathf.Clamp01((2f * par - _playTime) / par);
+        }
         _stars = 1 + Mathf.RoundToInt(_performance * 2f);
     }
 
@@ -290,7 +371,8 @@ public partial class CaptchaManager
         }
 
         string odds = _stars >= 3 ? "Perfect! Much better odds of a rare bonus." :
-                      _stars == 2 ? "Better odds of a rare bonus." : "Keep more lives next time for rarer bonuses.";
+                      _stars == 2 ? "Better odds of a rare bonus." :
+                      StartLives > 1 ? "Keep more lives next time for rarer bonuses." : "Be quicker next time for rarer bonuses.";
         TextMeshProUGUI line = MakeText(p, "Odds", $"{odds}\n<size=80%>Rare or better: {RareOrBetter():0}%</size>", 28f, TextAlignmentOptions.Center);
         line.rectTransform.sizeDelta = new Vector2(820f, 100f);
         line.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.2f);
