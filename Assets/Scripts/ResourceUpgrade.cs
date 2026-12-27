@@ -21,6 +21,35 @@ public abstract class ResourceUpgrade : ScriptableObject
     [TextArea(3, 10)] // Gives multi-line text input field inside Unity Inspector
     public string UpgradeButtonDescription;
 
+    [Header("Prestige")]
+    [Tooltip("At this level (and every this many levels after it) the button changes color (GameManager's Prestige " +
+             "Colors) and each level from then on adds much more. 0: never.")]
+    public int PrestigeEvery = 100;
+    [Tooltip("Each prestige multiplies what one level adds by this (10: level 101 adds 10 times what level 1 did).")]
+    public float PrestigeAmountTimes = 10f;
+
+    // 0 before the first prestige, 1 from level 100, 2 from level 200...
+    public int PrestigeTier => PrestigeEvery > 0 ? Mathf.Max(0, Level) / PrestigeEvery : 0;
+
+    // What the next level bought from `level` adds.
+    public BigDouble AmountAtLevel(int level) =>
+        UpgradeAmount * BigDouble.Pow(PrestigeAmountTimes, PrestigeEvery > 0 ? Mathf.Max(0, level) / PrestigeEvery : 0);
+
+    // What buying `times` more levels adds, from the level now.
+    public BigDouble AmountFor(int times)
+    {
+        BigDouble sum = 0;
+        int level = Level, left = times;
+        while (left > 0)
+        {
+            int inTier = PrestigeEvery > 0 ? Mathf.Min(left, PrestigeEvery - level % PrestigeEvery) : left;
+            sum += AmountAtLevel(level) * inTier;
+            level += inTier;
+            left -= inTier;
+        }
+        return sum;
+    }
+
     [Header("Pigeons (with the research tree)")]
     [Tooltip("Pigeons that must be active (placed on the City map) before this can be bought. 0: none needed.")]
     public int PigeonsNeeded = 0;

@@ -36,6 +36,9 @@ public class ResearchScreen : MonoBehaviour
     [Tooltip("It grows and shrinks, like Hack and Automate, while nothing is being researched and something could be.")]
     public bool PulseWhenIdle = true;
 
+    [Tooltip("The Research screen opens by itself, at the first item, when research unlocks in a new game.")]
+    public bool OpenWhenUnlocked = true;
+
     [Header("Lines between boxes")]
     public float LineWidth = 8f;
     public Color LineColor = new Color(1f, 1f, 1f, 0.18f);
@@ -124,6 +127,25 @@ public class ResearchScreen : MonoBehaviour
         }
     }
 
+    // Research just unlocked (a new game): open at the first item that can be researched, selected.
+    private void OpenAtFirst(ResearchTree tree)
+    {
+        Open();
+        if (!IsOpen) return;
+        ResearchBox first = null;
+        foreach (ResearchBox box in _boxes)
+            if (box.Item != null && !box.Item.PaidWithKills && tree.CanResearch(box.Item)) { first = box; break; }
+        if (first != null) ScrollTo(first);
+    }
+
+    // Not over a captcha, a protest round or the research-done window.
+    private static bool CanOpenByItself()
+    {
+        if (!SceneTimer.timerIsRunning || Time.timeScale <= 0f || ResearchCompleteWindow.Showing) return false;
+        if (CaptchaManager.Instance != null && CaptchaManager.Instance.IsOpen) return false;
+        return !ProtestRound.Busy;
+    }
+
     private ResearchBox CheapestToBuy(ResearchTree tree)
     {
         ResearchBox best = null;
@@ -190,6 +212,11 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         UpdateFooterButton(tree);
+        if (tree != null && tree.JustUnlocked && OpenWhenUnlocked && CanOpenByItself())
+        {
+            tree.JustUnlocked = false;
+            OpenAtFirst(tree);
+        }
         if (!IsOpen || tree == null) return;
         GameManager game = GameManager.instance;
         if (_mustChoose)

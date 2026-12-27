@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using BreakInfinity;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,14 +9,15 @@ using Random = UnityEngine.Random;
 
 // Captchas: while the player types in the clicker, every 20 to 80 seconds a captcha pops up over the laptop
 // screen. First it asks "I'm not a robot" (tap the box), then a small game opens (Snake or Flappy Bird), played
-// with the in-game keyboard; the keys to press show above the snake or the bird. The typing streak stands still
-// while one is open. Winning spins a roulette of the bonuses (a data multiplier for a while, or a share of the
-// data) that lands on a random one, which starts on ACCEPT; the next game of that kind is a little harder.
+// with controls that cover the in-game keyboard (pixel arrow keys, a FLAP button; see CaptchaControls.cs). The
+// typing streak stands still while one is open. Winning shows a win screen (stars for the lives kept: the more,
+// the better the odds of a rare bonus), then spins a roulette of the bonuses (a data multiplier for a while, or a
+// share of the data) that lands on a random one, which starts on ACCEPT; the next game of that kind is a little harder.
 // Losing all lives gives nothing and makes the next one a little easier. Closing it gives nothing, takes nothing.
 // The window, its texts, the close button and the bonus label are in the scene (AI Takeover > Place script-made
 // objects in the scene puts it at the end of the game's Canvas, as "Captcha"), so they can be moved and
 // restyled. The game pieces inside the board are made while it's played, with the colors set below.
-public class CaptchaManager : MonoBehaviour
+public partial class CaptchaManager : MonoBehaviour
 {
     public static CaptchaManager Instance { get; private set; }
 
@@ -72,6 +74,8 @@ public class CaptchaManager : MonoBehaviour
     [Header("Snake")]
     [Tooltip("Cells across and down.")]
     public int SnakeCells = 13;
+    [Tooltip("Fruit on the board at once (fewer only when fewer are left to eat).")]
+    public int FruitAtOnce = 3;
     [Tooltip("Seconds between two steps of the snake.")]
     public float SnakeStepSeconds = 0.22f;
 
@@ -174,7 +178,7 @@ public class CaptchaManager : MonoBehaviour
     [SerializeField] private Button _accept;
 
     private enum Game { None, Snake, Flappy }
-    private enum Stage { Check, Play, Roulette, Result }
+    private enum Stage { Check, Play, Won, Roulette, Result }
 
     private Game _game;
     private Stage _stage;
@@ -451,11 +455,19 @@ public class CaptchaManager : MonoBehaviour
         // Out of the clicker (an upgrade screen, the city): the captcha waits, hidden.
         bool show = InClicker;
         if (_window.gameObject.activeSelf != show) _window.gameObject.SetActive(show);
+        if (_controls != null && _controls.gameObject.activeSelf != show) _controls.gameObject.SetActive(show);
         if (!show) return;
 
-        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !KeyboardManager.TypingInField && !string.IsNullOrEmpty(Input.inputString))
-            foreach (char c in Input.inputString)
-                if (char.IsLetter(c) || c == ' ') OnKey(c == ' ' ? " " : c.ToString().ToUpperInvariant());
+        if (ComputerKeyboardToo && KeyboardManager.ComputerKeysWork && !KeyboardManager.TypingInField)
+        {
+            if (!string.IsNullOrEmpty(Input.inputString))
+                foreach (char c in Input.inputString)
+                    if (char.IsLetter(c) || c == ' ') OnKey(c == ' ' ? " " : c.ToString().ToUpperInvariant());
+            if (Input.GetKeyDown(KeyCode.UpArrow)) OnDirection(Vector2Int.up);
+            if (Input.GetKeyDown(KeyCode.DownArrow)) OnDirection(Vector2Int.down);
+            if (Input.GetKeyDown(KeyCode.LeftArrow)) OnDirection(Vector2Int.left);
+            if (Input.GetKeyDown(KeyCode.RightArrow)) OnDirection(Vector2Int.right);
+        }
 
         if (_ending)
         {
@@ -463,6 +475,7 @@ public class CaptchaManager : MonoBehaviour
             return;
         }
         if (_stage == Stage.Check) { CheckUpdate(Time.deltaTime); return; }
+        if (_stage == Stage.Won) { WinUpdate(Time.deltaTime); return; }
         if (_stage == Stage.Roulette) { RouletteUpdate(Time.deltaTime); return; }
         if (_stage == Stage.Result) return;
         if (_game == Game.Snake) SnakeUpdate(Time.deltaTime);
@@ -481,6 +494,7 @@ public class CaptchaManager : MonoBehaviour
         _goal = Mathf.Clamp(FirstGoal + Step, 1, Mathf.Max(FirstGoal, MaxGoal));
         _lives = Mathf.Max(1, Lives);
         _started = _ending = false;
+        _performance = 0f;
 
         FitWindow();
         _window.gameObject.SetActive(true);
@@ -530,7 +544,16 @@ public class CaptchaManager : MonoBehaviour
         if (_robotCheck != null) _robotCheck.gameObject.SetActive(false);
         _board.gameObject.SetActive(true);
         ClearBoard();
-        if (_game == Game.Snake) SnakeStart(); else FlappyStart();
+        if (_game == Game.Snake)
+        {
+            SnakeStart();
+            ShowArrowPad(OnDirection);
+        }
+        else
+        {
+            FlappyStart();
+            ShowJumpButton(_harder ? "FLAP + EGG" : "FLAP", FlappyKey);
+        }
         UpdateInfo();
     }
 
@@ -567,6 +590,7 @@ public class CaptchaManager : MonoBehaviour
         _game = Game.None;
         _ending = false;
         _hasPick = false;
+        HideControls();
         ClearBoard();
         ClearRoulette();
         if (_robotCheck != null) _robotCheck.gameObject.SetActive(false);
@@ -583,19 +607,21 @@ public class CaptchaManager : MonoBehaviour
     private void Finish(bool won, bool outOfLives = false)
     {
         if (!IsOpen || _ending) return;
-        if (_stage == Stage.Roulette || _stage == Stage.Result) return;   // the bonus is won: only ACCEPT closes it
+        if (_stage == Stage.Won || _stage == Stage.Roulette || _stage == Stage.Result) return;   // the bonus is won: only ACCEPT closes it
         if (!won)
         {
             if (_stage == Stage.Check || (!_started && _lives == Mathf.Max(1, Lives))) { Close(); return; }   // closed before playing
             int before = Step;
             GameStats.Captcha(false, _game.ToString(), _lives);
             if (outOfLives) Step = Step - 1;
+            HideControls();
             ShowEnd(Step < before ? "No bonus this time.\n<size=75%>The next one is a little easier.</size>" : "No bonus this time.", Color.white, 1.5f);
             return;
         }
         GameStats.Captcha(true, _game.ToString(), _lives);
         Step = Step + 1;
-        StartRoulette();
+        RatePerformance();
+        ShowWin();
     }
 
     private void ShowEnd(string text, Color color, float seconds)
@@ -618,6 +644,13 @@ public class CaptchaManager : MonoBehaviour
         return true;
     }
 
+    // An arrow (the pad over the keyboard, or the computer's arrow keys).
+    private void OnDirection(Vector2Int dir)
+    {
+        if (!IsOpen || _ending || !InClicker || _stage != Stage.Play) return;
+        if (_game == Game.Snake) SnakeTurn(dir);
+    }
+
     private void UpdateInfo()
     {
         if (_stage == Stage.Check)
@@ -626,13 +659,19 @@ public class CaptchaManager : MonoBehaviour
             if (_info != null) { _info.color = Color.white; _info.text = "Please confirm that you're human."; }
             return;
         }
+        if (_stage == Stage.Won)
+        {
+            if (_title != null) _title.text = "CAPTCHA SOLVED";
+            if (_info != null) { _info.color = WinColor; _info.text = $"LIVES KEPT {_lives}/{Mathf.Max(1, Lives)}"; }
+            return;
+        }
         if (_stage == Stage.Roulette || _stage == Stage.Result)
         {
             if (_title != null) _title.text = "CAPTCHA SOLVED";
             if (_info != null) { _info.color = Color.white; _info.text = _stage == Stage.Roulette ? "Spinning for your bonus..." : "Your bonus:"; }
             return;
         }
-        if (_title != null) _title.text = _game == Game.Snake ? (_harder ? "CAPTCHA: TWO SNAKES" : "CAPTCHA: SNAKE") : (_harder ? "CAPTCHA: BIRD WITH A GUN" : "CAPTCHA: FLAPPY BIRD");
+        if (_title != null) _title.text = _game == Game.Snake ? (_harder ? "CAPTCHA: TWO SNAKES" : "CAPTCHA: SNAKE") : (_harder ? "CAPTCHA: EGG BIRD" : "CAPTCHA: FLAPPY BIRD");
         if (_info == null || _ending) return;
         _info.color = Color.white;
         string lives = $"LIVES {_lives}";
@@ -644,7 +683,7 @@ public class CaptchaManager : MonoBehaviour
         }
         else
         {
-            _info.text = $"PIPES {_passed}/{_goal}   {lives}" + (_harder ? "\n<size=75%>Shoot the red walls</size>" : "");
+            _info.text = $"PIPES {_passed}/{_goal}   {lives}" + (_harder ? "\n<size=75%>Crack the red walls with eggs</size>" : "");
         }
     }
 
@@ -758,14 +797,15 @@ public class CaptchaManager : MonoBehaviour
     {
         bonus = default;
         if (Rarities == null || Rarities.Length == 0) return false;
+        // The chances lean toward the rare ones after a good run (Best Run Chance Times).
         float all = 0f;
-        foreach (Rarity r in Rarities) all += Mathf.Max(0f, r.Chance);
+        for (int i = 0; i < Rarities.Length; i++) all += ChanceOf(i);
         float roll = Random.value * all;
         Rarity rarity = Rarities[Rarities.Length - 1];
-        foreach (Rarity r in Rarities)
+        for (int i = 0; i < Rarities.Length; i++)
         {
-            roll -= Mathf.Max(0f, r.Chance);
-            if (roll <= 0f) { rarity = r; break; }
+            roll -= ChanceOf(i);
+            if (roll <= 0f) { rarity = Rarities[i]; break; }
         }
         var options = BonusesOf(rarity);
         if (options.Count == 0) return false;
@@ -1000,8 +1040,8 @@ public class CaptchaManager : MonoBehaviour
         public RectTransform Area;
         public readonly List<Vector2Int> Body = new List<Vector2Int>();
         public readonly List<Image> Pieces = new List<Image>();
-        public Vector2Int Fruit;
-        public Image FruitImage;
+        public readonly List<Vector2Int> Fruit = new List<Vector2Int>();
+        public readonly List<Image> FruitImages = new List<Image>();
         public int Eaten;
         public float Cell;
         public TextMeshProUGUI Hint;
@@ -1028,8 +1068,7 @@ public class CaptchaManager : MonoBehaviour
             edge.rectTransform.anchoredPosition = new Vector2(startX + i * (size + gap) + size / 2f, 0f);
             Image area = PlaceholderShapes.AddImage(edge.rectTransform, "Inside", PlaceholderShapes.Square, BoardColor, new Vector2(size, size), Vector2.zero);
             board.Area = area.rectTransform;
-            board.FruitImage = Piece(board.Area, "Fruit", FruitColor, cell);
-            board.Hint = MakeHint(board.Area, "W\nA S D");
+            board.Hint = MakeHint(board.Area, "TAP THE\nARROWS");
             _snakes.Add(board);
         }
         SnakeReset();
@@ -1045,11 +1084,13 @@ public class CaptchaManager : MonoBehaviour
         {
             s.Body.Clear();
             for (int i = 0; i < 3; i++) s.Body.Add(new Vector2Int(n / 2 - i, n / 2));
+            s.Fruit.Clear();
             PlaceFruit(s);
             DrawSnake(s);
         }
     }
 
+    // W A S D on a computer keyboard steer too.
     private void SnakeKey(string letter)
     {
         Vector2Int want = letter switch
@@ -1060,6 +1101,11 @@ public class CaptchaManager : MonoBehaviour
             "D" => Vector2Int.right,
             _ => Vector2Int.zero
         };
+        SnakeTurn(want);
+    }
+
+    private void SnakeTurn(Vector2Int want)
+    {
         if (want == Vector2Int.zero || want == -_dir) return;
         _nextDir = want;
         if (!_started)
@@ -1084,6 +1130,7 @@ public class CaptchaManager : MonoBehaviour
             bool hit = head.x < 0 || head.y < 0 || head.x >= n || head.y >= n || s.Body.IndexOf(head) >= 0 && s.Body.IndexOf(head) < s.Body.Count - 1;
             if (hit)
             {
+                HitEffect(s.Area, CellPosition(s, s.Body[0]));
                 LoseLife();
                 return;
             }
@@ -1092,12 +1139,14 @@ public class CaptchaManager : MonoBehaviour
         {
             Vector2Int head = s.Body[0] + _dir;
             s.Body.Insert(0, head);
-            if (head == s.Fruit && s.Eaten < _goal)
+            int fruit = s.Fruit.IndexOf(head);
+            if (fruit >= 0 && s.Eaten < _goal)
             {
                 s.Eaten++;
+                s.Fruit.RemoveAt(fruit);
                 Play(EatSound, SoundType.CORRECT);
-                if (s.Eaten < _goal) PlaceFruit(s);
-                else s.FruitImage.gameObject.SetActive(false);
+                Burst(s.Area, CellPosition(s, head), FruitColor, s.Cell * 2.5f);
+                PlaceFruit(s);
             }
             else s.Body.RemoveAt(s.Body.Count - 1);
             DrawSnake(s);
@@ -1108,21 +1157,45 @@ public class CaptchaManager : MonoBehaviour
         if (won) Finish(true);
     }
 
+    // Keeps Fruit At Once fruit on the board (fewer when fewer are left to eat), each on a free cell, and in a
+    // different spot from the other board's.
     private void PlaceFruit(SnakeBoard s)
     {
         int n = Mathf.Max(6, SnakeCells);
-        for (int tries = 0; tries < 200; tries++)
+        int want = Mathf.Clamp(_goal - s.Eaten, 0, Mathf.Max(1, FruitAtOnce));
+        while (s.Fruit.Count > want) s.Fruit.RemoveAt(s.Fruit.Count - 1);
+        while (s.Fruit.Count < want)
         {
-            var at = new Vector2Int(Random.Range(0, n), Random.Range(0, n));
-            if (s.Body.Contains(at)) continue;
-            bool same = false;
-            foreach (SnakeBoard other in _snakes) same |= other != s && other.Fruit == at;   // a different spot on each board
-            if (same && tries < 150) continue;
-            s.Fruit = at;
-            break;
+            Vector2Int spot = new Vector2Int(-1, -1);
+            for (int tries = 0; tries < 200; tries++)
+            {
+                var at = new Vector2Int(Random.Range(0, n), Random.Range(0, n));
+                if (s.Body.Contains(at) || s.Fruit.Contains(at)) continue;
+                bool same = false;
+                foreach (SnakeBoard other in _snakes) same |= other != s && other.Fruit.Contains(at);
+                if (same && tries < 150) continue;
+                spot = at;
+                break;
+            }
+            if (spot.x < 0) break;
+            s.Fruit.Add(spot);
         }
-        s.FruitImage.gameObject.SetActive(s.Eaten < _goal);
-        s.FruitImage.rectTransform.anchoredPosition = CellPosition(s, s.Fruit);
+        while (s.FruitImages.Count < s.Fruit.Count) s.FruitImages.Add(Piece(s.Area, "Fruit", FruitColor, s.Cell));
+        for (int i = 0; i < s.FruitImages.Count; i++)
+        {
+            bool on = i < s.Fruit.Count;
+            s.FruitImages[i].gameObject.SetActive(on);
+            if (!on) continue;
+            RectTransform rt = s.FruitImages[i].rectTransform;
+            Vector2 at = CellPosition(s, s.Fruit[i]);
+            if (rt.anchoredPosition != at)
+            {
+                rt.anchoredPosition = at;
+                DOTween.Kill(rt);
+                rt.localScale = Vector3.zero;
+                rt.DOScale(1f, 0.2f).SetEase(Ease.OutBack).SetTarget(rt).SetLink(rt.gameObject);
+            }
+        }
     }
 
     private void DrawSnake(SnakeBoard s)
@@ -1190,7 +1263,7 @@ public class CaptchaManager : MonoBehaviour
         float h = r.height;
         _bird = PlaceholderShapes.AddImage(_sky, "Bird", PlaceholderShapes.Square, PlayerColor, new Vector2(BirdSize * h, BirdSize * h), Vector2.zero);
         _bird.raycastTarget = false;
-        _birdHint = MakeHint(_sky, _harder ? "ANY KEY\n<size=70%>flap + shoot</size>" : "ANY KEY");
+        _birdHint = MakeHint(_sky, _harder ? "TAP FLAP\n<size=70%>it throws an egg too</size>" : "TAP FLAP");
         FlappyReset();
     }
 
@@ -1220,10 +1293,19 @@ public class CaptchaManager : MonoBehaviour
         Play(FlapSound, SoundType.CORRECT);
         if (_harder)
         {
+            // An egg, thrown forward (it spins as it flies).
             Rect r = _sky.rect;
-            Image bullet = PlaceholderShapes.AddImage(_sky, "Bullet", PlaceholderShapes.Square, PlayerColor, new Vector2(r.height * 0.03f, r.height * 0.015f), Vector2.zero);
-            bullet.raycastTarget = false;
-            _bullets.Add((bullet, new Vector2(BirdX + BirdSize * r.height / r.width / 2f, _birdY)));
+            Image egg = PlaceholderShapes.AddImage(_sky, "Egg", PlaceholderShapes.PixelArt("Captcha Egg", EggArt), EggColor,
+                new Vector2(r.height * 0.032f, r.height * 0.04f), Vector2.zero);
+            egg.raycastTarget = false;
+            egg.rectTransform.DOLocalRotate(new Vector3(0f, 0f, -360f), 0.5f, RotateMode.FastBeyond360).SetLoops(-1).SetLink(egg.gameObject);
+            _bullets.Add((egg, new Vector2(BirdX + BirdSize * r.height / r.width / 2f, _birdY)));
+        }
+        if (_bird != null)
+        {
+            DOTween.Kill(_bird.rectTransform);
+            _bird.rectTransform.localScale = Vector3.one;
+            _bird.rectTransform.DOPunchScale(new Vector3(0.25f, -0.2f, 0f), 0.2f, 6).SetTarget(_bird.rectTransform).SetLink(_bird.gameObject);
         }
     }
 
@@ -1258,6 +1340,7 @@ public class CaptchaManager : MonoBehaviour
             bool atWall = BirdX + birdHalfW > wallX && BirdX - birdHalfW < wallX + PipeWidth * 0.5f;
             if (overX && (!inGap || p.Blocked && atWall))
             {
+                HitEffect(_sky, _bird.rectTransform.anchoredPosition);
                 LoseLife();
                 return;
             }
@@ -1266,6 +1349,7 @@ public class CaptchaManager : MonoBehaviour
                 p.Passed = true;
                 _passed++;
                 SoundManager.PlaySound(SoundType.CORRECT);
+                Burst(_sky, new Vector2((p.X + PipeWidth - 0.5f) * r.width, (p.GapY - 0.5f) * r.height), PipeColor, r.height * 0.12f);
                 UpdateInfo();
                 if (_passed >= _goal)
                 {
@@ -1296,7 +1380,11 @@ public class CaptchaManager : MonoBehaviour
                 if (p.Blocked && at.x >= p.X + PipeWidth * 0.25f)
                 {
                     p.Blocked = false;
-                    if (p.Barrier != null) p.Barrier.gameObject.SetActive(false);
+                    if (p.Barrier != null)
+                    {
+                        Burst(_sky, p.Barrier.rectTransform.anchoredPosition, BarrierColor, r.height * 0.15f, EffectPixels + 6);
+                        p.Barrier.gameObject.SetActive(false);
+                    }
                     SoundManager.PlaySound(SoundType.CORRECT, 1f, 1.5f);
                     gone = true;
                     break;
@@ -1304,6 +1392,13 @@ public class CaptchaManager : MonoBehaviour
             }
             if (gone)
             {
+                // The egg cracks: yolk and shell.
+                if (at.x <= 1.05f)
+                {
+                    Vector2 spot = new Vector2((at.x - 0.5f) * r.width, (at.y - 0.5f) * r.height);
+                    Burst(_sky, spot, YolkColor, r.height * 0.07f);
+                    Burst(_sky, spot, EggColor, r.height * 0.05f, Mathf.Max(3, EffectPixels / 2));
+                }
                 Destroy(image.gameObject);
                 _bullets.RemoveAt(i);
                 continue;
@@ -1312,7 +1407,11 @@ public class CaptchaManager : MonoBehaviour
             image.rectTransform.anchoredPosition = new Vector2((at.x - 0.5f) * r.width, (at.y - 0.5f) * r.height);
         }
 
-        if (_birdY - birdHalf < 0f || _birdY + birdHalf > 1f) LoseLife();
+        if (_birdY - birdHalf < 0f || _birdY + birdHalf > 1f)
+        {
+            HitEffect(_sky, _bird.rectTransform.anchoredPosition);
+            LoseLife();
+        }
     }
 
     private void SpawnPipe()

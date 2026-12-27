@@ -1,4 +1,5 @@
 using BreakInfinity;
+using DG.Tweening;
 using System.Collections;
 using System.Collections.Generic;
 using TMPro;
@@ -25,8 +26,39 @@ public class UpgradeButtonReferences : MonoBehaviour
     private float _savedMin, _savedMax, _savedSize;
     private Vector4 _savedMargin;
 
+    // Prestige: the button takes the tier's color at level 100 (200, 300...), and its text says what a level adds now.
+    private int _tier = -1;
+    private Color _baseColor;
+    private bool _baseSaved;
+
+    private void UpdatePrestige()
+    {
+        if (ResourceUpgrade == null) return;
+        int tier = ResourceUpgrade.PrestigeTier;
+        if (tier == _tier) return;
+        bool reached = _tier >= 0 && tier > _tier;   // during play, not when the game loads
+        _tier = tier;
+        Graphic frame = UpgradeButton != null ? UpgradeButton.targetGraphic : null;
+        if (frame != null)
+        {
+            if (!_baseSaved) { _baseSaved = true; _baseColor = frame.color; }
+            Color[] colors = GameManager.instance != null ? GameManager.instance.PrestigeColors : null;
+            frame.color = tier <= 0 || colors == null || colors.Length == 0 ? _baseColor : colors[Mathf.Min(tier, colors.Length) - 1];
+        }
+        if (UpgradeDescriptionText != null)
+            UpgradeDescriptionText.text = ResourceUpgrade.UpgradeButtonDescription + Adding.FormatBytes(ResourceUpgrade.AmountAtLevel(ResourceUpgrade.Level), false);
+        if (reached)
+        {
+            var rt = (RectTransform)transform;
+            DOTween.Complete(rt);
+            rt.DOPunchScale(Vector3.one * 0.12f, 0.4f, 6).SetTarget(rt);
+            SoundManager.PlaySound(SoundType.UPGRADE, 1f, 1.3f);
+        }
+    }
+
     private void Update()
     {
+        UpdatePrestige();
         // Automate upgrades that need more active pigeons say how many instead of their price.
         bool pigeons = ResourceUpgrade.HasEnoughPigeons;
         if (!pigeons)

@@ -91,6 +91,30 @@ public static class PlaceholderShapes
         return made;
     }
 
+    // Pixel art from rows of characters (top row first): '.' is clear, 'x' is gray, anything else white. Tint it with
+    // the Image's color. Made once per name, sharp when stretched.
+    public static Sprite PixelArt(string name, string[] rows)
+    {
+        if (_pixelShapes.TryGetValue(name, out Sprite made) && made != null) return made;
+        int h = rows.Length, w = 0;
+        foreach (string r in rows) w = Mathf.Max(w, r.Length);
+        var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = name };
+        var pixels = new Color32[w * h];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                char c = x < rows[y].Length ? rows[y][x] : '.';
+                byte v = (byte)(c == 'x' ? 150 : 255);
+                pixels[(h - 1 - y) * w + x] = c == '.' ? new Color32(0, 0, 0, 0) : new Color32(v, v, v, 255);
+            }
+        tex.SetPixels32(pixels);
+        tex.Apply();
+        made = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+        made.name = name;
+        _pixelShapes[name] = made;
+        return made;
+    }
+
     // Soft edge, roughly one texel wide.
     private static float Edge(float signedDistance) => Mathf.Clamp01(signedDistance * Size + 0.5f);
 

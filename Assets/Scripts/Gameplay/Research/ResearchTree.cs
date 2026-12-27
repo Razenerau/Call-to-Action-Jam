@@ -106,6 +106,9 @@ public class ResearchTree : MonoBehaviour
     private string _pigeonCity = "";
     public static event Action<Vector2> PigeonPlaced;
 
+    // True from the moment research unlocks in a new game until the Research screen has opened for it.
+    public bool JustUnlocked { get; set; }
+
     public bool Unlocked
     {
         get
@@ -430,6 +433,8 @@ public class ResearchTree : MonoBehaviour
         if (!_unlocked && Unlocked)
         {
             _unlocked = true;
+            // The very first time (a new game): the Research screen opens by itself at the first item.
+            if (_done.Count == 0 && Active == null) JustUnlocked = true;
             Changed?.Invoke();
         }
 

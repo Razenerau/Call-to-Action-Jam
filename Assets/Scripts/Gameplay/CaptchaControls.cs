@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using DG.Tweening;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+using Random = UnityEngine.Random;
+
+// The captchas' on-screen controls, the screen shown after a win, and the little effects (pixel bursts, shakes).
+// The controls cover the in-game keyboard while a game is played: pixel arrow keys (Snake), a big FLAP button
+// (Flappy Bird). They're made while a game is played, with the colors and sizes set here in the Inspector.
+public partial class CaptchaManager
+{
+    [Header("On-screen controls (over the in-game keyboard while a game is played)")]
+    public Color ControlsBack = new Color(0.02f, 0.02f, 0.03f, 0.97f);
+    [Tooltip("The keys' frame and arrows.")]
+    public Color ControlColor = new Color(0.22f, 1f, 0.08f, 1f);
+    public Color ControlInside = new Color(0.05f, 0.09f, 0.05f, 1f);
+    [Tooltip("A key's inside while it's pressed.")]
+    public Color ControlPressed = new Color(0.22f, 1f, 0.08f, 0.45f);
+    [Tooltip("Largest size of one arrow key (canvas units). They shrink to fit over the keyboard.")]
+    public float ArrowKeySize = 190f;
+    public float ArrowKeyGap = 18f;
+    [Tooltip("The FLAP button's share of the keyboard's width and height.")]
+    public Vector2 JumpButtonShare = new Vector2(0.9f, 0.8f);
+
+    [Header("Win screen (before the roulette)")]
+    [Tooltip("Seconds it shows before the roulette starts by itself (a tap starts it sooner).")]
+    public float WinScreenSeconds = 2.2f;
+    public Color WinColor = new Color(0.22f, 1f, 0.08f, 1f);
+    [Tooltip("The better the run (lives kept), the rarer the bonus: with a perfect run each rarity's chance (in the " +
+             "order of Rarities) is multiplied by this; with one life left the chances are the ones above. Runs in " +
+             "between are in between.")]
+    public float[] BestRunChanceTimes = { 0.55f, 1.25f, 2f, 3f, 4f };
+
+    [Header("Effects")]
+    [Tooltip("Pixel bits in a burst (fruit eaten, an egg cracking, a life lost, the win screen).")]
+    public int EffectPixels = 10;
+    public Color EggColor = new Color(1f, 0.96f, 0.86f, 1f);
+    public Color YolkColor = new Color(1f, 0.78f, 0.12f, 1f);
+    public Color HitColor = new Color(1f, 0.15f, 0.2f, 1f);
+
+    private RectTransform _controls;
+    private float _performance;   // 0: won with one life left, 1: no life lost
+    private int _stars;
+    private float _winLeft;
+
+    private static readonly string[] ArrowArt =
+    {
+        ".....##.....",
+        "....####....",
+        "...######...",
+        "..########..",
+        ".##########.",
+        "############",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "....####....",
+        "............",
+    };
+
+    private static readonly string[] EggArt =
+    {
+        "...####...",
+        "..######..",
+        ".########.",
+        ".########.",
+        "##########",
+        "##########",
+        "#########x",
+        ".#######x.",
+        "..#####x..",
+        "....xx....",
+    };
+
+    private static readonly string[] StarArt =
+    {
+        ".......##.......",
+        ".......##.......",
+        "......####......",
+        "......####......",
+        "################",
+        ".##############.",
+        "..############..",
+        "...##########...",
+        "....########....",
+        "...##########...",
+        "...####..####...",
+        "..####....####..",
+        "..###......###..",
+        ".##..........##.",
+    };
+
+    #region Controls over the keyboard
+
+    // The in-game keyboard's rectangle, in the captcha's own space (its parent's). False when there's none.
+    private bool KeyboardRect(RectTransform space, out Rect rect)
+    {
+        rect = default;
+        KeyboardManager keys = KeyboardManager.Instance;
+        if (keys == null || keys.KeyList == null || space == null) return false;
+        float xMin = float.MaxValue, yMin = float.MaxValue, xMax = float.MinValue, yMax = float.MinValue;
+        var corners = new Vector3[4];
+        foreach (GameObject key in keys.KeyList)
+        {
+            if (key == null || !key.activeInHierarchy || !(key.transform is RectTransform rt)) continue;
+            rt.GetWorldCorners(corners);
+            foreach (Vector3 c in corners)
+            {
+                Vector2 p = space.InverseTransformPoint(c);
+                xMin = Mathf.Min(xMin, p.x); yMin = Mathf.Min(yMin, p.y);
+                xMax = Mathf.Max(xMax, p.x); yMax = Mathf.Max(yMax, p.y);
+            }
+        }
+        if (xMin == float.MaxValue) return false;
+        rect = Rect.MinMaxRect(xMin, yMin, xMax, yMax);
+        return rect.width > 50f && rect.height > 50f;
+    }
+
+    // A dark panel over the in-game keyboard (so its keys can't be pressed), for the game's own controls.
+    private RectTransform MakeControls()
+    {
+        HideControls();
+        var space = (_window != null ? _window.parent : transform) as RectTransform;
+        if (space == null) return null;
+        Rect r;
+        if (!KeyboardRect(space, out r))
+        {
+            Rect all = space.rect;
+            r = new Rect(all.xMin, all.yMin, all.width, all.height * 0.3f);
+        }
+        r.xMin -= 8f; r.yMin -= 8f; r.xMax += 8f; r.yMax += 8f;
+        Image back = PlaceholderShapes.AddImage(space, "Captcha Controls", PlaceholderShapes.Square, ControlsBack, r.size, r.center - space.rect.center);
+        back.raycastTarget = true;   // the keyboard under it doesn't get the taps
+        back.rectTransform.anchorMin = back.rectTransform.anchorMax = new Vector2(0.5f, 0.5f);
+        _controls = back.rectTransform;
+        _controls.SetAsLastSibling();
+        return _controls;
+    }
+
+    private void HideControls()
+    {
+        if (_controls != null) Destroy(_controls.gameObject);
+        _controls = null;
+    }
+
+    // A pixel-style key: a frame, a dark inside that lights up while pressed, and what's on it.
+    private RectTransform MakePadKey(RectTransform parent, string name, Vector2 size, Vector2 at, Action down, Action up = null)
+    {
+        Image frame = PlaceholderShapes.AddImage(parent, name, PlaceholderShapes.Square, ControlColor, size, at);
+        frame.raycastTarget = true;
+        float edge = Mathf.Max(6f, Mathf.Round(Mathf.Min(size.x, size.y) * 0.06f));
+        Image inside = PlaceholderShapes.AddImage(frame.rectTransform, "Inside", PlaceholderShapes.Square, ControlInside, size - Vector2.one * edge * 2f, Vector2.zero);
+        inside.raycastTarget = false;
+        ProtestPointer pointer = frame.gameObject.AddComponent<ProtestPointer>();
+        pointer.Down = _ =>
+        {
+            inside.color = ControlPressed;
+            down?.Invoke();
+        };
+        pointer.Up = _ =>
+        {
+            inside.color = ControlInside;
+            up?.Invoke();
+        };
+        return frame.rectTransform;
+    }
+
+    // Four pixel arrow keys (up above down, left and right beside it), over the keyboard.
+    private void ShowArrowPad(Action<Vector2Int> pressed)
+    {
+        RectTransform panel = MakeControls();
+        if (panel == null) return;
+        Rect r = panel.rect;
+        float gap = ArrowKeyGap;
+        float s = Mathf.Min(ArrowKeySize, (r.height - gap * 3f) / 2f, (r.width - gap * 4f) / 3f);
+        var keys = new (Vector2Int dir, Vector2 at)[]
+        {
+            (Vector2Int.up, new Vector2(0f, (s + gap) / 2f)),
+            (Vector2Int.down, new Vector2(0f, -(s + gap) / 2f)),
+            (Vector2Int.left, new Vector2(-(s + gap), -(s + gap) / 2f)),
+            (Vector2Int.right, new Vector2(s + gap, -(s + gap) / 2f)),
+        };
+        Sprite arrow = PlaceholderShapes.PixelArt("Captcha Arrow", ArrowArt);
+        foreach (var (dir, at) in keys)
+        {
+            Vector2Int d = dir;
+            RectTransform key = MakePadKey(panel, "Arrow " + d, Vector2.one * s, at, () => pressed(d));
+            Image a = PlaceholderShapes.AddImage(key, "Arrow", arrow, ControlColor, Vector2.one * s * 0.5f, Vector2.zero);
+            a.raycastTarget = false;
+            a.rectTransform.localEulerAngles = new Vector3(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
+        }
+    }
+
+    // One big button over the keyboard (FLAP).
+    private void ShowJumpButton(string label, Action down, Action up = null)
+    {
+        RectTransform panel = MakeControls();
+        if (panel == null) return;
+        Rect r = panel.rect;
+        Vector2 size = new Vector2(r.width * Mathf.Clamp01(JumpButtonShare.x), r.height * Mathf.Clamp01(JumpButtonShare.y));
+        RectTransform key = MakePadKey(panel, "Jump Button", size, Vector2.zero, down, up);
+        TextMeshProUGUI text = MakeText(key, "Label", label, Mathf.Min(90f, size.y * 0.4f), TextAlignmentOptions.Center);
+        text.color = ControlColor;
+        text.fontStyle = FontStyles.Bold;
+        text.enableWordWrapping = false;
+        text.rectTransform.sizeDelta = size * 0.9f;
+    }
+
+    #endregion
+
+    #region Win screen
+
+    // How well the game went: the lives kept. It sets the bonus odds and the stars on the win screen.
+    private void RatePerformance()
+    {
+        int lives = Mathf.Max(1, Lives);
+        _performance = lives > 1 ? Mathf.Clamp01((_lives - 1f) / (lives - 1f)) : 1f;
+        _stars = 1 + Mathf.RoundToInt(_performance * 2f);
+    }
+
+    // A rarity's chance after the run (see Best Run Chance Times).
+    private float ChanceOf(int index)
+    {
+        Rarity r = Rarities[index];
+        float times = BestRunChanceTimes != null && index < BestRunChanceTimes.Length ? Mathf.Max(0f, BestRunChanceTimes[index]) : 1f;
+        return Mathf.Max(0f, r.Chance) * Mathf.Lerp(1f, times, _performance);
+    }
+
+    // Percent chance of a bonus rarer than the first rarity (common), after the run.
+    private float RareOrBetter()
+    {
+        if (Rarities == null || Rarities.Length < 2) return 0f;
+        float all = 0f, rare = 0f;
+        for (int i = 0; i < Rarities.Length; i++)
+        {
+            float c = ChanceOf(i);
+            all += c;
+            if (i > 0) rare += c;
+        }
+        return all > 0f ? rare / all * 100f : 0f;
+    }
+
+    private void ShowWin()
+    {
+        _stage = Stage.Won;
+        HideControls();
+        ClearBoard();
+        _board.gameObject.SetActive(true);
+        if (_close != null) _close.gameObject.SetActive(false);
+        _winLeft = Mathf.Max(0.3f, WinScreenSeconds);
+        UpdateInfo();
+
+        Image panel = PlaceholderShapes.AddImage(_board, "Win", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.001f), Vector2.zero, Vector2.zero);
+        Stretch(panel.rectTransform);
+        panel.raycastTarget = true;
+        panel.gameObject.AddComponent<ProtestPointer>().Click = _ => { if (_stage == Stage.Won) StartRoulette(); };
+        RectTransform p = panel.rectTransform;
+        float h = p.rect.height > 1f ? p.rect.height : 600f;
+
+        TextMeshProUGUI big = MakeText(p, "Solved", "CAPTCHA SOLVED!", 72f, TextAlignmentOptions.Center);
+        big.color = WinColor;
+        big.fontStyle = FontStyles.Bold;
+        big.enableWordWrapping = false;
+        big.rectTransform.sizeDelta = new Vector2(800f, 100f);
+        big.rectTransform.anchoredPosition = new Vector2(0f, h * 0.28f);
+        big.rectTransform.localScale = Vector3.one * 0.3f;
+        big.rectTransform.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetLink(big.gameObject);
+
+        TextMeshProUGUI human = MakeText(p, "Human", "You're human. Probably.", 30f, TextAlignmentOptions.Center);
+        human.rectTransform.sizeDelta = new Vector2(800f, 50f);
+        human.rectTransform.anchoredPosition = new Vector2(0f, h * 0.17f);
+
+        // Stars for the lives kept, popping in one after the other.
+        Sprite star = PlaceholderShapes.PixelArt("Captcha Star", StarArt);
+        float size = Mathf.Min(120f, h * 0.18f);
+        for (int i = 0; i < 3; i++)
+        {
+            bool on = i < _stars;
+            Image s = PlaceholderShapes.AddImage(p, "Star " + (i + 1), star, on ? new Color(1f, 0.85f, 0.2f, 1f) : new Color(0.3f, 0.3f, 0.32f, 1f),
+                Vector2.one * size, new Vector2((i - 1) * size * 1.25f, 0f));
+            s.raycastTarget = false;
+            s.rectTransform.localScale = Vector3.zero;
+            s.rectTransform.DOScale(1f, 0.3f).SetDelay(0.25f + i * 0.18f).SetEase(Ease.OutBack).SetLink(s.gameObject);
+            if (on) DOVirtual.DelayedCall(0.3f + i * 0.18f, () => { if (s != null) Burst(p, s.rectTransform.anchoredPosition, new Color(1f, 0.85f, 0.2f, 1f), size); })
+                .SetLink(s.gameObject);
+        }
+
+        string odds = _stars >= 3 ? "Perfect! Much better odds of a rare bonus." :
+                      _stars == 2 ? "Better odds of a rare bonus." : "Keep more lives next time for rarer bonuses.";
+        TextMeshProUGUI line = MakeText(p, "Odds", $"{odds}\n<size=80%>Rare or better: {RareOrBetter():0}%</size>", 28f, TextAlignmentOptions.Center);
+        line.rectTransform.sizeDelta = new Vector2(820f, 100f);
+        line.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.2f);
+        line.color = new Color(0.85f, 0.85f, 0.9f, 1f);
+
+        TextMeshProUGUI tap = MakeText(p, "Tap", "TAP TO SPIN FOR YOUR BONUS", 24f, TextAlignmentOptions.Center);
+        tap.rectTransform.sizeDelta = new Vector2(800f, 40f);
+        tap.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.38f);
+        tap.color = WinColor;
+        tap.DOFade(0.3f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetLink(tap.gameObject);
+
+        for (int i = 0; i < 3; i++) Burst(p, new Vector2(Random.Range(-300f, 300f), h * Random.Range(0.1f, 0.35f)), WinColor, 90f);
+        SoundManager.PlaySound(SoundType.UPGRADE);
+    }
+
+    private void WinUpdate(float dt)
+    {
+        _winLeft -= dt;
+        if (_winLeft <= 0f) StartRoulette();
+    }
+
+    #endregion
+
+    #region Effects
+
+    // Square pixel bits bursting out of a point and fading.
+    private void Burst(RectTransform parent, Vector2 at, Color color, float spread, int count = -1)
+    {
+        if (parent == null) return;
+        if (count < 0) count = EffectPixels;
+        for (int i = 0; i < count; i++)
+        {
+            float size = Mathf.Max(4f, spread * Random.Range(0.07f, 0.12f));
+            Image bit = PlaceholderShapes.AddImage(parent, "Pixel", PlaceholderShapes.Square,
+                PlaceholderShapes.Shade(color, Random.Range(0.8f, 1.15f)), Vector2.one * Mathf.Round(size), at);
+            bit.raycastTarget = false;
+            Vector2 to = at + Random.insideUnitCircle.normalized * spread * Random.Range(0.4f, 0.9f);
+            float time = Random.Range(0.3f, 0.55f);
+            bit.rectTransform.DOAnchorPos(to, time).SetEase(Ease.OutQuad).SetLink(bit.gameObject);
+            bit.DOFade(0f, time * 0.6f).SetDelay(time * 0.4f).SetLink(bit.gameObject).OnComplete(() => Destroy(bit.gameObject));
+        }
+    }
+
+    // A life lost: the board shakes and flashes red.
+    private void HitEffect(RectTransform area, Vector2 at)
+    {
+        if (area == null) return;
+        Burst(area, at, HitColor, 70f, EffectPixels + 4);
+        Image flash = PlaceholderShapes.AddImage(area, "Hit Flash", PlaceholderShapes.Square, new Color(HitColor.r, HitColor.g, HitColor.b, 0.35f), Vector2.zero, Vector2.zero);
+        Stretch(flash.rectTransform);
+        flash.raycastTarget = false;
+        flash.DOFade(0f, 0.35f).SetLink(flash.gameObject).OnComplete(() => Destroy(flash.gameObject));
+        if (_board != null)
+        {
+            DOTween.Complete(_board);
+            _board.DOShakeAnchorPos(0.3f, 14f, 30).SetTarget(_board);
+        }
+    }
+
+    #endregion
+}

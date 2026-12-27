@@ -928,6 +928,14 @@ public class GameManager : MonoBehaviour {
     [Tooltip("Buy Max buys at most this many at once.")]
     public int MaxBuyAtOnce = 10000;
 
+    [Header("Upgrade prestige")]
+    [Tooltip("An upgrade button's color after each prestige (level 100, 200, 300...; see Prestige Every on the " +
+             "upgrade). The last one stays after that.")]
+    public Color[] PrestigeColors =
+    {
+        new Color(1f, 0.78f, 0.15f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(0.2f, 0.85f, 1f, 1f), new Color(1f, 0.3f, 0.65f, 1f)
+    };
+
     // Buys the upgrade up to `most` times, as many as the player can afford. Returns how many were bought.
     private int Buy(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef, int most)
     {
