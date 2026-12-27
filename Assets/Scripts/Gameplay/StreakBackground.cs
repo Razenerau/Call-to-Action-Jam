@@ -627,6 +627,7 @@ public class StreakBackground : MonoBehaviour
         {
             GameManager game = GameManager.instance;
             if (game != null && game.MainGameCanvas != null && !game.MainGameCanvas.activeInHierarchy) return false;
+            if (ProtestRound.CoversClicker) return false;
             return CityManager.Instance == null || !CityManager.Instance.IsOpen;
         }
     }

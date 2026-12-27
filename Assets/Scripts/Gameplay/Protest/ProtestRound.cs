@@ -1,0 +1,1750 @@
+using System.Collections.Generic;
+using BreakInfinity;
+using DG.Tweening;
+using TMPro;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
+
+// Protest rounds ("Game Design Idea 2: City view", Ultimate Chicken Horse placing with Nodebuster's short rounds).
+// They replace walking around the city: when a protest breaks out, a warning shows over the clicker for a few
+// seconds, then the phone screen becomes a small grid of street (Columns x Rows cells) with the protesters,
+// cars, lawn mowers, oil trucks, hydrants, trees and benches on it. The player drops pigeons on the grid (tap a cell,
+// or drag the pigeon card there); each pigeon is used up and the next one comes back after a few seconds.
+// - On a protester: takes that protester.
+// - On an empty cell: protesters within Lure Radius walk toward it, and the first one to reach it is taken.
+// - On a car: it drives forward, running over protesters, until it hits something.
+// - On a lawn mower: the same, but it turns back once after hitting something.
+// - On an oil truck: it drives and explodes on impact (3x3), setting off what's around it.
+// - On a hydrant: water shoots out to all 4 sides.
+// Vehicles that hit other vehicles, trucks or hydrants set them off too, so kills chain; kills close together pay
+// more. The battery drains all the time; at 0 (or once everybody is down) the results show what was recovered and
+// lost, with CONTINUE back to the clicker. Killed protesters sometimes drop bonuses, picked up by tapping them:
+// data multipliers (start after the round), tap to kill and drag humans (start at once). Taking most of a round's
+// protesters clears its area, which shows gray on the city map.
+// The screen, its texts, the battery, the pigeon card and the results are in the scene (AI Takeover > Place
+// script-made objects in the scene puts them at the end of the game's Canvas, as "Protest Round"), so they can be
+// moved and restyled. The board itself is laid out anew for each round, with the colors set below.
+public class ProtestRound : MonoBehaviour
+{
+    public static ProtestRound Instance { get; private set; }
+
+    // Rounds take the place of the walkable city (the city map only shows which areas are cleared).
+    // True until the round object is there, since the game makes one when the scene has none.
+    public static bool ReplacesCity => Instance == null || Instance.ReplaceCityGameplay;
+
+    // A round (or its results) covers the clicker: typing streaks and captchas wait.
+    public static bool CoversClicker => Instance != null && Instance._state >= State.Playing;
+
+    // A round is coming (warning), going on, or showing its results.
+    public static bool Busy => Instance != null && Instance._state != State.Idle;
+
+    public static int RoundsPlayed => Instance != null ? Instance._roundsPlayed : 0;
+
+    [Header("Rounds")]
+    [Tooltip("Protests are short rounds on a small grid of streets instead of the walkable city. Off: the old city " +
+             "gameplay comes back (its code is all still there).")]
+    public bool ReplaceCityGameplay = true;
+    [Tooltip("Seconds before the very first round, once protests are allowed (Deploy Drones II, or 25 KB mined " +
+             "after Deploy Drones I).")]
+    public float FirstRoundDelay = 5f;
+    [Tooltip("Seconds of game time between two rounds (a random time between the two).")]
+    public float MinSecondsBetweenRounds = 60f, MaxSecondsBetweenRounds = 120f;
+    [Tooltip("Seconds the warning shows over the clicker before the round opens by itself.")]
+    public float WarningSeconds = 3f;
+    [Tooltip("Seconds of battery: the round ends when it's empty.")]
+    public float BatterySeconds = 30f;
+    [Tooltip("Protesters in a round (a random number between the two).")]
+    public int MinProtesters = 5, MaxProtesters = 8;
+    [Tooltip("One more protester every this many rounds played (0: never more).")]
+    public int MoreProtestersEveryRounds = 3;
+    [Tooltip("Never more protesters than this in one round.")]
+    public int MostProtesters = 14;
+    [Tooltip("Share of a round's protesters to take for its area to be cleared (gray on the city map).")]
+    [Range(0f, 1f)] public float ClearedAtShare = 0.8f;
+    [Tooltip("Everybody taken before the battery is empty: each second of battery left pays this many seconds " +
+             "of passive data.")]
+    public float AllClearBonusSeconds = 2f;
+
+    [Header("Board")]
+    public int Columns = 8, Rows = 12;
+    [Tooltip("Roads across the board (left to right), and down it (top to bottom).")]
+    public int RoadsAcross = 2, RoadsDown = 1;
+    [Tooltip("How many of each on the board: X is the fewest, Y the most.")]
+    public Vector2Int Cars = new Vector2Int(1, 2), Mowers = new Vector2Int(1, 1), OilTrucks = new Vector2Int(0, 1),
+        Hydrants = new Vector2Int(1, 2), Trees = new Vector2Int(2, 4), Benches = new Vector2Int(1, 3);
+    [Tooltip("Seconds a moving car, mower or truck takes to cross one cell.")]
+    public float VehicleStepSeconds = 0.09f;
+    [Tooltip("Cells around an exploding oil truck that are hit (1: a 3x3 square).")]
+    public int ExplosionRadius = 1;
+    [Tooltip("Cells the hydrant's water reaches to each side (0: to the edge). It stops at anything in the way.")]
+    public int HydrantRange = 4;
+
+    [Header("Pigeons")]
+    [Tooltip("Pigeons ready at the start of a round, and the most that can be waiting.")]
+    public int Pigeons = 1;
+    [Tooltip("Seconds for a used pigeon to come back.")]
+    public float PigeonRespawnSeconds = 3f;
+    [Tooltip("A pigeon on an empty cell lures the protesters this many steps away (or closer) toward it.")]
+    public int LureRadius = 3;
+    [Tooltip("Seconds between two steps of a lured protester.")]
+    public float LureStepSeconds = 0.3f;
+    [Tooltip("Seconds a luring pigeon waits for somebody before it flies off.")]
+    public float LureSeconds = 4f;
+
+    [Header("Data")]
+    [Tooltip("Share of the player's data each protester steals per second during a round...")]
+    public float StealPerSecondEach = 0.002f;
+    [Tooltip("...but all of them together never more than this share per second.")]
+    public float MostStolenPerSecond = 0.02f;
+    [Tooltip("Kills less than this many seconds apart make a chain.")]
+    public float ChainSeconds = 1.5f;
+    [Tooltip("Each kill of a chain pays this much more than the one before (0.25: +25%).")]
+    public float ChainStep = 0.25f;
+
+    [Header("Bonuses dropped by protesters")]
+    [Range(0f, 1f)] public float DropChance = 0.2f;
+    [Tooltip("A dropped bonus stays on its cell until it's tapped (tapping it doesn't use a pigeon), for this many " +
+             "seconds (0: until the round ends). Bonuses not tapped are lost.")]
+    public float BonusStaysSeconds = 0f;
+    [Tooltip("Data x2 and kill data x3: they start when the round is over (CONTINUE).")]
+    public bool DropMultipliers = true;
+    [Tooltip("Tap a protester to take it without a pigeon, for a few seconds, from the moment its bonus is tapped.")]
+    public bool DropTapToKill = true;
+    public float TapToKillSeconds = 5f;
+    [Tooltip("Drag protesters to other cells (in front of a car...), for a few seconds, from the moment its bonus is tapped.")]
+    public bool DropDragHumans = true;
+    public float DragHumansSeconds = 6f;
+
+    [Header("Look of the board")]
+    public Color Grass = new Color(0.33f, 0.6f, 0.3f);
+    public Color Sidewalk = new Color(0.68f, 0.68f, 0.66f);
+    public Color Road = new Color(0.24f, 0.24f, 0.27f);
+    public Color RoadLine = new Color(0.95f, 0.85f, 0.3f, 0.8f);
+    public Color TreeColor = new Color(0.12f, 0.38f, 0.16f);
+    public Color BenchColor = new Color(0.55f, 0.35f, 0.18f);
+    public Color CarColor = new Color(0.2f, 0.45f, 0.95f);
+    public Color MowerColor = new Color(0.9f, 0.3f, 0.2f);
+    public Color TruckColor = new Color(0.95f, 0.6f, 0.1f);
+    public Color HydrantColor = new Color(0.85f, 0.1f, 0.12f);
+    public Color[] ProtesterColors =
+    {
+        new Color(0.95f, 0.85f, 0.25f), new Color(0.6f, 0.3f, 0.75f), new Color(0.25f, 0.75f, 0.8f),
+        new Color(0.95f, 0.5f, 0.6f), new Color(0.55f, 0.8f, 0.35f)
+    };
+    public Color Skin = new Color(0.96f, 0.78f, 0.62f);
+    public Color Water = new Color(0.45f, 0.8f, 1f, 0.85f);
+    public Color Explosion = new Color(1f, 0.55f, 0.1f, 0.9f);
+    public Color Blood = new Color(0.65f, 0.02f, 0.05f, 0.85f);
+    public Color RecoveredColor = new Color(0.22f, 1f, 0f, 1f);
+    public Color LostColor = new Color(1f, 0.3f, 0.25f, 1f);
+
+    [Header("Sounds")]
+    public AudioClip ExplosionSound;
+    public AudioClip RunOverSound;
+    public float SoundVolume = 1f;
+
+    [Header("Scene parts (made by AI Takeover > Place script-made objects in the scene)")]
+    [SerializeField] private RectTransform _warning;
+    [SerializeField] private TextMeshProUGUI _warningText;
+    [SerializeField] private RectTransform _screen;
+    [SerializeField] private RectTransform _board;
+    [SerializeField] private TextMeshProUGUI _titleText;
+    [SerializeField] private TextMeshProUGUI _killsText;
+    [SerializeField] private TextMeshProUGUI _stolenText;
+    [SerializeField] private Image _batteryFill;
+    [SerializeField] private TextMeshProUGUI _batteryText;
+    [SerializeField] private TextMeshProUGUI _chainText;
+    [SerializeField] private Image _pigeonCard;
+    [SerializeField] private Image _respawnShade;
+    [SerializeField] private TextMeshProUGUI _pigeonCountText;
+    [SerializeField] private TextMeshProUGUI _hintText;
+    [SerializeField] private TextMeshProUGUI _bonusText;
+    [SerializeField] private RectTransform _results;
+    [SerializeField] private TextMeshProUGUI _resultTitle;
+    [SerializeField] private TextMeshProUGUI _resultKills;
+    [SerializeField] private TextMeshProUGUI _resultRecovered;
+    [SerializeField] private TextMeshProUGUI _resultLost;
+    [SerializeField] private TextMeshProUGUI _resultMore;
+    [SerializeField] private Button _continue;
+    [SerializeField, HideInInspector] private TMP_FontAsset _font;
+
+#if UNITY_EDITOR
+    private void OnValidate()
+    {
+        bool changed = SoundManager.FillClip(ref ExplosionSound, "Assets/SFX/Chained Explosion.mp3");
+        changed |= SoundManager.FillClip(ref RunOverSound, "Assets/SFX/Human Squish.mp3");
+        if (changed) SoundManager.MarkChanged(this);
+    }
+#endif
+
+    private enum State { Idle, Warning, Playing, Ending, Results }
+    private enum Ground { Grass, Sidewalk, Road }
+    private enum Kind { Tree, Bench, Car, Mower, Truck, Hydrant }
+
+    private class Piece
+    {
+        public Kind Kind;
+        public Vector2Int Cell, Dir;
+        public RectTransform Rt;
+        public bool Moving, Reversed, Gone;
+        public float Step;
+        public bool IsVehicle => Kind == Kind.Car || Kind == Kind.Mower || Kind == Kind.Truck;
+    }
+
+    private class Person
+    {
+        public Vector2Int Cell;
+        public RectTransform Rt;
+        public TextMeshProUGUI Mark;
+        public BigDouble Stolen;
+        public bool Dead;
+        public float Joined;
+    }
+
+    private class Bonus
+    {
+        public Vector2Int Cell;
+        public RectTransform Rt;
+        public int Type;       // 0 data x2, 1 kill data x3 (after the round), 2 tap to kill, 3 drag humans (at once)
+        public float Left;
+    }
+
+    private class Lure
+    {
+        public Vector2Int Cell;
+        public RectTransform Rt;
+        public float Left, Step;
+    }
+
+    private static readonly Vector2Int[] Sides = { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
+
+    private State _state;
+    private float _wait = -1f;          // seconds to the next round (-1: not counting yet)
+    private float _warningLeft;
+    private int _district = -1;
+    private string _districtName = "";
+    private float _battery, _roundTime, _endDelay;
+    private int _total, _killed;
+    private BigDouble _recovered, _stolen;
+    private int _pigeonsReady;
+    private float _respawn;
+    private int _chain;
+    private float _lastKillAt = -99f;
+    private float _tapToKill, _dragHumans;
+    private readonly List<BoostType> _afterRound = new List<BoostType>();
+    private int _roundsPlayed;
+    private bool _savedRead;
+    private int _group;
+
+    private Ground[,] _ground;
+    private Piece[,] _pieces;
+    private Person[,] _people;
+    private readonly List<Piece> _allPieces = new List<Piece>();
+    private readonly List<Person> _allPeople = new List<Person>();
+    private readonly List<Lure> _lures = new List<Lure>();
+    private readonly List<Bonus> _bonuses = new List<Bonus>();
+    private RectTransform _groundLayer, _marksLayer, _thingsLayer, _peopleLayer, _fxLayer;
+    private float _cell;
+    private Vector2 _origin;
+    private Person _dragged;
+    private Vector2Int _draggedFrom;
+    private bool _noClick;
+    private RectTransform _ghost;
+    private Image _highlight;
+
+    private string _hint = "Tap a spot on the street, or drag the pigeon there.";
+
+    private void Awake()
+    {
+        if (Instance != null && Instance != this)
+        {
+            Destroy(gameObject);
+            return;
+        }
+        Instance = this;
+        Wire();
+        if (_warning != null) _warning.gameObject.SetActive(false);
+        if (_screen != null) _screen.gameObject.SetActive(false);
+        if (_hintText != null && !string.IsNullOrEmpty(_hintText.text)) _hint = _hintText.text;
+    }
+
+    private void OnDestroy()
+    {
+        if (Instance == this) Instance = null;
+    }
+
+    private void Wire()
+    {
+        if (_board != null)
+        {
+            ProtestPointer board = Pointer(_board.gameObject);
+            board.Down = OnBoardDown;
+            board.Drag = OnBoardDrag;
+            board.Up = OnBoardUp;
+            board.Click = OnBoardClick;
+        }
+        if (_pigeonCard != null)
+        {
+            ProtestPointer card = Pointer(_pigeonCard.gameObject);
+            card.BeginDrag = OnCardBeginDrag;
+            card.Drag = OnCardDrag;
+            card.EndDrag = OnCardEndDrag;
+            card.Click = OnCardClick;
+        }
+        if (_continue != null)
+        {
+            _continue.onClick.RemoveListener(Continue);
+            _continue.onClick.AddListener(Continue);
+        }
+    }
+
+    private static ProtestPointer Pointer(GameObject go)
+    {
+        ProtestPointer p = go.GetComponent<ProtestPointer>();
+        if (p == null) p = go.AddComponent<ProtestPointer>();
+        return p;
+    }
+
+    #region When rounds happen
+
+    private void Update()
+    {
+        ReadSave();
+        PlaceWaitingPigeons();
+        float dt = Time.deltaTime;
+        switch (_state)
+        {
+            case State.Idle: TickClock(dt); break;
+            case State.Warning: TickWarning(dt); break;
+            case State.Playing:
+            case State.Ending: TickRound(dt); break;
+        }
+    }
+
+    private void ReadSave()
+    {
+        if (_savedRead) return;
+        GameManager game = GameManager.instance;
+        if (game == null || !game.ProgressLoaded) return;
+        _savedRead = true;
+        SaveData saved = SaveGame.Enabled ? SaveGame.Loaded : null;
+        if (saved != null) _roundsPlayed = Mathf.Max(0, saved.ProtestRounds);
+    }
+
+    // For the save.
+    public void Capture(SaveData data) => data.ProtestRounds = _roundsPlayed;
+
+    // With rounds there's no city to place pigeons in: the pigeons research gives are placed by themselves (somewhere
+    // with people), so they count as active and their income works.
+    private float _placeCheck;
+    private void PlaceWaitingPigeons()
+    {
+        if (!ReplaceCityGameplay || !_savedRead) return;
+        _placeCheck -= Time.unscaledDeltaTime;
+        if (_placeCheck > 0f) return;
+        _placeCheck = 1f;
+        ResearchTree tree = ResearchTree.Instance;
+        CityManager city = CityManager.Instance;
+        if (tree == null || city == null || !city.IsReady || city.IsLoading || city.Street == null || city.Model == null) return;
+        int left = tree.PigeonsToPlace;
+        for (int i = 0; i < left; i++)
+        {
+            float size = Mathf.Max(1, city.Street.Size);
+            var at = new Vector2(Random.Range(0f, size), Random.Range(0f, size));
+            for (int tries = 0; tries < 20; tries++)
+            {
+                int d = city.Street.DistrictAt(at.x, at.y);
+                if (d >= 0 && d < city.Model.Districts.Count && city.Model.Districts[d].Population > 0) break;
+                at = new Vector2(Random.Range(0f, size), Random.Range(0f, size));
+            }
+            tree.PlacePigeon(at);
+        }
+    }
+
+    private void TickClock(float dt)
+    {
+        if (!ReplaceCityGameplay || !SceneTimer.timerIsRunning || !_savedRead) return;
+        CityManager city = CityManager.Instance;
+        if (city == null || !city.IsReady || city.IsLoading || !city.ProtestsAllowed) return;
+        if (_wait < 0f) _wait = _roundsPlayed == 0 ? FirstRoundDelay : NextWait();
+        _wait -= dt;
+        if (_wait > 0f || !CanStartNow()) return;
+        if (!StartSoon()) _wait = NextWait();   // nobody left to protest here
+    }
+
+    private float NextWait() => Random.Range(MinSecondsBetweenRounds, Mathf.Max(MinSecondsBetweenRounds, MaxSecondsBetweenRounds));
+
+    // Not over a window that asks for something (research pick, captcha, a paused game).
+    private static bool CanStartNow()
+    {
+        if (Time.timeScale <= 0f || ResearchCompleteWindow.Showing) return false;
+        if (ResearchScreen.Instance != null && ResearchScreen.Instance.MustChoose) return false;
+        if (CaptchaManager.Instance != null && CaptchaManager.Instance.IsOpen) return false;
+        return true;
+    }
+
+    // A protest breaks out: the warning, then the round. In the busiest area that isn't cleared, unless an area is
+    // given. False when a round is already coming or nobody is left to protest.
+    public bool StartSoon(int district = -1)
+    {
+        if (_state != State.Idle || _screen == null || _board == null) return false;
+        CityManager city = CityManager.Instance;
+        if (city == null || city.Model == null) return false;
+        if (district < 0) district = city.Model.PickBusyDistrict();
+        if (district < 0 || district >= city.Model.Districts.Count) return false;
+        _district = district;
+        _districtName = city.Model.Districts[district].Name;
+        _warningLeft = Mathf.Max(0f, WarningSeconds);
+        _state = State.Warning;
+        if (_warning != null)
+        {
+            _warning.gameObject.SetActive(true);
+            _warning.SetAsLastSibling();
+            DOTween.Kill(_warning);
+            _warning.localScale = Vector3.one * 0.6f;
+            _warning.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetTarget(_warning);
+        }
+        UpdateWarning();
+        return true;
+    }
+
+    private void TickWarning(float dt)
+    {
+        _warningLeft -= dt;
+        UpdateWarning();
+        if (_warningLeft <= 0f) BeginRound();
+    }
+
+    private void UpdateWarning()
+    {
+        if (_warningText == null) return;
+        int seconds = Mathf.Max(1, Mathf.CeilToInt(_warningLeft));
+        _warningText.text = $"PROTEST IN {_districtName.ToUpperInvariant()}!\n<size=70%>Get your pigeons ready: {seconds}</size>";
+    }
+
+    // The developer panel: the battery runs out now.
+    public void DevEndRound()
+    {
+        if (_state == State.Playing) _battery = 0f;
+    }
+
+    public string DevState => _state switch
+    {
+        State.Idle => _wait >= 0f ? $"Next in {Mathf.CeilToInt(_wait)} s ({_roundsPlayed} played)" : $"Waiting for protests ({_roundsPlayed} played)",
+        State.Warning => "Warning",
+        State.Results => "Results",
+        _ => $"{_killed}/{_total} taken, battery {Mathf.CeilToInt(_battery)} s"
+    };
+
+    #endregion
+
+    #region The round
+
+    private void BeginRound()
+    {
+        if (_warning != null) _warning.gameObject.SetActive(false);
+        CityManager city = CityManager.Instance;
+        if (city != null && city.View != null && city.View.IsOpen) city.View.Close();
+        if (GameManager.instance != null) GameManager.instance.CloseUpgradeScreens();
+
+        _screen.gameObject.SetActive(true);
+        transform.SetAsLastSibling();
+        if (_results != null) _results.gameObject.SetActive(false);
+        if (_chainText != null) _chainText.alpha = 0f;
+        Canvas.ForceUpdateCanvases();
+
+        _battery = Mathf.Max(1f, BatterySeconds);
+        _roundTime = 0f;
+        _killed = 0;
+        _recovered = 0;
+        _stolen = 0;
+        _chain = 0;
+        _lastKillAt = -99f;
+        _tapToKill = _dragHumans = 0f;
+        _afterRound.Clear();
+        _pigeonsReady = Mathf.Max(1, Pigeons);
+        _respawn = 0f;
+        _dragged = null;
+        _group = 1000000 + _roundsPlayed;
+
+        BuildBoard();
+        foreach (Person p in _allPeople) GameStats.ProtesterJoined(_group);
+        GameStats.Event("round_start", _districtName, _total);
+        if (_titleText != null) _titleText.text = $"PROTEST IN {_districtName.ToUpperInvariant()}";
+        if (_hintText != null) _hintText.text = _hint;
+
+        _state = State.Playing;
+        DOTween.Kill(_screen);
+        _screen.localScale = Vector3.one * 0.92f;
+        _screen.DOScale(1f, 0.3f).SetEase(Ease.OutBack).SetTarget(_screen);
+        UpdateHud();
+    }
+
+    private void TickRound(float dt)
+    {
+        _roundTime += dt;
+        if (_state == State.Playing)
+        {
+            _battery -= dt;
+            Steal(dt);
+        }
+        if (_pigeonsReady < Pigeons)
+        {
+            _respawn -= dt;
+            if (_respawn <= 0f)
+            {
+                _pigeonsReady++;
+                if (_pigeonsReady < Pigeons) _respawn = PigeonRespawnSeconds;
+                if (_pigeonCard != null)
+                {
+                    DOTween.Kill(_pigeonCard.rectTransform);
+                    _pigeonCard.rectTransform.localScale = Vector3.one;
+                    _pigeonCard.rectTransform.DOPunchScale(Vector3.one * 0.15f, 0.3f, 6).SetTarget(_pigeonCard.rectTransform);
+                }
+            }
+        }
+        _tapToKill = Mathf.Max(0f, _tapToKill - dt);
+        _dragHumans = Mathf.Max(0f, _dragHumans - dt);
+        if (_dragHumans <= 0f && _dragged != null) DropHuman(_draggedFrom);
+
+        for (int i = 0; i < _allPieces.Count; i++)
+        {
+            Piece p = _allPieces[i];
+            if (!p.Moving || p.Gone) continue;
+            p.Step -= dt;
+            int guard = 0;
+            while (p.Moving && !p.Gone && p.Step <= 0f && guard++ < 4)
+            {
+                p.Step += Mathf.Max(0.02f, VehicleStepSeconds);
+                StepVehicle(p);
+            }
+        }
+        TickLures(dt);
+        TickBonuses(dt);
+        UpdateHud();
+
+        if (_state == State.Playing)
+        {
+            if (Alive == 0)
+            {
+                _state = State.Ending;
+                _endDelay = 0.8f;
+            }
+            else if (_battery <= 0f)
+            {
+                _battery = 0f;
+                _state = State.Ending;
+                _endDelay = 0.6f;
+                if (_dragged != null) DropHuman(_draggedFrom);
+            }
+        }
+        else
+        {
+            _endDelay -= dt;
+            if (_endDelay <= 0f) ShowResults();
+        }
+    }
+
+    private int Alive
+    {
+        get
+        {
+            int n = 0;
+            foreach (Person p in _allPeople) if (!p.Dead) n++;
+            return n;
+        }
+    }
+
+    // Every protester still standing steals a share of the data each second.
+    private void Steal(float dt)
+    {
+        GameManager game = GameManager.instance;
+        int alive = Alive;
+        if (game == null || alive == 0 || !SceneTimer.timerIsRunning) return;
+        float share = Mathf.Min(StealPerSecondEach, MostStolenPerSecond / alive);
+        BigDouble each = game.CurrentResourceCount * (share * dt);
+        if (each <= 0) return;
+        foreach (Person p in _allPeople) if (!p.Dead) p.Stolen += each;
+        BigDouble total = each * alive;
+        game.CurrentResourceCount -= total;
+        game.RefreshResourceUI();
+        _stolen += total;
+        GameStats.DataStolen(total.ToDouble());
+    }
+
+    private void UpdateHud()
+    {
+        float charge = BatterySeconds > 0f ? Mathf.Clamp01(_battery / BatterySeconds) : 0f;
+        if (_batteryFill != null)
+        {
+            _batteryFill.fillAmount = charge;
+            _batteryFill.color = charge > 0.5f ? new Color(0.3f, 0.85f, 0.35f) : charge > 0.2f ? new Color(0.95f, 0.8f, 0.2f) : new Color(0.95f, 0.25f, 0.2f);
+        }
+        if (_batteryText != null) _batteryText.text = $"{Mathf.CeilToInt(charge * 100f)}%";
+        if (_killsText != null) _killsText.text = $"{_killed} / {_total} taken";
+        if (_stolenText != null) _stolenText.text = _stolen > 0 ? $"Stolen so far: {Adding.FormatBytes(_stolen)}" : "";
+        if (_pigeonCountText != null) _pigeonCountText.text = $"x{_pigeonsReady}";
+        if (_respawnShade != null)
+            _respawnShade.fillAmount = _pigeonsReady > 0 ? 0f : PigeonRespawnSeconds > 0f ? Mathf.Clamp01(_respawn / PigeonRespawnSeconds) : 0f;
+        if (_bonusText != null)
+        {
+            var text = new System.Text.StringBuilder();
+            if (_tapToKill > 0f) text.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Boosts.Colors[(int)BoostType.TapToKill])}>TAP TO KILL {Mathf.CeilToInt(_tapToKill)}s</color>\n");
+            if (_dragHumans > 0f) text.Append($"<color=#{ColorUtility.ToHtmlStringRGB(Boosts.Colors[(int)BoostType.Speed])}>DRAG HUMANS {Mathf.CeilToInt(_dragHumans)}s</color>\n");
+            foreach (BoostType b in _afterRound)
+                text.Append($"<size=80%><color=#{ColorUtility.ToHtmlStringRGB(Boosts.Colors[(int)b])}>{Boosts.Names[(int)b]} after</color></size>\n");
+            _bonusText.text = text.ToString();
+        }
+    }
+
+    private void ShowResults()
+    {
+        _state = State.Results;
+        foreach (Piece p in _allPieces) p.Moving = false;
+        foreach (Lure l in _lures) FlyAway(l);
+        _lures.Clear();
+        if (_dragged != null) DropHuman(_draggedFrom);
+
+        int alive = Alive;
+        BigDouble lost = 0;
+        foreach (Person p in _allPeople) if (!p.Dead) lost += p.Stolen;
+        GameManager game = GameManager.instance;
+        BigDouble bonus = 0;
+        if (alive == 0 && _battery > 0f && game != null)
+        {
+            bonus = game.CurrentResourcePerSecond * (_battery * AllClearBonusSeconds) * Boosts.Kill;
+            if (bonus > 0)
+            {
+                game.RecoverStolenData(0, bonus);
+                _recovered += bonus;
+            }
+        }
+        int needed = Mathf.CeilToInt(_total * ClearedAtShare);
+        bool cleared = _total > 0 && _killed >= needed;
+        CityManager city = CityManager.Instance;
+        if (cleared && city != null && city.Model != null) city.Model.ClearDistrict(_district);
+
+        _roundsPlayed++;
+        _wait = NextWait();
+        GameStats.ProtestOver(_group);
+        GameStats.Event("round_end", $"{_killed}/{_total}", _recovered.ToDouble(), lost.ToDouble());
+        SaveGame.SaveSoon();
+
+        if (_results == null)
+        {
+            Continue();
+            return;
+        }
+        if (_resultTitle != null) _resultTitle.text = alive == 0 ? "ALL CLEAR!" : "BATTERY DEAD";
+        if (_resultKills != null) _resultKills.text = $"Taken: {_killed} of {_total} protesters";
+        if (_resultRecovered != null) _resultRecovered.text = $"Data recovered: +{Adding.FormatBytes(_recovered)}";
+        if (_resultLost != null) _resultLost.text = $"Data lost: -{Adding.FormatBytes(lost)}";
+        if (_resultMore != null)
+        {
+            var more = new System.Text.StringBuilder();
+            if (bonus > 0) more.Append($"Battery left: +{Adding.FormatBytes(bonus)} (in data recovered)\n");
+            more.Append(cleared ? $"{_districtName} is cleared!\n" : $"Take {needed} to clear {_districtName}.\n");
+            foreach (BoostType b in _afterRound) more.Append($"{Boosts.Names[(int)b]} for {Boosts.Durations[(int)b]:0} s starts now.\n");
+            _resultMore.text = more.ToString().TrimEnd('\n');
+        }
+        _results.gameObject.SetActive(true);
+        _results.SetAsLastSibling();
+        DOTween.Kill(_results);
+        _results.localScale = Vector3.one * 0.7f;
+        _results.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetTarget(_results);
+    }
+
+    // CONTINUE: back to the clicker. The multipliers dropped during the round start now.
+    public void Continue()
+    {
+        if (_state != State.Results) return;
+        foreach (BoostType b in _afterRound) Boosts.Activate(b);
+        _afterRound.Clear();
+        if (_results != null) _results.gameObject.SetActive(false);
+        _screen.gameObject.SetActive(false);
+        ClearBoard();
+        _state = State.Idle;
+    }
+
+    #endregion
+
+    #region The board
+
+    private void ClearBoard()
+    {
+        foreach (RectTransform layer in new[] { _groundLayer, _marksLayer, _thingsLayer, _peopleLayer, _fxLayer })
+            if (layer != null) Destroy(layer.gameObject);
+        _groundLayer = _marksLayer = _thingsLayer = _peopleLayer = _fxLayer = null;
+        _allPieces.Clear();
+        _allPeople.Clear();
+        _lures.Clear();
+        _bonuses.Clear();
+        _highlight = null;
+        if (_ghost != null) Destroy(_ghost.gameObject);
+        _ghost = null;
+        _dragged = null;
+    }
+
+    private RectTransform NewLayer(string name)
+    {
+        var rt = new GameObject(name, typeof(RectTransform)).GetComponent<RectTransform>();
+        rt.SetParent(_board, false);
+        Stretch(rt);
+        return rt;
+    }
+
+    private bool Inside(Vector2Int c) => c.x >= 0 && c.y >= 0 && c.x < Columns && c.y < Rows;
+
+    private Vector2 Pos(Vector2Int c) => _origin + new Vector2((c.x + 0.5f) * _cell, (c.y + 0.5f) * _cell);
+
+    private Vector2Int CellAt(Vector2 local) =>
+        new Vector2Int(Mathf.FloorToInt((local.x - _origin.x) / _cell), Mathf.FloorToInt((local.y - _origin.y) / _cell));
+
+    private bool LocalPoint(PointerEventData data, out Vector2 local) =>
+        RectTransformUtility.ScreenPointToLocalPointInRectangle(_board, data.position, data.pressEventCamera, out local);
+
+    private void BuildBoard()
+    {
+        ClearBoard();
+        Columns = Mathf.Max(3, Columns);
+        Rows = Mathf.Max(3, Rows);
+        Rect r = _board.rect;
+        _cell = Mathf.Floor(Mathf.Min(r.width / Columns, r.height / Rows));
+        if (_cell < 8f) _cell = 8f;
+        _origin = new Vector2(-Columns * _cell * 0.5f, -Rows * _cell * 0.5f) + r.center;
+
+        _groundLayer = NewLayer("Ground");
+        _marksLayer = NewLayer("Marks");
+        _thingsLayer = NewLayer("Things");
+        _peopleLayer = NewLayer("Protesters");
+        _fxLayer = NewLayer("Effects");
+
+        _ground = new Ground[Columns, Rows];
+        _pieces = new Piece[Columns, Rows];
+        _people = new Person[Columns, Rows];
+
+        // Roads across (never next to each other), and down; sidewalks along them.
+        var across = new List<int>();
+        var rows = new List<int>();
+        for (int y = 1; y < Rows - 1; y++) rows.Add(y);
+        Shuffle(rows);
+        foreach (int y in rows)
+        {
+            if (across.Count >= RoadsAcross) break;
+            if (across.Exists(a => Mathf.Abs(a - y) < 3)) continue;
+            across.Add(y);
+        }
+        var down = new List<int>();
+        var cols = new List<int>();
+        for (int x = 1; x < Columns - 1; x++) cols.Add(x);
+        Shuffle(cols);
+        foreach (int x in cols)
+        {
+            if (down.Count >= RoadsDown) break;
+            if (down.Exists(a => Mathf.Abs(a - x) < 3)) continue;
+            down.Add(x);
+        }
+        foreach (int y in across) for (int x = 0; x < Columns; x++) _ground[x, y] = Ground.Road;
+        foreach (int x in down) for (int y = 0; y < Rows; y++) _ground[x, y] = Ground.Road;
+        for (int x = 0; x < Columns; x++)
+            for (int y = 0; y < Rows; y++)
+            {
+                if (_ground[x, y] != Ground.Grass) continue;
+                foreach (Vector2Int s in Sides)
+                {
+                    Vector2Int n = new Vector2Int(x, y) + s;
+                    if (Inside(n) && _ground[n.x, n.y] == Ground.Road) { _ground[x, y] = Ground.Sidewalk; break; }
+                }
+            }
+
+        // The ground.
+        for (int x = 0; x < Columns; x++)
+            for (int y = 0; y < Rows; y++)
+            {
+                var c = new Vector2Int(x, y);
+                Ground g = _ground[x, y];
+                Color color = g == Ground.Road ? Road : g == Ground.Sidewalk ? Sidewalk : Grass;
+                if (g == Ground.Grass && (x + y) % 2 == 0) color = PlaceholderShapes.Shade(color, 0.93f);
+                PlaceholderShapes.AddImage(_groundLayer, "Cell", PlaceholderShapes.Square, color, Vector2.one * (_cell + 1f), Pos(c));
+                if (g != Ground.Road) continue;
+                bool isAcross = across.Contains(y), isDown = down.Contains(x);
+                if (isAcross && isDown) continue;
+                Vector2 dash = isAcross ? new Vector2(_cell * 0.4f, _cell * 0.07f) : new Vector2(_cell * 0.07f, _cell * 0.4f);
+                PlaceholderShapes.AddImage(_groundLayer, "Line", PlaceholderShapes.Square, RoadLine, dash, Pos(c));
+            }
+
+        // Cars and oil trucks on the roads, facing the longer way along them; mowers on the grass.
+        int cars = Count(Cars), trucks = Count(OilTrucks);
+        for (int i = 0; i < cars + trucks; i++)
+        {
+            Kind kind = i < cars ? Kind.Car : Kind.Truck;
+            for (int tries = 0; tries < 30; tries++)
+            {
+                var c = new Vector2Int(Random.Range(0, Columns), Random.Range(0, Rows));
+                if (_ground[c.x, c.y] != Ground.Road || _pieces[c.x, c.y] != null) continue;
+                bool isAcross = across.Contains(c.y), isDown = down.Contains(c.x);
+                if (isAcross && isDown) continue;
+                Vector2Int dir = isAcross ? (c.x < Columns / 2 ? Vector2Int.right : Vector2Int.left)
+                                          : (c.y < Rows / 2 ? Vector2Int.up : Vector2Int.down);
+                AddPiece(kind, c, dir);
+                break;
+            }
+        }
+        int mowers = Count(Mowers);
+        for (int i = 0; i < mowers; i++) AddOn(Kind.Mower, g => g == Ground.Grass, true);
+        int hydrants = Count(Hydrants);
+        for (int i = 0; i < hydrants; i++) AddOn(Kind.Hydrant, g => g == Ground.Sidewalk, false);
+        int trees = Count(Trees);
+        for (int i = 0; i < trees; i++) AddOn(Kind.Tree, g => g == Ground.Grass, false);
+        int benches = Count(Benches);
+        for (int i = 0; i < benches; i++) AddOn(Kind.Bench, g => g != Ground.Road, false);
+
+        // The protesters, in a crowd around a spot on a road or sidewalk.
+        int people = Random.Range(Mathf.Max(1, MinProtesters), Mathf.Max(MinProtesters, MaxProtesters) + 1);
+        if (MoreProtestersEveryRounds > 0) people += _roundsPlayed / MoreProtestersEveryRounds;
+        people = Mathf.Clamp(people, 1, Mathf.Max(1, MostProtesters));
+        Vector2Int center = new Vector2Int(Columns / 2, Rows / 2);
+        for (int tries = 0; tries < 40; tries++)
+        {
+            var c = new Vector2Int(Random.Range(1, Columns - 1), Random.Range(1, Rows - 1));
+            if (_ground[c.x, c.y] == Ground.Grass) continue;
+            center = c;
+            break;
+        }
+        var spots = new List<(float, Vector2Int)>();
+        for (int x = 0; x < Columns; x++)
+            for (int y = 0; y < Rows; y++)
+            {
+                if (_pieces[x, y] != null) continue;
+                float d = Mathf.Abs(x - center.x) + Mathf.Abs(y - center.y) + Random.Range(0f, 2.5f);
+                spots.Add((d, new Vector2Int(x, y)));
+            }
+        spots.Sort((a, b) => a.Item1.CompareTo(b.Item1));
+        _total = 0;
+        for (int i = 0; i < spots.Count && _total < people; i++)
+        {
+            AddPerson(spots[i].Item2);
+            _total++;
+        }
+
+        _highlight = PlaceholderShapes.AddImage(_fxLayer, "Drop Spot", PlaceholderShapes.Ring, new Color(1f, 1f, 1f, 0.9f), Vector2.one * _cell, Vector2.zero);
+        _highlight.gameObject.SetActive(false);
+    }
+
+    private static int Count(Vector2Int range) => Random.Range(Mathf.Max(0, range.x), Mathf.Max(range.x, range.y) + 1);
+
+    private static void Shuffle<T>(List<T> list)
+    {
+        for (int i = list.Count - 1; i > 0; i--)
+        {
+            int j = Random.Range(0, i + 1);
+            (list[i], list[j]) = (list[j], list[i]);
+        }
+    }
+
+    private void AddOn(Kind kind, System.Func<Ground, bool> where, bool needsRoom)
+    {
+        for (int tries = 0; tries < 40; tries++)
+        {
+            var c = new Vector2Int(Random.Range(0, Columns), Random.Range(0, Rows));
+            if (!where(_ground[c.x, c.y]) || _pieces[c.x, c.y] != null) continue;
+            Vector2Int dir = Sides[Random.Range(0, Sides.Length)];
+            if (needsRoom)
+            {
+                // A mower faces the way with the most free cells ahead.
+                int best = -1;
+                foreach (Vector2Int s in Sides)
+                {
+                    int room = 0;
+                    for (Vector2Int n = c + s; Inside(n) && _pieces[n.x, n.y] == null; n += s) room++;
+                    if (room > best) { best = room; dir = s; }
+                }
+                if (best < 2) continue;
+            }
+            AddPiece(kind, c, dir);
+            return;
+        }
+    }
+
+    private void AddPiece(Kind kind, Vector2Int c, Vector2Int dir)
+    {
+        var p = new Piece { Kind = kind, Cell = c, Dir = dir };
+        p.Rt = PlaceholderShapes.AddEmpty(_thingsLayer, kind.ToString(), Pos(c));
+        p.Rt.sizeDelta = Vector2.one * _cell;
+        float s = _cell;
+        switch (kind)
+        {
+            case Kind.Tree:
+                Img(p.Rt, "Crown", PlaceholderShapes.Circle, TreeColor, s * 0.86f, s * 0.86f, 0f, 0f);
+                Img(p.Rt, "Top", PlaceholderShapes.Circle, PlaceholderShapes.Shade(TreeColor, 1.35f), s * 0.48f, s * 0.48f, -s * 0.08f, s * 0.08f);
+                break;
+            case Kind.Bench:
+                Img(p.Rt, "Seat", PlaceholderShapes.Square, BenchColor, s * 0.84f, s * 0.3f, 0f, 0f);
+                Img(p.Rt, "Back", PlaceholderShapes.Square, PlaceholderShapes.Shade(BenchColor, 0.7f), s * 0.84f, s * 0.1f, 0f, s * 0.2f);
+                break;
+            case Kind.Hydrant:
+                Img(p.Rt, "Body", PlaceholderShapes.Circle, HydrantColor, s * 0.52f, s * 0.52f, 0f, 0f);
+                Img(p.Rt, "Cap", PlaceholderShapes.Circle, PlaceholderShapes.Shade(HydrantColor, 0.7f), s * 0.26f, s * 0.26f, 0f, 0f);
+                Img(p.Rt, "Nozzle L", PlaceholderShapes.Square, PlaceholderShapes.Shade(HydrantColor, 0.8f), s * 0.16f, s * 0.14f, -s * 0.3f, 0f);
+                Img(p.Rt, "Nozzle R", PlaceholderShapes.Square, PlaceholderShapes.Shade(HydrantColor, 0.8f), s * 0.16f, s * 0.14f, s * 0.3f, 0f);
+                break;
+            case Kind.Car:
+                Img(p.Rt, "Body", PlaceholderShapes.RoundedSquare, CarColor, s * 0.9f, s * 0.6f, 0f, 0f);
+                Img(p.Rt, "Windshield", PlaceholderShapes.Square, new Color(0.75f, 0.9f, 1f), s * 0.14f, s * 0.46f, s * 0.18f, 0f);
+                Img(p.Rt, "Roof", PlaceholderShapes.Square, PlaceholderShapes.Shade(CarColor, 0.8f), s * 0.3f, s * 0.46f, -s * 0.06f, 0f);
+                Arrow(p.Rt, s);
+                break;
+            case Kind.Mower:
+                Img(p.Rt, "Handle", PlaceholderShapes.Square, new Color(0.3f, 0.3f, 0.3f), s * 0.36f, s * 0.08f, -s * 0.36f, 0f);
+                Img(p.Rt, "Body", PlaceholderShapes.RoundedSquare, MowerColor, s * 0.6f, s * 0.6f, s * 0.08f, 0f);
+                Img(p.Rt, "Blade", PlaceholderShapes.Circle, new Color(0.2f, 0.2f, 0.2f), s * 0.36f, s * 0.36f, s * 0.08f, 0f);
+                Arrow(p.Rt, s);
+                break;
+            case Kind.Truck:
+                Img(p.Rt, "Tank", PlaceholderShapes.RoundedSquare, TruckColor, s * 0.68f, s * 0.7f, -s * 0.12f, 0f);
+                Img(p.Rt, "Cab", PlaceholderShapes.Square, new Color(0.2f, 0.2f, 0.22f), s * 0.24f, s * 0.62f, s * 0.34f, 0f);
+                TextMeshProUGUI oil = MakeText(p.Rt, "Oil", "OIL", s * 0.24f, TextAlignmentOptions.Center);
+                oil.rectTransform.sizeDelta = new Vector2(s * 0.7f, s * 0.4f);
+                oil.rectTransform.anchoredPosition = new Vector2(-s * 0.12f, 0f);
+                oil.color = new Color(0.25f, 0.1f, 0f);
+                oil.fontStyle = FontStyles.Bold;
+                Arrow(p.Rt, s);
+                break;
+        }
+        Face(p);
+        _pieces[c.x, c.y] = p;
+        _allPieces.Add(p);
+    }
+
+    private static void Arrow(RectTransform parent, float s)
+    {
+        Image a = PlaceholderShapes.AddImage(parent, "Arrow", PlaceholderShapes.Triangle, new Color(1f, 1f, 1f, 0.75f), new Vector2(s * 0.16f, s * 0.2f), new Vector2(s * 0.53f, 0f));
+        a.raycastTarget = false;
+    }
+
+    private static Image Img(RectTransform parent, string name, Sprite sprite, Color color, float w, float h, float x, float y) =>
+        PlaceholderShapes.AddImage(parent, name, sprite, color, new Vector2(w, h), new Vector2(x, y));
+
+    private static void Face(Piece p)
+    {
+        if (p.Kind == Kind.Tree || p.Kind == Kind.Bench || p.Kind == Kind.Hydrant) return;
+        p.Rt.localEulerAngles = new Vector3(0f, 0f, Mathf.Atan2(p.Dir.y, p.Dir.x) * Mathf.Rad2Deg);
+        // Upside-down text on a truck driving left: turn it the right way up.
+        Transform oil = p.Rt.Find("Oil");
+        if (oil != null) oil.localEulerAngles = new Vector3(0f, 0f, p.Dir.x < 0 ? 180f : 0f);
+    }
+
+    private void AddPerson(Vector2Int c)
+    {
+        float s = _cell;
+        var p = new Person { Cell = c, Joined = _roundTime, Stolen = 0 };
+        Color shirt = ProtesterColors != null && ProtesterColors.Length > 0 ? ProtesterColors[Random.Range(0, ProtesterColors.Length)] : Color.yellow;
+        p.Rt = PlaceholderShapes.AddEmpty(_peopleLayer, "Protester", Pos(c));
+        p.Rt.sizeDelta = Vector2.one * s;
+        Img(p.Rt, "Body", PlaceholderShapes.Circle, shirt, s * 0.6f, s * 0.5f, 0f, -s * 0.06f);
+        Img(p.Rt, "Head", PlaceholderShapes.Circle, Skin, s * 0.32f, s * 0.32f, 0f, s * 0.08f);
+        // A sign held up.
+        Img(p.Rt, "Stick", PlaceholderShapes.Square, new Color(0.45f, 0.3f, 0.15f), s * 0.05f, s * 0.3f, s * 0.26f, s * 0.12f);
+        Img(p.Rt, "Sign", PlaceholderShapes.Square, Color.white, s * 0.3f, s * 0.2f, s * 0.26f, s * 0.3f);
+        p.Mark = MakeText(p.Rt, "Mark", "!", s * 0.42f, TextAlignmentOptions.Center);
+        p.Mark.rectTransform.sizeDelta = new Vector2(s * 0.4f, s * 0.4f);
+        p.Mark.rectTransform.anchoredPosition = new Vector2(-s * 0.2f, s * 0.36f);
+        p.Mark.color = new Color(1f, 0.2f, 0.15f);
+        p.Mark.fontStyle = FontStyles.Bold;
+        p.Mark.rectTransform.DOAnchorPosY(s * 0.44f, 0.35f + Random.Range(0f, 0.15f)).SetLoops(-1, LoopType.Yoyo).SetLink(p.Mark.gameObject);
+        _people[c.x, c.y] = p;
+        _allPeople.Add(p);
+    }
+
+    #endregion
+
+    #region What pigeons, vehicles, hydrants and explosions do
+
+    // A pigeon dropped on a cell. False when it can't land there (or none is ready).
+    private bool PlacePigeon(Vector2Int c)
+    {
+        if (_state != State.Playing || !Inside(c)) return false;
+        if (_pigeonsReady <= 0)
+        {
+            Hint("Your next pigeon is on its way.");
+            return false;
+        }
+        Piece piece = _pieces[c.x, c.y];
+        Person person = _people[c.x, c.y];
+        if (piece != null && (piece.Kind == Kind.Tree || piece.Kind == Kind.Bench))
+        {
+            Hint("A pigeon can't do anything there.");
+            return false;
+        }
+        if (piece != null && piece.Moving) return false;
+        if (_lures.Exists(l => l.Cell == c)) return false;
+
+        if (_pigeonsReady >= Pigeons) _respawn = PigeonRespawnSeconds;
+        _pigeonsReady--;
+        if (person != null)
+        {
+            Swoop(c);
+            Kill(person);
+        }
+        else if (piece != null)
+        {
+            Swoop(c);
+            SetOff(piece);
+        }
+        else StartLure(c);
+        return true;
+    }
+
+    // A pigeon swoops down on a cell and flies off.
+    private void Swoop(Vector2Int c)
+    {
+        RectTransform bird = PlaceholderShapes.BuildPigeon(_fxLayer, "Pigeon", _cell * 0.6f, Pos(c) + new Vector2(-_cell * 0.6f, _cell * 0.9f));
+        bird.DOAnchorPos(Pos(c), 0.15f).SetEase(Ease.InQuad).SetLink(bird.gameObject);
+        bird.DOAnchorPos(Pos(c) + new Vector2(_cell * 1.2f, _cell * 1.4f), 0.35f).SetDelay(0.2f).SetEase(Ease.InQuad).SetLink(bird.gameObject)
+            .OnComplete(() => Destroy(bird.gameObject));
+    }
+
+    private void StartLure(Vector2Int c)
+    {
+        RectTransform bird = PlaceholderShapes.BuildPigeon(_fxLayer, "Luring Pigeon", _cell * 0.6f, Pos(c) + new Vector2(0f, _cell * 0.8f));
+        bird.DOAnchorPos(Pos(c), 0.15f).SetEase(Ease.OutQuad).SetLink(bird.gameObject);
+        bird.DOScale(1.12f, 0.25f).SetLoops(-1, LoopType.Yoyo).SetDelay(0.15f).SetLink(bird.gameObject);
+        _lures.Add(new Lure { Cell = c, Rt = bird, Left = Mathf.Max(0.5f, LureSeconds), Step = 0f });
+    }
+
+    private void FlyAway(Lure l)
+    {
+        if (l.Rt == null) return;
+        RectTransform bird = l.Rt;
+        DOTween.Kill(bird);
+        bird.DOAnchorPos(bird.anchoredPosition + new Vector2(_cell, _cell * 1.5f), 0.35f).SetEase(Ease.InQuad).SetLink(bird.gameObject)
+            .OnComplete(() => Destroy(bird.gameObject));
+    }
+
+    // Protesters near a luring pigeon walk toward it, one step at a time; the first one next to it is taken.
+    private void TickLures(float dt)
+    {
+        for (int i = _lures.Count - 1; i >= 0; i--)
+        {
+            Lure l = _lures[i];
+            l.Left -= dt;
+            l.Step -= dt;
+            if (l.Step <= 0f && _state == State.Playing)
+            {
+                l.Step += Mathf.Max(0.05f, LureStepSeconds);
+                Person taken = NextTo(l.Cell);
+                if (taken == null)
+                {
+                    var coming = new List<Person>();
+                    foreach (Person p in _allPeople)
+                        if (!p.Dead && p != _dragged && Steps(p.Cell, l.Cell) <= LureRadius) coming.Add(p);
+                    coming.Sort((a, b) => Steps(a.Cell, l.Cell).CompareTo(Steps(b.Cell, l.Cell)));
+                    foreach (Person p in coming) StepToward(p, l.Cell);
+                    taken = NextTo(l.Cell);
+                }
+                if (taken != null)
+                {
+                    _lures.RemoveAt(i);
+                    Vector2 at = Pos(taken.Cell);
+                    RectTransform bird = l.Rt;
+                    DOTween.Kill(bird);
+                    bird.DOAnchorPos(at, 0.12f).SetLink(bird.gameObject).OnComplete(() => FlyAway(new Lure { Rt = bird }));
+                    Kill(taken);
+                    continue;
+                }
+            }
+            if (l.Left <= 0f)
+            {
+                _lures.RemoveAt(i);
+                FlyAway(l);
+            }
+        }
+    }
+
+    private static int Steps(Vector2Int a, Vector2Int b) => Mathf.Abs(a.x - b.x) + Mathf.Abs(a.y - b.y);
+
+    private Person NextTo(Vector2Int c)
+    {
+        foreach (Vector2Int s in Sides)
+        {
+            Vector2Int n = c + s;
+            if (Inside(n) && _people[n.x, n.y] != null && !_people[n.x, n.y].Dead) return _people[n.x, n.y];
+        }
+        return null;
+    }
+
+    private bool Free(Vector2Int c) => Inside(c) && _pieces[c.x, c.y] == null && _people[c.x, c.y] == null && !_lures.Exists(l => l.Cell == c);
+
+    private void StepToward(Person p, Vector2Int target)
+    {
+        int now = Steps(p.Cell, target);
+        var options = new List<Vector2Int>();
+        foreach (Vector2Int s in Sides)
+        {
+            Vector2Int n = p.Cell + s;
+            if (Steps(n, target) < now && Free(n)) options.Add(n);
+        }
+        if (options.Count == 0) return;
+        MovePerson(p, options[Random.Range(0, options.Count)], Mathf.Max(0.05f, LureStepSeconds * 0.8f));
+    }
+
+    private void MovePerson(Person p, Vector2Int to, float seconds)
+    {
+        if (_people[p.Cell.x, p.Cell.y] == p) _people[p.Cell.x, p.Cell.y] = null;
+        p.Cell = to;
+        _people[to.x, to.y] = p;
+        DOTween.Kill(p.Rt);
+        p.Rt.DOAnchorPos(Pos(to), seconds).SetEase(Ease.OutQuad).SetTarget(p.Rt).SetLink(p.Rt.gameObject);
+    }
+
+    // A pigeon (or a hit) sets something off.
+    private void SetOff(Piece p)
+    {
+        if (p == null || p.Gone) return;
+        switch (p.Kind)
+        {
+            case Kind.Car:
+            case Kind.Mower:
+            case Kind.Truck:
+                if (p.Moving) return;
+                p.Moving = true;
+                p.Reversed = false;
+                p.Step = Mathf.Max(0.02f, VehicleStepSeconds) * 0.5f;
+                DOTween.Kill(p.Rt);
+                p.Rt.anchoredPosition = Pos(p.Cell);
+                p.Rt.DOPunchScale(Vector3.one * 0.12f, 0.2f, 6).SetTarget(p.Rt).SetLink(p.Rt.gameObject);
+                break;
+            case Kind.Hydrant:
+                Spray(p);
+                break;
+            default:
+                DOTween.Kill(p.Rt);
+                p.Rt.localScale = Vector3.one;
+                p.Rt.anchoredPosition = Pos(p.Cell);
+                p.Rt.DOShakeAnchorPos(0.25f, _cell * 0.08f).SetTarget(p.Rt).SetLink(p.Rt.gameObject);
+                break;
+        }
+    }
+
+    private void StepVehicle(Piece p)
+    {
+        Vector2Int next = p.Cell + p.Dir;
+        if (!Inside(next))
+        {
+            Impact(p, null);
+            return;
+        }
+        Piece hit = _pieces[next.x, next.y];
+        if (hit != null)
+        {
+            Impact(p, hit);
+            return;
+        }
+        Person person = _people[next.x, next.y];
+        if (person != null)
+        {
+            if (p.Kind == Kind.Truck)
+            {
+                Kill(person);
+                Explode(p);
+                return;
+            }
+            if (RunOverSound != null) SoundManager.PlayClip(RunOverSound, SoundVolume * 0.7f, Random.Range(0.9f, 1.1f));
+            Kill(person);
+        }
+        _pieces[p.Cell.x, p.Cell.y] = null;
+        p.Cell = next;
+        _pieces[next.x, next.y] = p;
+        DOTween.Kill(p.Rt);
+        p.Rt.localScale = Vector3.one;
+        p.Rt.DOAnchorPos(Pos(next), Mathf.Max(0.02f, VehicleStepSeconds)).SetEase(Ease.Linear).SetTarget(p.Rt).SetLink(p.Rt.gameObject);
+    }
+
+    // A moving vehicle hits the edge of the board (hit is null) or something on it.
+    private void Impact(Piece p, Piece hit)
+    {
+        if (p.Kind == Kind.Truck)
+        {
+            Explode(p);
+            return;
+        }
+        if (p.Kind == Kind.Mower && !p.Reversed)
+        {
+            p.Reversed = true;
+            p.Dir = -p.Dir;
+            Face(p);
+        }
+        else p.Moving = false;
+        DOTween.Kill(p.Rt);
+        p.Rt.anchoredPosition = Pos(p.Cell);
+        p.Rt.DOShakeAnchorPos(0.2f, _cell * 0.06f).SetTarget(p.Rt).SetLink(p.Rt.gameObject);
+        if (hit == null) return;
+        if (hit.Kind == Kind.Truck) Explode(hit);
+        else SetOff(hit);
+    }
+
+    // An oil truck explodes: everyone around it is taken, and what's around it goes off.
+    private void Explode(Piece truck)
+    {
+        if (truck.Gone) return;
+        truck.Gone = true;
+        truck.Moving = false;
+        if (_pieces[truck.Cell.x, truck.Cell.y] == truck) _pieces[truck.Cell.x, truck.Cell.y] = null;
+        DOTween.Kill(truck.Rt);
+        Destroy(truck.Rt.gameObject);
+        if (ExplosionSound != null) SoundManager.PlayClip(ExplosionSound, SoundVolume);
+
+        int r = Mathf.Max(0, ExplosionRadius);
+        float size = (2 * r + 1) * _cell;
+        Image blast = PlaceholderShapes.AddImage(_fxLayer, "Explosion", PlaceholderShapes.Circle, Explosion, Vector2.one * size * 1.1f, Pos(truck.Cell));
+        blast.rectTransform.localScale = Vector3.one * 0.3f;
+        blast.rectTransform.DOScale(1f, 0.25f).SetEase(Ease.OutQuad).SetLink(blast.gameObject);
+        blast.DOFade(0f, 0.45f).SetDelay(0.15f).SetLink(blast.gameObject).OnComplete(() => Destroy(blast.gameObject));
+        Image scorch = PlaceholderShapes.AddImage(_marksLayer, "Scorch", PlaceholderShapes.PixelCircle, new Color(0.1f, 0.08f, 0.06f, 0.55f), Vector2.one * _cell * 1.4f, Pos(truck.Cell));
+        scorch.raycastTarget = false;
+        if (_board != null)
+        {
+            DOTween.Complete(_board);
+            _board.DOShakeAnchorPos(0.3f, 12f).SetTarget(_board);
+        }
+
+        var setOff = new List<Piece>();
+        for (int dx = -r; dx <= r; dx++)
+            for (int dy = -r; dy <= r; dy++)
+            {
+                Vector2Int c = truck.Cell + new Vector2Int(dx, dy);
+                if (!Inside(c)) continue;
+                if (_people[c.x, c.y] != null) Kill(_people[c.x, c.y]);
+                if (_pieces[c.x, c.y] != null) setOff.Add(_pieces[c.x, c.y]);
+            }
+        foreach (Piece p in setOff)
+        {
+            if (p.Kind == Kind.Truck) Explode(p);
+            else SetOff(p);
+        }
+    }
+
+    // Water shoots out to all 4 sides of a hydrant, until something is in the way.
+    private void Spray(Piece hydrant)
+    {
+        DOTween.Kill(hydrant.Rt);
+        hydrant.Rt.localScale = Vector3.one;
+        hydrant.Rt.anchoredPosition = Pos(hydrant.Cell);
+        hydrant.Rt.DOPunchScale(Vector3.one * 0.2f, 0.3f, 6).SetTarget(hydrant.Rt).SetLink(hydrant.Rt.gameObject);
+        foreach (Vector2Int s in Sides)
+        {
+            int length = 0;
+            for (Vector2Int c = hydrant.Cell + s; Inside(c) && _pieces[c.x, c.y] == null; c += s)
+            {
+                if (HydrantRange > 0 && length >= HydrantRange) break;
+                length++;
+                if (_people[c.x, c.y] != null) Kill(_people[c.x, c.y]);
+            }
+            if (length == 0) continue;
+            float along = length * _cell;
+            Vector2 mid = Pos(hydrant.Cell) + (Vector2)s * (_cell * 0.3f + along * 0.5f);
+            Vector2 size = s.x != 0 ? new Vector2(along + _cell * 0.2f, _cell * 0.36f) : new Vector2(_cell * 0.36f, along + _cell * 0.2f);
+            Image jet = PlaceholderShapes.AddImage(_fxLayer, "Water", PlaceholderShapes.RoundedSquare, Water, size, mid);
+            jet.rectTransform.localScale = s.x != 0 ? new Vector3(0.1f, 1f, 1f) : new Vector3(1f, 0.1f, 1f);
+            jet.rectTransform.DOScale(1f, 0.15f).SetLink(jet.gameObject);
+            jet.DOFade(0f, 0.4f).SetDelay(0.35f).SetLink(jet.gameObject).OnComplete(() => Destroy(jet.gameObject));
+        }
+    }
+
+    // A protester is taken: the data it stole comes back with the kill bonus, more for each kill of a chain.
+    private void Kill(Person p)
+    {
+        if (p == null || p.Dead) return;
+        p.Dead = true;
+        if (_people[p.Cell.x, p.Cell.y] == p) _people[p.Cell.x, p.Cell.y] = null;
+        if (_dragged == p) _dragged = null;
+        _killed++;
+        _chain = _roundTime - _lastKillAt <= ChainSeconds ? _chain + 1 : 1;
+        _lastKillAt = _roundTime;
+        double chainBonus = 1.0 + ChainStep * (_chain - 1);
+        BigDouble reward = EnemyController.Instance != null ? EnemyController.Instance.RewardKill(p.Stolen, chainBonus) : 0;
+        _recovered += reward;
+        Vector2 at = Pos(p.Cell);
+        if (reward > 0) FloatText(at, "+" + Adding.FormatBytes(reward), RecoveredColor, _cell * 0.3f);
+        if (_chain >= 2) ShowChain(chainBonus);
+
+        GameStats.ProtesterKilled(_group, _roundTime - p.Joined, p.Stolen.ToDouble());
+        CityManager city = CityManager.Instance;
+        if (city != null && city.Model != null) city.Model.KillProtester(_district);
+        else GameStats.Killed(true);
+        SoundManager.PlaySound(SoundType.DEATH);
+
+        Image blood = PlaceholderShapes.AddImage(_marksLayer, "Blood", PlaceholderShapes.PixelCircle, Blood, Vector2.one * _cell * 0.75f, at);
+        blood.rectTransform.localScale = Vector3.one * 0.3f;
+        blood.rectTransform.DOScale(1f, 0.2f).SetEase(Ease.OutQuad).SetLink(blood.gameObject);
+        RectTransform body = p.Rt;
+        DOTween.Kill(body);
+        body.DOScale(0f, 0.25f).SetEase(Ease.InBack).SetLink(body.gameObject).OnComplete(() => Destroy(body.gameObject));
+
+        Drop(p.Cell);
+    }
+
+    private void ShowChain(double bonus)
+    {
+        if (_chainText == null) return;
+        _chainText.text = $"CHAIN x{_chain}\n<size=55%>+{(bonus - 1.0) * 100.0:0}% data</size>";
+        RectTransform rt = _chainText.rectTransform;
+        DOTween.Kill(rt);
+        DOTween.Kill(_chainText);
+        rt.localScale = Vector3.one * 0.6f;
+        _chainText.alpha = 1f;
+        rt.DOScale(1f, 0.25f).SetEase(Ease.OutBack).SetTarget(rt);
+        _chainText.DOFade(0f, 0.4f).SetDelay(ChainSeconds).SetTarget(_chainText);
+    }
+
+    // Sometimes a bonus drops where a protester fell. It stays there until it's tapped.
+    private void Drop(Vector2Int cell)
+    {
+        if (Random.value >= DropChance) return;
+        var options = new List<int>();
+        if (DropMultipliers) { options.Add(0); options.Add(1); }
+        if (DropTapToKill) options.Add(2);
+        if (DropDragHumans) options.Add(3);
+        if (options.Count == 0) return;
+        int type = options[Random.Range(0, options.Count)];
+        if (_bonuses.Exists(b => b.Cell == cell)) return;
+        BonusLook(type, out string icon, out _, out Color color);
+        float s = _cell;
+        RectTransform rt = PlaceholderShapes.AddEmpty(_fxLayer, "Bonus", Pos(cell));
+        rt.sizeDelta = Vector2.one * s;
+        Img(rt, "Glow", PlaceholderShapes.Circle, new Color(color.r, color.g, color.b, 0.35f), s * 0.95f, s * 0.95f, 0f, 0f);
+        Img(rt, "Coin", PlaceholderShapes.Circle, color, s * 0.66f, s * 0.66f, 0f, 0f);
+        Img(rt, "Inside", PlaceholderShapes.Circle, PlaceholderShapes.Shade(color, 0.6f), s * 0.52f, s * 0.52f, 0f, 0f);
+        TextMeshProUGUI t = MakeText(rt, "Icon", icon, s * 0.22f, TextAlignmentOptions.Center);
+        t.rectTransform.sizeDelta = new Vector2(s * 0.6f, s * 0.4f);
+        t.fontStyle = FontStyles.Bold;
+        t.enableWordWrapping = false;
+        rt.localScale = Vector3.zero;
+        rt.DOScale(1f, 0.25f).SetEase(Ease.OutBack).SetLink(rt.gameObject)
+            .OnComplete(() => rt.DOScale(1.12f, 0.4f).SetLoops(-1, LoopType.Yoyo).SetLink(rt.gameObject));
+        _bonuses.Add(new Bonus { Cell = cell, Rt = rt, Type = type, Left = BonusStaysSeconds > 0f ? BonusStaysSeconds : float.MaxValue });
+    }
+
+    private static void BonusLook(int type, out string icon, out string label, out Color color)
+    {
+        switch (type)
+        {
+            case 0:
+                icon = Boosts.Icons[(int)BoostType.DataMultiplier];
+                label = $"{Boosts.Names[(int)BoostType.DataMultiplier]}\n<size=70%>after the protest</size>";
+                color = Boosts.Colors[(int)BoostType.DataMultiplier];
+                break;
+            case 1:
+                icon = Boosts.Icons[(int)BoostType.KillMultiplier];
+                label = $"{Boosts.Names[(int)BoostType.KillMultiplier]}\n<size=70%>after the protest</size>";
+                color = Boosts.Colors[(int)BoostType.KillMultiplier];
+                break;
+            case 2:
+                icon = Boosts.Icons[(int)BoostType.TapToKill];
+                label = "TAP TO KILL!\n<size=70%>tap protesters</size>";
+                color = Boosts.Colors[(int)BoostType.TapToKill];
+                break;
+            default:
+                icon = "DRAG";
+                label = "DRAG HUMANS!\n<size=70%>move them around</size>";
+                color = Boosts.Colors[(int)BoostType.Speed];
+                break;
+        }
+    }
+
+    // Bonuses that stay only a while fade out.
+    private void TickBonuses(float dt)
+    {
+        for (int i = _bonuses.Count - 1; i >= 0; i--)
+        {
+            Bonus b = _bonuses[i];
+            if (b.Left == float.MaxValue) continue;
+            b.Left -= dt;
+            if (b.Left > 0f) continue;
+            _bonuses.RemoveAt(i);
+            RectTransform rt = b.Rt;
+            DOTween.Kill(rt);
+            rt.DOScale(0f, 0.2f).SetLink(rt.gameObject).OnComplete(() => Destroy(rt.gameObject));
+        }
+    }
+
+    // A bonus is tapped: it's picked up (no pigeon used).
+    private void Collect(Bonus b)
+    {
+        _bonuses.Remove(b);
+        BonusLook(b.Type, out _, out string label, out Color color);
+        switch (b.Type)
+        {
+            case 0: _afterRound.Add(BoostType.DataMultiplier); break;
+            case 1: _afterRound.Add(BoostType.KillMultiplier); break;
+            case 2: _tapToKill += Mathf.Max(0f, TapToKillSeconds); break;
+            default: _dragHumans += Mathf.Max(0f, DragHumansSeconds); break;
+        }
+        GameStats.Bonus("round " + label.Split('\n')[0].ToLowerInvariant(), 0);
+        FloatText(Pos(b.Cell) + new Vector2(0f, _cell * 0.4f), label, color, _cell * 0.32f, 1.4f);
+        RectTransform rt = b.Rt;
+        DOTween.Kill(rt);
+        rt.DOScale(1.6f, 0.2f).SetLink(rt.gameObject);
+        foreach (Image img in rt.GetComponentsInChildren<Image>()) img.DOFade(0f, 0.2f).SetLink(rt.gameObject);
+        DOVirtual.DelayedCall(0.22f, () => { if (rt != null) Destroy(rt.gameObject); }).SetLink(rt.gameObject);
+    }
+
+    private void FloatText(Vector2 at, string text, Color color, float size, float seconds = 0.9f)
+    {
+        if (_fxLayer == null) return;
+        TextMeshProUGUI t = MakeText(_fxLayer, "Float", text, Mathf.Max(18f, size), TextAlignmentOptions.Center);
+        t.rectTransform.sizeDelta = new Vector2(_cell * 4f, _cell * 1.2f);
+        t.rectTransform.anchoredPosition = at;
+        t.color = color;
+        t.fontStyle = FontStyles.Bold;
+        t.outlineWidth = 0.2f;
+        t.outlineColor = Color.black;
+        t.rectTransform.DOAnchorPosY(at.y + _cell * 0.9f, seconds).SetEase(Ease.OutQuad).SetLink(t.gameObject);
+        t.DOFade(0f, seconds * 0.5f).SetDelay(seconds * 0.5f).SetLink(t.gameObject).OnComplete(() => Destroy(t.gameObject));
+    }
+
+    private void Hint(string message)
+    {
+        if (_hintText == null) return;
+        _hintText.text = message;
+        DOTween.Kill(_hintText.rectTransform);
+        _hintText.rectTransform.localScale = Vector3.one;
+        _hintText.rectTransform.DOPunchScale(Vector3.one * 0.08f, 0.25f, 6).SetTarget(_hintText.rectTransform);
+        CancelInvoke(nameof(ResetHint));
+        Invoke(nameof(ResetHint), 2.5f);
+    }
+
+    private void ResetHint()
+    {
+        if (_hintText != null) _hintText.text = _hint;
+    }
+
+    #endregion
+
+    #region Taps and drags
+
+    private void OnBoardDown(PointerEventData data)
+    {
+        _noClick = false;
+        if (_state != State.Playing || _dragHumans <= 0f || !LocalPoint(data, out Vector2 local)) return;
+        Vector2Int c = CellAt(local);
+        if (!Inside(c) || _people[c.x, c.y] == null) return;
+        // Drag Humans: pick the protester up.
+        _dragged = _people[c.x, c.y];
+        _people[c.x, c.y] = null;
+        _draggedFrom = c;
+        _noClick = true;
+        DOTween.Kill(_dragged.Rt);
+        _dragged.Rt.SetAsLastSibling();
+        _dragged.Rt.localScale = Vector3.one * 1.2f;
+    }
+
+    private void OnBoardDrag(PointerEventData data)
+    {
+        if (_dragged == null || !LocalPoint(data, out Vector2 local)) return;
+        _dragged.Rt.anchoredPosition = local;
+        ShowHighlight(CellAt(local), Free(CellAt(local)));
+    }
+
+    private void OnBoardUp(PointerEventData data)
+    {
+        if (_dragged == null) return;
+        Vector2Int to = LocalPoint(data, out Vector2 local) ? CellAt(local) : _draggedFrom;
+        DropHuman(to);
+    }
+
+    private void DropHuman(Vector2Int to)
+    {
+        Person p = _dragged;
+        _dragged = null;
+        if (_highlight != null) _highlight.gameObject.SetActive(false);
+        if (p == null || p.Dead) return;
+        p.Rt.localScale = Vector3.one;
+        if (!Free(to)) to = Free(_draggedFrom) ? _draggedFrom : NearestFree(_draggedFrom);
+        if (_people[p.Cell.x, p.Cell.y] == p) _people[p.Cell.x, p.Cell.y] = null;
+        p.Cell = to;
+        _people[to.x, to.y] = p;
+        DOTween.Kill(p.Rt);
+        p.Rt.DOAnchorPos(Pos(to), 0.1f).SetTarget(p.Rt).SetLink(p.Rt.gameObject);
+    }
+
+    private Vector2Int NearestFree(Vector2Int from)
+    {
+        Vector2Int best = from;
+        int bestSteps = int.MaxValue;
+        for (int x = 0; x < Columns; x++)
+            for (int y = 0; y < Rows; y++)
+            {
+                var c = new Vector2Int(x, y);
+                int s = Steps(c, from);
+                if (s < bestSteps && Free(c)) { best = c; bestSteps = s; }
+            }
+        return best;
+    }
+
+    private void OnBoardClick(PointerEventData data)
+    {
+        if (data.dragging || _noClick || _state != State.Playing || !LocalPoint(data, out Vector2 local)) return;
+        Vector2Int c = CellAt(local);
+        if (!Inside(c)) return;
+        Bonus bonus = _bonuses.Find(b => b.Cell == c);
+        if (bonus != null)
+        {
+            Collect(bonus);
+            return;
+        }
+        if (_tapToKill > 0f && _people[c.x, c.y] != null)
+        {
+            Kill(_people[c.x, c.y]);
+            return;
+        }
+        PlacePigeon(c);
+    }
+
+    private void OnCardClick(PointerEventData data)
+    {
+        if (data.dragging) return;
+        Hint(_pigeonsReady > 0 ? _hint : "Your next pigeon is on its way.");
+    }
+
+    private void OnCardBeginDrag(PointerEventData data)
+    {
+        if (_state != State.Playing) return;
+        if (_pigeonsReady <= 0)
+        {
+            Hint("Your next pigeon is on its way.");
+            return;
+        }
+        if (_ghost != null) Destroy(_ghost.gameObject);
+        _ghost = PlaceholderShapes.BuildPigeon(_screen, "Dragged Pigeon", Mathf.Max(60f, _cell * 0.7f), Vector2.zero);
+        OnCardDrag(data);
+    }
+
+    private void OnCardDrag(PointerEventData data)
+    {
+        if (_ghost == null) return;
+        if (RectTransformUtility.ScreenPointToLocalPointInRectangle(_screen, data.position, data.pressEventCamera, out Vector2 onScreen))
+            _ghost.anchoredPosition = onScreen + new Vector2(0f, _cell * 0.5f);
+        if (LocalPoint(data, out Vector2 local)) ShowHighlight(CellAt(local), true);
+    }
+
+    private void OnCardEndDrag(PointerEventData data)
+    {
+        if (_ghost == null) return;
+        Destroy(_ghost.gameObject);
+        _ghost = null;
+        if (_highlight != null) _highlight.gameObject.SetActive(false);
+        if (LocalPoint(data, out Vector2 local)) PlacePigeon(CellAt(local));
+    }
+
+    private void ShowHighlight(Vector2Int c, bool ok)
+    {
+        if (_highlight == null) return;
+        bool show = Inside(c);
+        _highlight.gameObject.SetActive(show);
+        if (!show) return;
+        _highlight.rectTransform.anchoredPosition = Pos(c);
+        _highlight.color = ok ? new Color(1f, 1f, 1f, 0.9f) : new Color(1f, 0.3f, 0.3f, 0.9f);
+        _highlight.rectTransform.SetAsLastSibling();
+    }
+
+    #endregion
+
+    #region Making the screen
+
+    // Made when the game starts if the scene doesn't have one (AI Takeover > Place script-made objects in the
+    // scene puts one in, to edit).
+    public static ProtestRound Create(Canvas gameCanvas)
+    {
+        ProtestRound existing = FindObjectOfType<ProtestRound>(true);
+        if (existing != null) return existing;
+        var go = new GameObject("Protest Round (runtime)", typeof(RectTransform));
+        go.transform.SetParent(RuntimeObjects.Root, false);
+        var round = go.AddComponent<ProtestRound>();
+        round.MakeCanvas(gameCanvas, overlay: true);
+        round.Build(gameCanvas);
+        round.Wire();
+        return round;
+    }
+
+    public static bool PlaceInScene(Canvas gameCanvas)
+    {
+        if (gameCanvas == null || FindObjectOfType<ProtestRound>(true) != null) return false;
+        var go = new GameObject("Protest Round", typeof(RectTransform));
+        go.transform.SetParent(gameCanvas.transform, false);
+        go.transform.SetAsLastSibling();
+        Stretch((RectTransform)go.transform);
+        var round = go.AddComponent<ProtestRound>();
+        round.MakeCanvas(gameCanvas, overlay: false);
+        round.Build(gameCanvas);
+        return true;
+    }
+
+    private void MakeCanvas(Canvas gameCanvas, bool overlay)
+    {
+        var canvas = gameObject.AddComponent<Canvas>();
+        if (overlay)
+        {
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            var scaler = gameObject.AddComponent<CanvasScaler>();
+            CanvasScaler gameScaler = gameCanvas != null ? gameCanvas.GetComponent<CanvasScaler>() : null;
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = gameScaler != null ? gameScaler.referenceResolution : new Vector2(1080f, 1920f);
+            scaler.matchWidthOrHeight = gameScaler != null ? gameScaler.matchWidthOrHeight : 0.5f;
+            scaler.screenMatchMode = gameScaler != null ? gameScaler.screenMatchMode : CanvasScaler.ScreenMatchMode.Expand;
+        }
+        canvas.overrideSorting = true;
+        canvas.sortingOrder = 1500;   // over the game, under the research window and the MENU
+        gameObject.AddComponent<GraphicRaycaster>();
+    }
+
+    private void Build(Canvas gameCanvas)
+    {
+        TextMeshProUGUI any = gameCanvas != null ? gameCanvas.GetComponentInChildren<TextMeshProUGUI>(true) : null;
+        _font = any != null ? any.font : null;
+        var root = (RectTransform)transform;
+
+        // The warning over the clicker.
+        Image warning = PlaceholderShapes.AddImage(root, "Protest Warning", PlaceholderShapes.RoundedSquare, new Color(0.75f, 0.08f, 0.08f, 0.95f), new Vector2(940f, 200f), Vector2.zero);
+        _warning = warning.rectTransform;
+        Place(_warning, new Vector2(0.5f, 1f), new Vector2(0f, -300f), new Vector2(940f, 200f));
+        _warningText = MakeText(_warning, "Text", "PROTEST!", 48f, TextAlignmentOptions.Center);
+        Stretch(_warningText.rectTransform);
+        _warningText.fontStyle = FontStyles.Bold;
+
+        // The round: the whole phone screen.
+        Image screen = PlaceholderShapes.AddImage(root, "Round Screen", PlaceholderShapes.Square, new Color(0.07f, 0.08f, 0.1f, 1f), Vector2.zero, Vector2.zero);
+        screen.raycastTarget = true;
+        _screen = screen.rectTransform;
+        Stretch(_screen);
+
+        _titleText = MakeText(_screen, "Title", "PROTEST", 46f, TextAlignmentOptions.Center);
+        Place(_titleText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(600f, 70f));
+        _titleText.fontStyle = FontStyles.Bold;
+        _killsText = MakeText(_screen, "Taken", "0 / 0 taken", 36f, TextAlignmentOptions.Center);
+        Place(_killsText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -112f), new Vector2(600f, 50f));
+        _stolenText = MakeText(_screen, "Stolen", "", 28f, TextAlignmentOptions.Center);
+        Place(_stolenText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -164f), new Vector2(700f, 44f));
+        _stolenText.color = LostColor;
+
+        // The battery, top right.
+        Image battery = PlaceholderShapes.AddImage(_screen, "Battery", PlaceholderShapes.RoundedSquare, new Color(0.92f, 0.92f, 0.92f), new Vector2(190f, 84f), Vector2.zero);
+        Place(battery.rectTransform, new Vector2(1f, 1f), new Vector2(-140f, -72f), new Vector2(190f, 84f));
+        Image tip = PlaceholderShapes.AddImage(battery.rectTransform, "Tip", PlaceholderShapes.Square, new Color(0.92f, 0.92f, 0.92f), new Vector2(14f, 34f), new Vector2(101f, 0f));
+        tip.raycastTarget = false;
+        Image inside = PlaceholderShapes.AddImage(battery.rectTransform, "Inside", PlaceholderShapes.Square, new Color(0.12f, 0.12f, 0.12f), new Vector2(176f, 70f), Vector2.zero);
+        inside.raycastTarget = false;
+        _batteryFill = PlaceholderShapes.AddImage(battery.rectTransform, "Charge", PlaceholderShapes.Square, new Color(0.3f, 0.85f, 0.35f), new Vector2(170f, 64f), Vector2.zero);
+        _batteryFill.type = Image.Type.Filled;
+        _batteryFill.fillMethod = Image.FillMethod.Horizontal;
+        _batteryFill.fillOrigin = 0;
+        _batteryText = MakeText(battery.rectTransform, "Percent", "100%", 38f, TextAlignmentOptions.Center);
+        Stretch(_batteryText.rectTransform);
+        _batteryText.fontStyle = FontStyles.Bold;
+        _batteryText.outlineWidth = 0.25f;
+        _batteryText.outlineColor = Color.black;
+
+        // The board: the cells are laid out in it for each round.
+        Image board = PlaceholderShapes.AddImage(_screen, "Board", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.35f), Vector2.zero, Vector2.zero);
+        board.raycastTarget = true;
+        _board = board.rectTransform;
+        _board.anchorMin = Vector2.zero;
+        _board.anchorMax = Vector2.one;
+        _board.offsetMin = new Vector2(24f, 290f);
+        _board.offsetMax = new Vector2(-24f, -220f);
+
+        _chainText = MakeText(_screen, "Chain", "", 80f, TextAlignmentOptions.Center);
+        Place(_chainText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(900f, 200f));
+        _chainText.color = new Color(1f, 0.85f, 0.2f);
+        _chainText.fontStyle = FontStyles.Bold;
+        _chainText.outlineWidth = 0.25f;
+        _chainText.outlineColor = Color.black;
+        _chainText.alpha = 0f;
+
+        // The pigeon card at the bottom: drag it onto the board (or tap a cell).
+        _pigeonCard = PlaceholderShapes.AddImage(_screen, "Pigeon Card", PlaceholderShapes.RoundedSquare, new Color(0.95f, 0.93f, 0.85f), new Vector2(220f, 220f), Vector2.zero);
+        _pigeonCard.raycastTarget = true;
+        Place(_pigeonCard.rectTransform, new Vector2(0.5f, 0f), new Vector2(0f, 150f), new Vector2(220f, 220f));
+        PlaceholderShapes.BuildPigeon(_pigeonCard.rectTransform, "Pigeon", 130f, new Vector2(-6f, 6f));
+        _respawnShade = PlaceholderShapes.AddImage(_pigeonCard.rectTransform, "Respawn", PlaceholderShapes.RoundedSquare, new Color(0f, 0f, 0f, 0.65f), new Vector2(220f, 220f), Vector2.zero);
+        _respawnShade.type = Image.Type.Filled;
+        _respawnShade.fillMethod = Image.FillMethod.Radial360;
+        _respawnShade.fillOrigin = (int)Image.Origin360.Top;
+        _respawnShade.fillClockwise = false;
+        _respawnShade.fillAmount = 0f;
+        _pigeonCountText = MakeText(_pigeonCard.rectTransform, "Count", "x1", 38f, TextAlignmentOptions.BottomRight);
+        Stretch(_pigeonCountText.rectTransform);
+        _pigeonCountText.rectTransform.offsetMin = new Vector2(10f, 8f);
+        _pigeonCountText.rectTransform.offsetMax = new Vector2(-14f, -10f);
+        _pigeonCountText.color = new Color(0.15f, 0.15f, 0.15f);
+        _pigeonCountText.fontStyle = FontStyles.Bold;
+
+        _hintText = MakeText(_screen, "Hint", _hint, 28f, TextAlignmentOptions.Left);
+        Place(_hintText.rectTransform, new Vector2(0f, 0f), new Vector2(200f, 150f), new Vector2(360f, 220f));
+        _bonusText = MakeText(_screen, "Bonuses", "", 30f, TextAlignmentOptions.Right);
+        Place(_bonusText.rectTransform, new Vector2(1f, 0f), new Vector2(-200f, 150f), new Vector2(360f, 220f));
+
+        // The results.
+        Image results = PlaceholderShapes.AddImage(_screen, "Results", PlaceholderShapes.RoundedSquare, new Color(0.12f, 0.13f, 0.17f, 0.97f), new Vector2(920f, 1060f), Vector2.zero);
+        results.raycastTarget = true;
+        _results = results.rectTransform;
+        _resultTitle = MakeText(_results, "Title", "ALL CLEAR!", 72f, TextAlignmentOptions.Center);
+        Place(_resultTitle.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 400f), new Vector2(840f, 110f));
+        _resultTitle.fontStyle = FontStyles.Bold;
+        _resultKills = MakeText(_results, "Taken", "", 42f, TextAlignmentOptions.Center);
+        Place(_resultKills.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 270f), new Vector2(840f, 70f));
+        _resultRecovered = MakeText(_results, "Recovered", "", 40f, TextAlignmentOptions.Center);
+        Place(_resultRecovered.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 170f), new Vector2(840f, 64f));
+        _resultRecovered.color = RecoveredColor;
+        _resultLost = MakeText(_results, "Lost", "", 40f, TextAlignmentOptions.Center);
+        Place(_resultLost.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 95f), new Vector2(840f, 64f));
+        _resultLost.color = LostColor;
+        _resultMore = MakeText(_results, "More", "", 30f, TextAlignmentOptions.Center);
+        Place(_resultMore.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, -110f), new Vector2(840f, 260f));
+        Image button = PlaceholderShapes.AddImage(_results, "Continue", PlaceholderShapes.RoundedSquare, new Color(0.2f, 0.65f, 0.3f), new Vector2(560f, 140f), new Vector2(0f, -390f));
+        button.raycastTarget = true;
+        _continue = button.gameObject.AddComponent<Button>();
+        TextMeshProUGUI label = MakeText(button.rectTransform, "Text", "CONTINUE", 50f, TextAlignmentOptions.Center);
+        Stretch(label.rectTransform);
+        label.fontStyle = FontStyles.Bold;
+
+        _results.gameObject.SetActive(false);
+        _warning.gameObject.SetActive(false);
+        _screen.gameObject.SetActive(false);
+    }
+
+    private static void Place(RectTransform rt, Vector2 anchor, Vector2 position, Vector2 size)
+    {
+        rt.anchorMin = rt.anchorMax = anchor;
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        rt.sizeDelta = size;
+        rt.anchoredPosition = position;
+    }
+
+    private TextMeshProUGUI MakeText(RectTransform parent, string name, string text, float size, TextAlignmentOptions align)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.transform.SetParent(parent, false);
+        var t = go.AddComponent<TextMeshProUGUI>();
+        TMP_FontAsset font = _font != null ? _font : _hintText != null ? _hintText.font : null;
+        if (font != null) t.font = font;
+        t.text = text;
+        t.fontSize = size;
+        t.alignment = align;
+        t.color = Color.white;
+        t.raycastTarget = false;
+        t.enableWordWrapping = true;
+        return t;
+    }
+
+    private static void Stretch(RectTransform rt)
+    {
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = Vector2.zero;
+        rt.offsetMax = Vector2.zero;
+    }
+
+    #endregion
+}

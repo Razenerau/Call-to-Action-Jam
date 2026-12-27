@@ -119,10 +119,14 @@ public class LeaderboardWindow : MonoBehaviour
         string board = OnlineGame.Boards[_tab];
         if (_myRow != null) _myRow.color = MyRowColor;
         if (_myRank != null) _myRank.text = rank > 0 ? $"#{rank}" : "-";
-        if (_myName != null) _myName.text = GameStats.Joined ? GameStats.PlayerName : "You";
+        if (_myName != null)
+        {
+            _myName.text = GameStats.Joined ? GameStats.PlayerName : "You";
+            _myName.enableWordWrapping = false;   // one line: the text shrinks to fit instead
+        }
         if (_myValue != null) _myValue.text = GameStats.BoardText(board, GameStats.BoardValue(board));
         if (_joinButton != null) _joinButton.gameObject.SetActive(!GameStats.Joined);
-        if (GameStats.DevPanelWasUsed && _myName != null) _myName.text += " (dev panel: not sent)";
+        if (GameStats.DevPanelWasUsed && _myName != null) _myName.text += " <size=70%>(dev panel, not sent)</size>";
     }
 
     private void AddRow(OnlineGame.BoardRow row)
@@ -133,6 +137,7 @@ public class LeaderboardWindow : MonoBehaviour
         copy.name = $"Row {row.rank}";
         var background = copy.GetComponent<Image>();
         if (background != null) background.color = row.me ? MyRowColor : RowColor;
+        foreach (TextMeshProUGUI text in copy.GetComponentsInChildren<TextMeshProUGUI>(true)) text.enableWordWrapping = false;
         SetChildText(copy, "Rank", $"#{row.rank}");
         SetChildText(copy, "Name", row.name);
         SetChildText(copy, "Value", string.IsNullOrEmpty(row.text) ? GameStats.BoardText(OnlineGame.Boards[_tab], row.value) : row.text);
@@ -312,12 +317,15 @@ public class LeaderboardWindow : MonoBehaviour
         row.raycastTarget = false;
         RectTransform rt = row.rectTransform;
         rank = MakeText(rt, "Rank", "#1", 34f, Vector2.zero, Vector2.zero);
+        rank.enableWordWrapping = false;
         Anchor(rank.rectTransform, 0f, 0.14f);
         rank.alignment = TextAlignmentOptions.Center;
         who = MakeText(rt, "Name", "Name", 34f, Vector2.zero, Vector2.zero);
+        who.enableWordWrapping = false;
         Anchor(who.rectTransform, 0.14f, 0.6f);
         who.alignment = TextAlignmentOptions.Left;
         value = MakeText(rt, "Value", "0", 34f, Vector2.zero, Vector2.zero);
+        value.enableWordWrapping = false;
         Anchor(value.rectTransform, 0.6f, 0.98f);
         value.alignment = TextAlignmentOptions.Right;
         return rt;

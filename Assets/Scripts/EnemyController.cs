@@ -195,6 +195,8 @@ public class EnemyController : MonoBehaviour
     public void Tick(float dt)
     {
         if (!SceneTimer.timerIsRunning) return;
+        // Protest rounds keep their own clock (ProtestRound).
+        if (ProtestRound.ReplacesCity) return;
         if (UseProtestClock)
         {
             // Counts down only once the city is open to the player, and (by default) while nobody protests.
@@ -250,6 +252,7 @@ public class EnemyController : MonoBehaviour
     // The end of a map: every human still alive, in every area, protests at once. Returns how many.
     public int StartUprising()
     {
+        if (ProtestRound.ReplacesCity) return 0;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
         int joined = 0;
@@ -266,6 +269,12 @@ public class EnemyController : MonoBehaviour
     public void StartProtest()
     {
         if (!SceneTimer.timerIsRunning) return;
+        if (ProtestRound.ReplacesCity)
+        {
+            // With protest rounds: a round breaks out instead.
+            if (ProtestRound.Instance != null) ProtestRound.Instance.StartSoon();
+            return;
+        }
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || !city.CityAvailable || city.View == null || city.View.Street == null) return;
         StreetView street = city.View.Street;
@@ -290,6 +299,8 @@ public class EnemyController : MonoBehaviour
     // (the first protest after buying Key Loggers). Returns how many joined.
     public int StartGroupProtest(int district, int count)
     {
+        if (ProtestRound.ReplacesCity)
+            return ProtestRound.Instance != null && ProtestRound.Instance.StartSoon(district) ? count : 0;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
         int joined = city.View.Street.StartGroupProtest(district, count);
@@ -301,6 +312,7 @@ public class EnemyController : MonoBehaviour
     // Returns how many joined (0 when no spot was found).
     public int StartFirstProtestNear(Vector2 pigeon)
     {
+        if (ProtestRound.ReplacesCity) return 0;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.View == null || city.View.Street == null) return 0;
         int joined = city.View.Street.StartProtestNear(pigeon, FirstProtestNearest, FirstProtestFarthest, Mathf.Max(1, FirstProtestPeople), 3f);
@@ -376,7 +388,8 @@ public class EnemyController : MonoBehaviour
         CityManager city = CityManager.Instance;
         StreetView street = city != null && city.View != null ? city.View.Street : null;
         // Nobody steals while the player is still reading the "Welcome back" window after a load.
-        if (street == null || GameManager.instance == null || !SceneTimer.timerIsRunning || city.View.HoldsStealing)
+        // With protest rounds the protesters steal in the round (ProtestRound), not in the streets.
+        if (ProtestRound.ReplacesCity || street == null || GameManager.instance == null || !SceneTimer.timerIsRunning || city.View.HoldsStealing)
         {
             ReductionRate = 0;
             return;

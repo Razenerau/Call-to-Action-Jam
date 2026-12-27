@@ -168,11 +168,41 @@ public class CityModel
     {
         if (district < 0 || district >= Districts.Count) return;
         CityDistrict d = Districts[district];
-        if (d.Alive <= 0) return;
+        if (d.Alive <= 0)
+        {
+            // Its area was cleared by a protest round while this human was out on the clicker: still a kill.
+            GameStats.Killed(wasOnClicker);
+            if (wasOnClicker && d.OnClicker > 0) d.OnClicker--;
+            return;
+        }
         d.Alive--;
         GameStats.Killed(wasOnClicker);
         if (wasOnClicker && d.OnClicker > 0) d.OnClicker--;
         Changed?.Invoke();
         if (d.Alive == 0) DistrictEmptied?.Invoke(district);
+    }
+
+    // A protester of a protest round (ProtestRound) was taken: one human fewer in its area.
+    public void KillProtester(int district)
+    {
+        GameStats.Killed(true);
+        if (district < 0 || district >= Districts.Count) return;
+        CityDistrict d = Districts[district];
+        if (d.Alive <= d.OnClicker) return;   // nobody left there but the humans out on the clicker
+        d.Alive--;
+        Changed?.Invoke();
+        if (d.Alive == 0) DistrictEmptied?.Invoke(district);
+    }
+
+    // A protest round took most of its protesters: the area is cleared (gray on the city map, no more rounds there).
+    public void ClearDistrict(int district)
+    {
+        if (district < 0 || district >= Districts.Count) return;
+        CityDistrict d = Districts[district];
+        if (d.Alive == 0) return;
+        d.Alive = 0;
+        d.OnClicker = 0;
+        Changed?.Invoke();
+        DistrictEmptied?.Invoke(district);
     }
 }
