@@ -78,9 +78,10 @@ public static class ResearchTreeMaker
         new Row("Takeover II", 5, ResearchEffect.Takeover, 2, 70f, DataUnit.GB, "Takeover I", 0, "Tap a gravestone to detonate it."),
         new Row("Takeover III", 5, ResearchEffect.Takeover, 3, 70f, DataUnit.GB, "Takeover II", 0, "Pick up 3 humans at once, within 3 m of each other."),
 
-        // Protest round upgrades (City View tab), bought with protesters killed. Costs: about one protest's kills
+        // Protest round upgrades (City View tab), bought with protesters killed. They open with Deploy Drones I, as
+        // protest rounds can start before Deploy Drones II (25 KB mined after it). Costs: about one protest's kills
         // each for the first ones, then 2 to 3 protests' worth.
-        Row.Bought("Battery Saver I", 6, ResearchEffect.ProtestBattery, 1, 8, "Deploy Drones II", "Each pigeon placed in a protest uses 14% of the battery instead of 15%."),
+        Row.Bought("Battery Saver I", 6, ResearchEffect.ProtestBattery, 1, 8, "Deploy Drones I", "Each pigeon placed in a protest uses 14% of the battery instead of 15%."),
         Row.Bought("Battery Saver II", 6, ResearchEffect.ProtestBattery, 2, 12, "Battery Saver I", "Each pigeon placed uses 13% of the battery."),
         Row.Bought("Battery Saver III", 6, ResearchEffect.ProtestBattery, 3, 14, "Battery Saver II", "Each pigeon placed uses 12% of the battery."),
         Row.Bought("Battery Saver IV", 6, ResearchEffect.ProtestBattery, 4, 25, "Battery Saver III", "Each pigeon placed uses 11% of the battery."),
@@ -91,15 +92,15 @@ public static class ResearchTreeMaker
         Row.Bought("Battery Saver IX", 6, ResearchEffect.ProtestBattery, 9, 58, "Battery Saver VIII", "Each pigeon placed uses 6% of the battery."),
         Row.Bought("Battery Saver X", 6, ResearchEffect.ProtestBattery, 10, 62, "Battery Saver IX", "Each pigeon placed uses 5% of the battery."),
         Row.Bought("Endless Battery", 6, ResearchEffect.ProtestBattery, 11, 75, "Battery Saver X", "Placing pigeons uses no battery at all."),
-        Row.Bought("Fast Pigeons I", 7, ResearchEffect.ProtestRespawn, 1, 10, "Deploy Drones II", "A used-up pigeon comes back in 9 seconds instead of 10."),
+        Row.Bought("Fast Pigeons I", 7, ResearchEffect.ProtestRespawn, 1, 10, "Deploy Drones I", "A used-up pigeon comes back in 9 seconds instead of 10."),
         Row.Bought("Fast Pigeons II", 7, ResearchEffect.ProtestRespawn, 2, 12, "Fast Pigeons I", "Used-up pigeons come back in 8 seconds."),
         Row.Bought("Fast Pigeons III", 7, ResearchEffect.ProtestRespawn, 3, 28, "Fast Pigeons II", "Used-up pigeons come back in 7 seconds."),
         Row.Bought("Fast Pigeons IV", 7, ResearchEffect.ProtestRespawn, 4, 40, "Fast Pigeons III", "Used-up pigeons come back in 6 seconds."),
         Row.Bought("Fast Pigeons V", 7, ResearchEffect.ProtestRespawn, 5, 55, "Fast Pigeons IV", "Used-up pigeons come back in 5 seconds."),
-        Row.Bought("Big Blast", 8, ResearchEffect.ProtestExplosion, 1, 12, "Deploy Drones II", "Oil trucks explode in a 5x5 square instead of 3x3."),
+        Row.Bought("Big Blast", 8, ResearchEffect.ProtestExplosion, 1, 12, "Deploy Drones I", "Oil trucks explode in a 5x5 square instead of 3x3."),
         Row.Bought("Toxic Cloud", 8, ResearchEffect.ProtestGas, 1, 14, "Big Blast", "Trash can gas fills a 5x5 square instead of 3x3."),
         Row.Bought("Wide Lure", 8, ResearchEffect.ProtestLure, 1, 35, "Toxic Cloud", "A pigeon on the ground lures protesters from a 7x7 square instead of 5x5."),
-        Row.Bought("Water Pressure I", 9, ResearchEffect.ProtestHydrant, 1, 10, "Deploy Drones II", "Hydrant water reaches 3 squares to each side instead of 2."),
+        Row.Bought("Water Pressure I", 9, ResearchEffect.ProtestHydrant, 1, 10, "Deploy Drones I", "Hydrant water reaches 3 squares to each side instead of 2."),
         Row.Bought("Water Pressure II", 9, ResearchEffect.ProtestHydrant, 2, 30, "Water Pressure I", "Hydrant water reaches 4 squares to each side."),
         Row.Bought("Water Pressure III", 9, ResearchEffect.ProtestHydrant, 3, 45, "Water Pressure II", "Hydrant water reaches 5 squares to each side."),
         Row.Bought("Fire Hose", 9, ResearchEffect.ProtestHydrant, 4, 65, "Water Pressure III", "Hydrant water reaches the edge of the board (until something is in the way)."),
