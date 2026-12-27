@@ -26,42 +26,53 @@ public class UpgradeButtonReferences : MonoBehaviour
     private float _savedMin, _savedMax, _savedSize;
     private Vector4 _savedMargin;
 
-    // Prestige: the button takes the tier's color at level 100 (200, 300...), and its text says what a level adds now.
+    // Prestige: at level 100 (200, 300...) a layer of the tier's color covers the button (the button's picture is
+    // dark, so tinting it can't make it bright), and its text says what a level adds now.
     private int _tier = -1;
-    private Color _baseColor;
-    private ColorBlock _baseColors;
-    private bool _baseSaved;
+    private Image _prestigeLayer;
+    private Color _prestigeColor;
 
     private void UpdatePrestige()
     {
         if (ResourceUpgrade == null) return;
         int tier = ResourceUpgrade.PrestigeTier;
+        if (_prestigeLayer != null)
+        {
+            // Dimmer while the button can't be pressed, like the button itself.
+            bool on = UpgradeButton == null || UpgradeButton.interactable;
+            Color c = _prestigeColor;
+            c.a *= on ? 1f : 0.45f;
+            if (_prestigeLayer.color != c) _prestigeLayer.color = c;
+        }
         if (tier == _tier) return;
         bool reached = _tier >= 0 && tier > _tier;   // during play, not when the game loads
         _tier = tier;
         Graphic frame = UpgradeButton != null ? UpgradeButton.targetGraphic : null;
         if (frame != null)
         {
-            if (!_baseSaved) { _baseSaved = true; _baseColor = frame.color; _baseColors = UpgradeButton.colors; }
-            Color[] colors = GameManager.instance != null ? GameManager.instance.PrestigeColors : null;
-            if (tier <= 0 || colors == null || colors.Length == 0)
+            GameManager game = GameManager.instance;
+            if (tier <= 0 || game == null)
             {
-                frame.color = _baseColor;
-                UpgradeButton.colors = _baseColors;
+                if (_prestigeLayer != null) _prestigeLayer.gameObject.SetActive(false);
             }
             else
             {
-                // The button's own tints multiply the frame's color, so the prestige color goes in its tints (normal,
-                // highlighted, pressed...) and the frame turns white, or the color would barely show.
-                Color c = colors[Mathf.Min(tier, colors.Length) - 1];
-                frame.color = Color.white;
-                ColorBlock block = _baseColors;
-                block.normalColor = c;
-                block.highlightedColor = Color.Lerp(c, Color.white, 0.2f);
-                block.selectedColor = c;
-                block.pressedColor = PlaceholderShapes.Shade(c, 0.8f);
-                block.disabledColor = new Color(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f, _baseColors.disabledColor.a);
-                UpgradeButton.colors = block;
+                if (_prestigeLayer == null)
+                {
+                    var rt = (RectTransform)frame.transform;
+                    _prestigeLayer = PlaceholderShapes.AddImage(rt, "Prestige Color", PlaceholderShapes.Square, Color.white, Vector2.zero, Vector2.zero);
+                    RectTransform layer = _prestigeLayer.rectTransform;
+                    layer.anchorMin = Vector2.zero;
+                    layer.anchorMax = Vector2.one;
+                    float inset = game.PrestigeInset;
+                    layer.offsetMin = new Vector2(inset, inset);
+                    layer.offsetMax = new Vector2(-inset, -inset);
+                    layer.SetAsFirstSibling();   // under the button's text
+                    _prestigeLayer.raycastTarget = false;
+                }
+                _prestigeLayer.gameObject.SetActive(true);
+                _prestigeColor = game.PrestigeColor(tier);
+                _prestigeLayer.color = _prestigeColor;
             }
         }
         if (UpgradeDescriptionText != null)

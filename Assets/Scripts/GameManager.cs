@@ -933,11 +933,43 @@ public class GameManager : MonoBehaviour {
 
     [Header("Upgrade prestige")]
     [Tooltip("An upgrade button's color after each prestige (level 100, 200, 300...; see Prestige Every on the " +
-             "upgrade). The last one stays after that.")]
+             "upgrade), laid over the button (its alpha is how strongly). Past the end of the list, each prestige " +
+             "gets a new color of its own.")]
     public Color[] PrestigeColors =
     {
-        new Color(1f, 0.78f, 0.15f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(0.2f, 0.85f, 1f, 1f), new Color(1f, 0.3f, 0.65f, 1f)
+        new Color(1f, 0.8f, 0.1f, 0.85f), new Color(0.75f, 0.35f, 1f, 0.85f), new Color(0.2f, 0.85f, 1f, 0.85f), new Color(1f, 0.3f, 0.65f, 0.85f),
+        new Color(1f, 0.4f, 0.1f, 0.85f),
     };
+    [Tooltip("The prestige color stays this far inside the button's edge, so its frame still shows.")]
+    public float PrestigeInset = 6f;
+
+#if UNITY_EDITOR
+    // Scenes saved with the first prestige colors (four, fully opaque) get the newer ones.
+    private void OnValidate()
+    {
+        var first = new[] { new Color(1f, 0.78f, 0.15f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(0.2f, 0.85f, 1f, 1f), new Color(1f, 0.3f, 0.65f, 1f) };
+        if (PrestigeColors == null || PrestigeColors.Length != first.Length) return;
+        for (int i = 0; i < first.Length; i++)
+            if (!Mathf.Approximately(PrestigeColors[i].r, first[i].r) || !Mathf.Approximately(PrestigeColors[i].g, first[i].g) ||
+                !Mathf.Approximately(PrestigeColors[i].b, first[i].b) || !Mathf.Approximately(PrestigeColors[i].a, first[i].a)) return;
+        PrestigeColors = new[]
+        {
+            new Color(1f, 0.8f, 0.1f, 0.85f), new Color(0.75f, 0.35f, 1f, 0.85f), new Color(0.2f, 0.85f, 1f, 0.85f), new Color(1f, 0.3f, 0.65f, 0.85f),
+            new Color(1f, 0.4f, 0.1f, 0.85f),
+        };
+        UnityEditor.EditorUtility.SetDirty(this);
+    }
+#endif
+
+    // The color of a prestige tier (1: level 100): from the list, then new hues past its end.
+    public Color PrestigeColor(int tier)
+    {
+        if (PrestigeColors != null && tier >= 1 && tier <= PrestigeColors.Length) return PrestigeColors[tier - 1];
+        int past = tier - (PrestigeColors != null ? PrestigeColors.Length : 0);
+        Color c = Color.HSVToRGB(Mathf.Repeat(0.13f + past * 0.29f, 1f), 0.75f, 1f);
+        c.a = PrestigeColors != null && PrestigeColors.Length > 0 ? PrestigeColors[PrestigeColors.Length - 1].a : 0.85f;
+        return c;
+    }
 
     // Buys the upgrade up to `most` times, as many as the player can afford. Returns how many were bought.
     private int Buy(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef, int most)

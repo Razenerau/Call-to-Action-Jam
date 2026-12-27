@@ -840,6 +840,9 @@ public class ProtestRound : MonoBehaviour
             _resultTitle.text = alive == 0 ? "ALL CLEAR!" : _depleted ? "ALL DRONES WERE DEPLETED" : "BATTERY DEAD";
             Vector4 m = _resultTitle.margin;
             _resultTitle.margin = new Vector4(Mathf.Max(m.x, ResultTitleSideSpace), m.y, Mathf.Max(m.z, ResultTitleSideSpace), m.w);
+            // It may shrink enough to keep that space (scenes made earlier stopped it at 36).
+            _resultTitle.enableAutoSizing = true;
+            _resultTitle.fontSizeMin = Mathf.Min(_resultTitle.fontSizeMin, 20f);
         }
         if (_resultKills != null) _resultKills.text = $"Taken: {_killed} of {_total} protesters";
         if (_resultRecovered != null) _resultRecovered.text = $"Data recovered: +{Adding.FormatBytes(_recovered)}";
@@ -1158,7 +1161,11 @@ public class ProtestRound : MonoBehaviour
             AddPiece(kind, c, dir);
             return true;
         }
-        if (kind == Kind.Mower) return AddOn(Kind.Mower, g => g == Ground.Grass, true);
+        // Small boards often have no grass with room to drive: then the mower goes on a sidewalk, or on any free
+        // square at last, so a board with only mowers unlocked still gets one.
+        if (kind == Kind.Mower)
+            return AddOn(Kind.Mower, g => g == Ground.Grass, true) || AddOn(Kind.Mower, g => g == Ground.Sidewalk, true) ||
+                   AddOn(Kind.Mower, g => g != Ground.Road, false) || AddOn(Kind.Mower, g => true, false);
         return AddOn(kind, g => g == Ground.Sidewalk, false);
     }
 
@@ -2062,7 +2069,7 @@ public class ProtestRound : MonoBehaviour
         }
         OneLine(_killsText, 20f);
         OneLine(_stolenText, 16f);
-        OneLine(_resultTitle, 36f);
+        OneLine(_resultTitle, 24f);   // small enough for ALL DRONES WERE DEPLETED with its side space
         OneLine(_resultKills, 22f);
         OneLine(_resultRecovered, 20f);
         OneLine(_resultLost, 20f);
