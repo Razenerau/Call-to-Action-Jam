@@ -89,6 +89,9 @@ public class GameManager : MonoBehaviour {
 
     // The data counter at the top of the screen (shaken when protesters steal data).
     public TextMeshProUGUI ResourceCountText => _resourceCountText;
+    // The data per second under it, and the pigeon (the captcha window keeps clear of them).
+    public TextMeshProUGUI ResourcePerSecondText => _resourcePerSecondCountText;
+    public GameObject ResourceObject => _resourceObject;
     public GameObject AutomateScreen => _AIUpgradeCanvas;
 
     // Awake runs before Start when the scene loads

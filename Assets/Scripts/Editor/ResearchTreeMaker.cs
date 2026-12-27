@@ -52,8 +52,8 @@ public static class ResearchTreeMaker
     private static readonly Row[] Rows =
     {
         new Row("Typing Streak I", 0, ResearchEffect.TypingStreak, 1, 0f, DataUnit.Bytes, "", 0, "Unlocks the typing streak: keep typing the right keys to mine more per key (first tier, up to x1.05)."),
-        new Row("Typing Streak II", 0, ResearchEffect.TypingStreak, 2, 100f, DataUnit.KB, "Typing Streak I", 0, "The streak can reach one more tier (up to x1.1)."),
-        new Row("Typing Streak III", 0, ResearchEffect.TypingStreak, 3, 1.5f, DataUnit.MB, "Typing Streak II", 0, "The streak can reach one more tier (up to x1.15)."),
+        new Row("Typing Streak II", 0, ResearchEffect.TypingStreak, 2, 64f, DataUnit.KB, "Typing Streak I", 0, "The streak can reach one more tier (up to x1.1)."),
+        new Row("Typing Streak III", 0, ResearchEffect.TypingStreak, 3, 1f, DataUnit.MB, "Typing Streak II", 0, "The streak can reach one more tier (up to x1.15)."),
         new Row("Typing Streak IV", 0, ResearchEffect.TypingStreak, 4, 4.5f, DataUnit.GB, "Typing Streak III, Deploy Drones I", 0, "The streak can reach one more tier (up to x1.4)."),
         new Row("Typing Streak V", 0, ResearchEffect.TypingStreak, 5, 13f, DataUnit.GB, "Typing Streak IV", 0, "The streak can reach one more tier (up to x1.75)."),
         new Row("Typing Streak MAX", 0, ResearchEffect.TypingStreak, 6, 35f, DataUnit.GB, "Typing Streak V", 0, "All 6 streak tiers (up to x2)."),
@@ -62,7 +62,7 @@ public static class ResearchTreeMaker
         new Row("Longer Streak III", 1, ResearchEffect.LongerStreak, 3, 350f, DataUnit.MB, "Longer Streak II", 0, "The streak lasts another 5% longer."),
         new Row("Longer Streak IV", 1, ResearchEffect.LongerStreak, 4, 9f, DataUnit.GB, "Longer Streak III", 0, "The streak lasts another 5% longer."),
         new Row("Longer Streak V", 1, ResearchEffect.LongerStreak, 5, 50f, DataUnit.GB, "Longer Streak IV", 0, "When the streak timer bar is full, the streak freezes for 15 seconds: any key mines data, and the bar glows rainbow."),
-        new Row("Deploy Drones I", 2, ResearchEffect.DeployDrones, 1, 5f, DataUnit.MB, "Typing Streak III", 1, "Hack into the city: choose where on the map your first pigeon goes. Pigeons mine data by themselves, and the Automate tab opens: its upgrades make pigeons mine more."),
+        new Row("Deploy Drones I", 2, ResearchEffect.DeployDrones, 1, 3.2f, DataUnit.MB, "Typing Streak III", 1, "Hack into the city: choose where on the map your first pigeon goes. Pigeons mine data by themselves, and the Automate tab opens: its upgrades make pigeons mine more."),
         new Row("Deploy Drones II", 2, ResearchEffect.DeployDrones, 2, 2f, DataUnit.GB, "Deploy Drones I", 0, "Pigeons spot protests within 25 m. Protests begin: one human at a time, every 2 to 4 minutes."),
         new Row("Deploy Drones III", 2, ResearchEffect.DeployDrones, 3, 9.5f, DataUnit.GB, "Deploy Drones II", 2, "Pigeons spot protests within 35 m. Get 2 pigeons. Protests grow to 1 to 3 humans, every 1.5 to 3 minutes."),
         new Row("Deploy Drones IV", 2, ResearchEffect.DeployDrones, 4, 15f, DataUnit.GB, "Deploy Drones III", 3, "Pigeons spot protests within 50 m. Get 3 pigeons. Protests grow to 1 to 4 humans, every 1 to 3 minutes."),
@@ -118,11 +118,14 @@ public static class ResearchTreeMaker
     // Brings items made by an earlier version of this menu up to date, once (see ResearchItem.MakerVersion).
     // 2: faster early research (protests within 5 to 6 minutes), the protest objects locked behind their Hack
     // upgrades, Extra Drone instead of Fast Pigeons (used-up pigeons don't come back during a protest).
-    private const int MakerVersionNow = 2;
-    // Data items whose amount changed, with the amount they had before (left alone if changed by hand since).
-    private static readonly Dictionary<string, (float, DataUnit)> OldAmounts = new Dictionary<string, (float, DataUnit)>
+    // 3: the early research a third cheaper again (protests in about 5 minutes with captchas played).
+    private const int MakerVersionNow = 3;
+    // Data items whose amount changed, with the amounts they had before (left alone if changed by hand since).
+    private static readonly Dictionary<string, (float, DataUnit)[]> OldAmounts = new Dictionary<string, (float, DataUnit)[]>
     {
-        { "Typing Streak II", (500f, DataUnit.KB) }, { "Typing Streak III", (100f, DataUnit.MB) }, { "Deploy Drones I", (1f, DataUnit.GB) },
+        { "Typing Streak II", new[] { (500f, DataUnit.KB), (100f, DataUnit.KB) } },
+        { "Typing Streak III", new[] { (100f, DataUnit.MB), (1.5f, DataUnit.MB) } },
+        { "Deploy Drones I", new[] { (1f, DataUnit.GB), (5f, DataUnit.MB) } },
     };
     // Items that no longer exist: taken out of the tree, their boxes and assets deleted.
     private static readonly string[] Removed = { "Fast Pigeons I", "Fast Pigeons II", "Fast Pigeons III", "Fast Pigeons IV", "Fast Pigeons V" };
@@ -213,7 +216,7 @@ public static class ResearchTreeMaker
             {
                 // Made by an earlier version: the protest upgrades take this table's values (cost, column, what
                 // they need), and the data items whose amount changed take the new one if it wasn't changed by hand.
-                if (row.Kills > 0)
+                if (row.Kills > 0 && item.MakerVersion < 2)
                 {
                     item.Description = row.Description;
                     item.Branch = row.Branch;
@@ -225,8 +228,8 @@ public static class ResearchTreeMaker
                     item.Prerequisites = new ResearchItem[0];
                     updated.Add(item);
                 }
-                else if (OldAmounts.TryGetValue(row.Title, out (float amount, DataUnit unit) old) &&
-                         Mathf.Approximately(item.DataAmount, old.amount) && item.Unit == old.unit)
+                else if (row.Kills == 0 && OldAmounts.TryGetValue(row.Title, out (float amount, DataUnit unit)[] olds) &&
+                         System.Array.Exists(olds, old => Mathf.Approximately(item.DataAmount, old.amount) && item.Unit == old.unit))
                 {
                     item.DataAmount = row.Amount;
                     item.Unit = row.Unit;

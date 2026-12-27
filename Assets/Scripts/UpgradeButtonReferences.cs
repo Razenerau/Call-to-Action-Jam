@@ -29,6 +29,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     // Prestige: the button takes the tier's color at level 100 (200, 300...), and its text says what a level adds now.
     private int _tier = -1;
     private Color _baseColor;
+    private ColorBlock _baseColors;
     private bool _baseSaved;
 
     private void UpdatePrestige()
@@ -41,9 +42,27 @@ public class UpgradeButtonReferences : MonoBehaviour
         Graphic frame = UpgradeButton != null ? UpgradeButton.targetGraphic : null;
         if (frame != null)
         {
-            if (!_baseSaved) { _baseSaved = true; _baseColor = frame.color; }
+            if (!_baseSaved) { _baseSaved = true; _baseColor = frame.color; _baseColors = UpgradeButton.colors; }
             Color[] colors = GameManager.instance != null ? GameManager.instance.PrestigeColors : null;
-            frame.color = tier <= 0 || colors == null || colors.Length == 0 ? _baseColor : colors[Mathf.Min(tier, colors.Length) - 1];
+            if (tier <= 0 || colors == null || colors.Length == 0)
+            {
+                frame.color = _baseColor;
+                UpgradeButton.colors = _baseColors;
+            }
+            else
+            {
+                // The button's own tints multiply the frame's color, so the prestige color goes in its tints (normal,
+                // highlighted, pressed...) and the frame turns white, or the color would barely show.
+                Color c = colors[Mathf.Min(tier, colors.Length) - 1];
+                frame.color = Color.white;
+                ColorBlock block = _baseColors;
+                block.normalColor = c;
+                block.highlightedColor = Color.Lerp(c, Color.white, 0.2f);
+                block.selectedColor = c;
+                block.pressedColor = PlaceholderShapes.Shade(c, 0.8f);
+                block.disabledColor = new Color(c.r * 0.6f, c.g * 0.6f, c.b * 0.6f, _baseColors.disabledColor.a);
+                UpgradeButton.colors = block;
+            }
         }
         if (UpgradeDescriptionText != null)
             UpgradeDescriptionText.text = ResourceUpgrade.UpgradeButtonDescription + Adding.FormatBytes(ResourceUpgrade.AmountAtLevel(ResourceUpgrade.Level), false);

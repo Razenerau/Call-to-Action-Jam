@@ -27,6 +27,12 @@ public partial class CaptchaManager : MonoBehaviour
     public float MinSeconds = 20f, MaxSeconds = 80f;
     [Tooltip("The window moves up to sit just above the in-game keyboard (and shrinks to fit there).")]
     public bool FitAboveKeyboard = true;
+    [Tooltip("The window also stays below the pigeon when that leaves it at least Min Window Height tall (on tall " +
+             "phones); otherwise only the data counters are kept clear.")]
+    public bool KeepPigeonClear = true;
+    public float MinWindowHeight = 560f;
+    [Tooltip("Space kept under the data counters for the DATA x2 label.")]
+    public float BonusLabelRoom = 64f;
     [Tooltip("The computer's keyboard plays too (W A S D, any key), not only the in-game keys.")]
     public bool ComputerKeyboardToo = true;
 
@@ -75,7 +81,7 @@ public partial class CaptchaManager : MonoBehaviour
     [Header("Snake")]
     [Tooltip("Cells across and down.")]
     public int SnakeCells = 13;
-    [Tooltip("Fruit on the board at once (fewer only when fewer are left to eat).")]
+    [Tooltip("Fruit on the board at once, always, until the goal is reached.")]
     public int FruitAtOnce = 3;
     [Tooltip("Seconds between two steps of the snake.")]
     public float SnakeStepSeconds = 0.22f;
@@ -840,9 +846,14 @@ public partial class CaptchaManager : MonoBehaviour
         }
         if (top == float.MinValue) return;
         float bottom = top + 30f;
-        float ceiling = parent.rect.yMax - 330f;   // under the data counter
+        // Under the data counters and the DATA x2 label (on any screen shape), and under the pigeon if there's room.
+        float ceiling = Mathf.Min(parent.rect.yMax - 330f, CountersBottom(parent) - BonusLabelRoom - 10f);
+        GameManager game = GameManager.instance;
+        if (KeepPigeonClear && game != null && game.ResourceObject != null && game.ResourceObject.transform is RectTransform pigeon &&
+            BottomOf(pigeon, parent, out float pigeonBottom) && pigeonBottom - 10f - bottom >= MinWindowHeight)
+            ceiling = Mathf.Min(ceiling, pigeonBottom - 10f);
         float height = Mathf.Min(_window.sizeDelta.y, ceiling - bottom);
-        if (height < 500f) return;
+        if (height < 400f) return;
         _window.anchorMin = _window.anchorMax = new Vector2(0.5f, 0.5f);
         _window.pivot = new Vector2(0.5f, 0f);
         _window.sizeDelta = new Vector2(_window.sizeDelta.x, height);
@@ -857,6 +868,7 @@ public partial class CaptchaManager : MonoBehaviour
         float left = Boosts.CaptchaRemaining;
         string text = left > 0f ? $"DATA x{Boosts.Captcha:0.#}  {Mathf.CeilToInt(left)}s" : "";
         if (_bonusLabel.text != text) _bonusLabel.text = text;
+        if (text.Length > 0) PlaceBonusLabel();
         if (_bonusBack == null) return;
         bool on = text.Length > 0;
         if (_bonusBack.gameObject.activeSelf != on) _bonusBack.gameObject.SetActive(on);
@@ -868,6 +880,56 @@ public partial class CaptchaManager : MonoBehaviour
 
     // A dark box behind the bonus label and a black outline on its letters, so it reads over anything.
     // The box follows the label: move the label (Captcha > Captcha Bonus) to move both.
+    // The lowest edge of a part of the screen, in another part's space. False when it's missing or hidden.
+    private static bool BottomOf(RectTransform target, RectTransform space, out float y)
+    {
+        y = 0f;
+        if (target == null || space == null || !target.gameObject.activeInHierarchy) return false;
+        var corners = new Vector3[4];
+        target.GetWorldCorners(corners);
+        y = float.MaxValue;
+        foreach (Vector3 c in corners) y = Mathf.Min(y, space.InverseTransformPoint(c).y);
+        return true;
+    }
+
+    // The bottom of the data counter and the data per second under it (a big number when there are none).
+    private static float CountersBottom(RectTransform space)
+    {
+        float lowest = float.MaxValue;
+        GameManager game = GameManager.instance;
+        if (game == null) return lowest;
+        if (game.ResourceCountText != null && BottomOf(game.ResourceCountText.rectTransform, space, out float a)) lowest = Mathf.Min(lowest, a);
+        if (game.ResourcePerSecondText != null && BottomOf(game.ResourcePerSecondText.rectTransform, space, out float b)) lowest = Mathf.Min(lowest, b);
+        return lowest;
+    }
+
+    // The DATA x2 label goes just under the data counters (they're lower on tall phones), never higher than where
+    // it was placed.
+    private void PlaceBonusLabel()
+    {
+        RectTransform label = _bonusLabel.rectTransform;
+        var space = label.parent as RectTransform;
+        if (space == null) return;
+        if (!_labelHomeSaved) { _labelHomeSaved = true; _labelHomeY = label.anchoredPosition.y; }
+        float y = _labelHomeY;
+        float counters = CountersBottom(space);
+        if (counters < float.MaxValue)
+        {
+            // Its top edge, in the label's own anchored terms.
+            float anchorY = Mathf.Lerp(space.rect.yMin, space.rect.yMax, label.anchorMin.y);
+            float topNow = anchorY + label.anchoredPosition.y + label.rect.height * (1f - label.pivot.y);
+            float want = label.anchoredPosition.y + (counters - 8f - topNow);
+            y = Mathf.Min(_labelHomeY, want);
+        }
+        if (Mathf.Abs(label.anchoredPosition.y - y) < 0.5f) return;
+        float shift = y - label.anchoredPosition.y;
+        label.anchoredPosition = new Vector2(label.anchoredPosition.x, y);
+        if (_bonusBack != null) _bonusBack.rectTransform.anchoredPosition += new Vector2(0f, shift);
+    }
+
+    private bool _labelHomeSaved;
+    private float _labelHomeY;
+
     private void MakeBonusLabelReadable()
     {
         if (_bonusLabel == null) return;
@@ -1276,7 +1338,7 @@ public partial class CaptchaManager : MonoBehaviour
     private void PlaceFruit(SnakeBoard s)
     {
         int n = Mathf.Max(6, SnakeCells);
-        int want = Mathf.Clamp(_goal - s.Eaten, 0, Mathf.Max(1, FruitAtOnce));
+        int want = s.Eaten >= _goal ? 0 : Mathf.Max(1, FruitAtOnce);   // always this many until the goal is reached
         while (s.Fruit.Count > want) s.Fruit.RemoveAt(s.Fruit.Count - 1);
         while (s.Fruit.Count < want)
         {

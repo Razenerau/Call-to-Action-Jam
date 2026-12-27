@@ -543,6 +543,23 @@ public class ResearchTree : MonoBehaviour
         }
     }
 
+    // Items bought with kills that are gone from the tree (Fast Pigeons, replaced by Extra Drone): a save that bought
+    // them gets their kills back, once (the item is no longer saved as done after that).
+    private static readonly Dictionary<string, int> RemovedKillItems = new Dictionary<string, int>
+    {
+        { "Fast Pigeons I", 6 }, { "Fast Pigeons II", 9 }, { "Fast Pigeons III", 28 }, { "Fast Pigeons IV", 40 }, { "Fast Pigeons V", 55 },
+    };
+
+    private void RefundRemovedItems()
+    {
+        foreach (var removed in RemovedKillItems)
+        {
+            if (!_done.Contains(removed.Key) || Array.Exists(Items, i => i != null && i.Id == removed.Key)) continue;
+            _done.Remove(removed.Key);
+            KillsSpent = Mathf.Max(0, KillsSpent - removed.Value);
+        }
+    }
+
     private void Restore(SaveData data)
     {
         _done.Clear();
@@ -564,6 +581,7 @@ public class ResearchTree : MonoBehaviour
             if (r.Done) _done.Add(r.Id);
             else _progress[r.Id] = SaveGame.Join(r.ProgressM, r.ProgressE);
         }
+        RefundRemovedItems();
         foreach (ResearchItem item in Items)
             if (item != null && item.Id == data.ActiveResearch && !IsDone(item)) Active = item;
     }
