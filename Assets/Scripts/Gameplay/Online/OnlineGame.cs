@@ -83,6 +83,7 @@ public class OnlineGame : MonoBehaviour
 
     private void Start()
     {
+        GameStats.LoadUnsent();
         GameStats.SessionStarted();
         string platform = Platform();
         GameStats.Event("session_start", platform, Screen.width, Screen.height);
@@ -249,6 +250,7 @@ public class OnlineGame : MonoBehaviour
         _sending = true;
         var events = new List<GameStats.StatEvent>(GameStats.Pending);
         GameStats.Pending.Clear();
+        GameStats.Sending.AddRange(events);
         var message = new StatsMessage
         {
             player = GameStats.PlayerId, session = GameStats.SessionId, platform = Platform(),
@@ -256,6 +258,7 @@ public class OnlineGame : MonoBehaviour
         };
         bool ok = false;
         yield return Post(JsonUtility.ToJson(message), (success, _) => ok = success);
+        foreach (GameStats.StatEvent e in events) GameStats.Sending.Remove(e);
         // Not sent: the events go back in the queue for the next try.
         if (!ok)
         {
@@ -338,12 +341,14 @@ public class OnlineGame : MonoBehaviour
         StartCoroutine(Post(json, (ok, text) =>
         {
             BoardResult result = Parse(ok, text);
-            if (result.ok)
+            if (!result.ok)
             {
-                GameStats.PlayerName = string.IsNullOrEmpty(result.name) ? name : result.name;
-                SendScores();
+                done(result);
+                return;
             }
-            done(result);
+            GameStats.PlayerName = string.IsNullOrEmpty(result.name) ? name : result.name;
+            // The scores first, so the board shown right after joining has them (not 0).
+            SendScores(() => done(result));
         }));
     }
 
@@ -362,6 +367,10 @@ public class OnlineGame : MonoBehaviour
 
     #region HTTP
 
+    // The sheet's script can take over 30 s to answer. Requests run in the background (nothing waits on them),
+    // and stats that don't get through go back in the queue for the next try.
+    private const int RequestTimeout = 60;
+
     // Plain text, so the browser sends it straight to the Apps Script (no CORS preflight).
     private IEnumerator Post(string json, Action<bool, string> done)
     {
@@ -369,7 +378,7 @@ public class OnlineGame : MonoBehaviour
         {
             request.uploadHandler = new UploadHandlerRaw(Encoding.UTF8.GetBytes(json)) { contentType = "text/plain;charset=utf-8" };
             request.downloadHandler = new DownloadHandlerBuffer();
-            request.timeout = 20;
+            request.timeout = RequestTimeout;
             yield return request.SendWebRequest();
             bool ok = request.result == UnityWebRequest.Result.Success;
             done(ok, ok ? request.downloadHandler.text : request.error);
@@ -380,7 +389,7 @@ public class OnlineGame : MonoBehaviour
     {
         using (UnityWebRequest request = UnityWebRequest.Get(url))
         {
-            request.timeout = 20;
+            request.timeout = RequestTimeout;
             yield return request.SendWebRequest();
             bool ok = request.result == UnityWebRequest.Result.Success;
             done(ok, ok ? request.downloadHandler.text : request.error);

@@ -130,7 +130,11 @@ public class LeaderboardWindow : MonoBehaviour
             OneLine(_myValue);   // the row saved in the scene before this wrapped long amounts ("2.54 Terabytes")
         }
         if (_myRank != null) OneLine(_myRank);
-        if (_joinButton != null) _joinButton.gameObject.SetActive(!GameStats.Joined);
+        if (_joinButton != null)
+        {
+            _joinButton.gameObject.SetActive(!GameStats.Joined);
+            foreach (TextMeshProUGUI label in _joinButton.GetComponentsInChildren<TextMeshProUGUI>(true)) OneLine(label);
+        }
         if (GameStats.DevPanelWasUsed && _myName != null) _myName.text += " <size=70%>(dev panel, not sent)</size>";
     }
 

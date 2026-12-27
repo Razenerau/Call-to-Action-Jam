@@ -83,10 +83,16 @@ public class ProtestRound : MonoBehaviour
     public bool KeepNextToBoard = true;
     [Tooltip("Roads across the board (left to right), and down it (top to bottom).")]
     public int RoadsAcross = 2, RoadsDown = 1;
-    [Tooltip("How many of each on the biggest board (8 x 12): X is the fewest, Y the most. Smaller boards get fewer, " +
-             "in proportion to their size (always at least one car).")]
-    public Vector2Int Cars = new Vector2Int(1, 2), Mowers = new Vector2Int(1, 1), OilTrucks = new Vector2Int(0, 1),
-        Hydrants = new Vector2Int(1, 2), Trashcans = new Vector2Int(1, 1), Trees = new Vector2Int(2, 4), Benches = new Vector2Int(1, 3);
+    [Tooltip("How many of each on the biggest board (8 x 12): X is the fewest, Y the most. Smaller boards get fewer: " +
+             "trees and benches in proportion to their size, the things a pigeon can set off less so (see Small Board " +
+             "Objects), so even the first boards have chains to make.")]
+    public Vector2Int Cars = new Vector2Int(2, 3), Mowers = new Vector2Int(1, 2), OilTrucks = new Vector2Int(1, 2),
+        Hydrants = new Vector2Int(2, 3), Trashcans = new Vector2Int(1, 2), Trees = new Vector2Int(2, 4), Benches = new Vector2Int(1, 3);
+    [Tooltip("How much smaller boards keep of the cars, mowers, oil trucks, hydrants and trash cans: 0 in proportion " +
+             "to their size, 1 all of them. 0.5: a 5x5 board (a quarter of the biggest) keeps about half.")]
+    [Range(0f, 1f)] public float SmallBoardObjects = 0.5f;
+    [Tooltip("Fewest cars, mowers, oil trucks, hydrants and trash cans together on any board.")]
+    public int LeastUsableObjects = 4;
     [Tooltip("Seconds a moving car, mower or truck takes to cross one cell.")]
     public float VehicleStepSeconds = 0.09f;
     [Tooltip("Squares around an exploding oil truck that are hit, before upgrades (3: a 3x3 square).")]
@@ -247,7 +253,7 @@ public class ProtestRound : MonoBehaviour
     [SerializeField, HideInInspector] private int _settingsVersion;
     private bool UpgradeSettings()
     {
-        if (_settingsVersion >= 2) return false;
+        if (_settingsVersion >= 3) return false;
         if (_settingsVersion < 1)
         {
             if (PigeonRespawnSeconds < 10f) PigeonRespawnSeconds = 10f;
@@ -256,7 +262,16 @@ public class ProtestRound : MonoBehaviour
         if (MinProtesters == 5 && MaxProtesters == 8) { MinProtesters = 10; MaxProtesters = 12; }
         if (MoreProtestersEveryRounds == 3) MoreProtestersEveryRounds = 2;
         if (MostProtesters == 14) MostProtesters = 24;
-        _settingsVersion = 2;
+        if (_settingsVersion < 3)
+        {
+            // More to set off, and small boards keep more of it (the first boards had one car for 10-12 people).
+            if (Cars == new Vector2Int(1, 2)) Cars = new Vector2Int(2, 3);
+            if (Mowers == new Vector2Int(1, 1)) Mowers = new Vector2Int(1, 2);
+            if (OilTrucks == new Vector2Int(0, 1)) OilTrucks = new Vector2Int(1, 2);
+            if (Hydrants == new Vector2Int(1, 2)) Hydrants = new Vector2Int(2, 3);
+            if (Trashcans == new Vector2Int(1, 1)) Trashcans = new Vector2Int(1, 2);
+        }
+        _settingsVersion = 3;
         return true;
     }
 
@@ -629,7 +644,7 @@ public class ProtestRound : MonoBehaviour
         _roundTime += dt;
         if (_state == State.Playing)
         {
-            _battery -= dt;
+            if (!_handShowing) _battery -= dt;   // the battery waits while the tutorial hand shows what to do
             Steal(dt);
         }
         if (_pigeonsReady < Pigeons)
@@ -785,7 +800,7 @@ public class ProtestRound : MonoBehaviour
         if (_resultTitle != null) _resultTitle.text = alive == 0 ? "ALL CLEAR!" : "BATTERY DEAD";
         if (_resultKills != null) _resultKills.text = $"Taken: {_killed} of {_total} protesters";
         if (_resultRecovered != null) _resultRecovered.text = $"Data recovered: +{Adding.FormatBytes(_recovered)}";
-        if (_resultLost != null) _resultLost.text = $"Data lost: -{Adding.FormatBytes(lost)}";
+        if (_resultLost != null) _resultLost.text = lost > 0 ? $"Data lost: -{Adding.FormatBytes(lost)}" : "No data lost";
         if (_resultMore != null)
         {
             var more = new System.Text.StringBuilder();
@@ -964,12 +979,19 @@ public class ProtestRound : MonoBehaviour
             return;
         }
 
-        // Fewer things on smaller boards, in proportion to their size.
+        // Fewer things on smaller boards: trees and benches in proportion to the size, the things a pigeon sets off
+        // less so (share ^ (1 - Small Board Objects)), and never fewer than Least Usable Objects of those.
         float share = Mathf.Clamp01(Columns * Rows / 96f);
+        float usableShare = Mathf.Pow(share, 1f - Mathf.Clamp01(SmallBoardObjects));
         int Scaled(Vector2Int range, int least = 0) => Mathf.Max(least, Mathf.RoundToInt(Count(range) * share));
+        int Usable(Vector2Int range, int least = 0) => Mathf.Max(least, Mathf.RoundToInt(Count(range) * usableShare));
+
+        int cars = Usable(Cars, 1), trucks = Usable(OilTrucks), mowers = Usable(Mowers), hydrants = Usable(Hydrants), trashcans = Usable(Trashcans);
+        // Topped up to the fewest allowed, a hydrant or trash can at a time (they fit on any sidewalk).
+        for (int i = 0; cars + trucks + mowers + hydrants + trashcans < LeastUsableObjects && i < 20; i++)
+            if (i % 2 == 0) hydrants++; else trashcans++;
 
         // Cars and oil trucks on the roads, facing the longer way along them; mowers on the grass.
-        int cars = Scaled(Cars, 1), trucks = Scaled(OilTrucks);
         for (int i = 0; i < cars + trucks; i++)
         {
             Kind kind = i < cars ? Kind.Car : Kind.Truck;
@@ -985,11 +1007,8 @@ public class ProtestRound : MonoBehaviour
                 break;
             }
         }
-        int mowers = Scaled(Mowers);
         for (int i = 0; i < mowers; i++) AddOn(Kind.Mower, g => g == Ground.Grass, true);
-        int hydrants = Scaled(Hydrants);
         for (int i = 0; i < hydrants; i++) AddOn(Kind.Hydrant, g => g == Ground.Sidewalk, false);
-        int trashcans = Scaled(Trashcans);
         for (int i = 0; i < trashcans; i++) AddOn(Kind.Trashcan, g => g == Ground.Sidewalk, false);
         int trees = Scaled(Trees);
         for (int i = 0; i < trees; i++) AddOn(Kind.Tree, g => g == Ground.Grass, false);
@@ -1558,7 +1577,10 @@ public class ProtestRound : MonoBehaviour
         if (_dragged == p) _dragged = null;
         _killed++;
         if (ResearchTree.Instance != null) ResearchTree.Instance.AddKill();   // the Research tab spends these
-        _chain = _roundTime - _lastKillAt <= ChainSeconds ? _chain + 1 : 1;
+        // Infected protesters die Infected Seconds after the one before them: a chain of infection stays one chain
+        // even when that's as long as Chain Seconds.
+        float window = p.Infected ? Mathf.Max(ChainSeconds, InfectedSeconds) + 0.25f : ChainSeconds;
+        _chain = _roundTime - _lastKillAt <= window ? _chain + 1 : 1;
         _lastKillAt = _roundTime;
         double chainBonus = 1.0 + ChainStep * (_chain - 1);
         BigDouble reward = EnemyController.Instance != null ? EnemyController.Instance.RewardKill(p.Stolen, chainBonus) : 0;
@@ -1826,10 +1848,11 @@ public class ProtestRound : MonoBehaviour
         if (_help == null)
         {
             made = true;
-            Image help = PlaceholderShapes.AddImage(_screen, "Highlights Help", PlaceholderShapes.RoundedSquare, new Color(0.12f, 0.13f, 0.17f, 0.97f), new Vector2(920f, 1040f), Vector2.zero);
+            Image help = PlaceholderShapes.AddImage(_screen, "Highlights Help", PlaceholderShapes.RoundedSquare, new Color(0.12f, 0.13f, 0.17f, 1f), new Vector2(920f, 1040f), Vector2.zero);
             help.raycastTarget = true;
             _help = help.rectTransform;
             TextMeshProUGUI title = MakeText(_help, "Title", "WHERE TO PUT PIGEONS", 52f, TextAlignmentOptions.Center);
+            OneLine(title, 28f);
             Place(title.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 420f), new Vector2(860f, 90f));
             title.fontStyle = FontStyles.Bold;
 
@@ -1876,11 +1899,18 @@ public class ProtestRound : MonoBehaviour
     // Fixes to how the screen looks, for a Protest Round saved in the scene before them: round corners that don't
     // stretch, and texts that shrink to fit on one line instead of wrapping. True when anything changed.
     [SerializeField, HideInInspector] private int _lookVersion;
-    private const int LookVersion = 1;
+    private const int LookVersion = 2;
     private bool FixLooks()
     {
         if (_lookVersion >= LookVersion) return false;
+        if (_lookVersion < 1) FixLooks1();
+        if (_lookVersion < 2) FixLooks2();
         _lookVersion = LookVersion;
+        return true;
+    }
+
+    private void FixLooks1()
+    {
         foreach (RectTransform part in new[] { _warning, _screen })
         {
             if (part == null) continue;
@@ -1913,8 +1943,27 @@ public class ProtestRound : MonoBehaviour
             _warningText.enableAutoSizing = true;
             _warningText.margin = new Vector4(36f, 14f, 36f, 14f);
         }
-        return true;
     }
+
+    // After the first Unity test: the board starts lower (room for a wide battery bar), the title keeps clear of
+    // the MENU button, the help and results windows hide the board, and the hint loses its old text.
+    private void FixLooks2()
+    {
+        if (_board != null && _board.offsetMax.y > -BoardTop)
+            _board.offsetMax = new Vector2(_board.offsetMax.x, -BoardTop);
+        if (_titleText != null)
+            _titleText.rectTransform.sizeDelta = new Vector2(Mathf.Min(TitleWidth, _titleText.rectTransform.sizeDelta.x), _titleText.rectTransform.sizeDelta.y);
+        foreach (RectTransform window in new[] { _help, _results })
+        {
+            Image image = window != null ? window.GetComponent<Image>() : null;
+            if (image != null) image.color = new Color(image.color.r, image.color.g, image.color.b, 1f);
+        }
+        if (_help != null && _help.Find("Title") is RectTransform helpTitle) OneLine(helpTitle.GetComponent<TextMeshProUGUI>(), 28f);
+        if (_hintText != null && _hintText.text == "Tap a spot on the street, or drag the pigeon there.") _hintText.text = _hint;
+    }
+
+    // Where the board starts below the top of the screen, and how wide the round's title can be.
+    private const float BoardTop = 270f, TitleWidth = 520f;
 
     // One line that shrinks to fit its box (down to `smallest`) instead of wrapping.
     private static void OneLine(TextMeshProUGUI text, float smallest)
@@ -1933,7 +1982,9 @@ public class ProtestRound : MonoBehaviour
         if (!KeepNextToBoard || _screen == null || _cell <= 0f) return;
         float half = Columns * _cell * 0.5f;
         float card = _pigeonCard != null ? _pigeonCard.rectTransform.sizeDelta.x * 0.5f : 110f;
-        if (_batteryFill != null && _batteryFill.rectTransform.parent is RectTransform battery)
+        // Only a small corner battery moves (a wide battery bar across the top stays where it is).
+        if (_batteryFill != null && _batteryFill.rectTransform.parent is RectTransform battery &&
+            battery.rect.width < _screen.rect.width * 0.4f)
         {
             float y = battery.anchoredPosition.y;
             battery.anchorMin = battery.anchorMax = new Vector2(0.5f, 1f);
@@ -2189,7 +2240,7 @@ public class ProtestRound : MonoBehaviour
         Stretch(_screen);
 
         _titleText = MakeText(_screen, "Title", "PROTEST", 46f, TextAlignmentOptions.Center);
-        Place(_titleText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -40f), new Vector2(600f, 70f));
+        Place(_titleText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -50f), new Vector2(TitleWidth, 70f));
         _titleText.fontStyle = FontStyles.Bold;
         _killsText = MakeText(_screen, "Taken", "0 / 0 taken", 36f, TextAlignmentOptions.Center);
         Place(_killsText.rectTransform, new Vector2(0.5f, 1f), new Vector2(0f, -112f), new Vector2(600f, 50f));
@@ -2221,7 +2272,7 @@ public class ProtestRound : MonoBehaviour
         _board.anchorMin = Vector2.zero;
         _board.anchorMax = Vector2.one;
         _board.offsetMin = new Vector2(24f, 290f);
-        _board.offsetMax = new Vector2(-24f, -220f);
+        _board.offsetMax = new Vector2(-24f, -BoardTop);
 
         _chainText = MakeText(_screen, "Chain", "", 80f, TextAlignmentOptions.Center);
         Place(_chainText.rectTransform, new Vector2(0.5f, 0.5f), new Vector2(0f, 200f), new Vector2(900f, 200f));
@@ -2255,7 +2306,7 @@ public class ProtestRound : MonoBehaviour
         Place(_bonusText.rectTransform, new Vector2(1f, 0f), new Vector2(-200f, 150f), new Vector2(360f, 220f));
 
         // The results.
-        Image results = PlaceholderShapes.AddImage(_screen, "Results", PlaceholderShapes.RoundedSquare, new Color(0.12f, 0.13f, 0.17f, 0.97f), new Vector2(920f, 1060f), Vector2.zero);
+        Image results = PlaceholderShapes.AddImage(_screen, "Results", PlaceholderShapes.RoundedSquare, new Color(0.12f, 0.13f, 0.17f, 1f), new Vector2(920f, 1060f), Vector2.zero);
         results.raycastTarget = true;
         _results = results.rectTransform;
         _resultTitle = MakeText(_results, "Title", "ALL CLEAR!", 72f, TextAlignmentOptions.Center);
