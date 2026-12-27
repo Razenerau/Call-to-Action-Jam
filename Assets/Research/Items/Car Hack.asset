@@ -10,19 +10,21 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
-  m_Name: Fast Pigeons IV
+  m_Name: Car Hack
   m_EditorClassIdentifier: 
-  Title: Fast Pigeons IV
-  Description: Used-up pigeons come back in 6 seconds.
-  Illustration: {fileID: 21300000, guid: f0e2b6afa2f82984a98d3438e836d634, type: 3}
+  Title: Car Hack
+  Description: Cars come to protests. A pigeon in a car drives it forward until it
+    hits something, taking everyone in its way.
+  Illustration: {fileID: 21300000, guid: d69164137ad81d64890abd112bc291f2, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 40
+  KillsNeeded: 3
   Prerequisites:
-  - {fileID: 11400000, guid: f3aa33550e09de246b6ad07dd22be72d, type: 2}
-  Branch: 7
-  Effect: 8
-  Level: 4
+  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
+  Branch: 9
+  Effect: 15
+  Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

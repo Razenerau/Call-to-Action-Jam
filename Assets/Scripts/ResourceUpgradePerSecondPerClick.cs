@@ -1,3 +1,4 @@
+using BreakInfinity;
 using System.Collections;
 using System.Collections.Generic;
 using System.Resources;
@@ -13,15 +14,17 @@ public class ResourceUpgradePerSecondPerClick : ResourceUpgrade
 
     // Bought `times` times at once: one timer for all of them, not one each.
     public override void ApplyUpgrade(int times) {
+        // Levels past a prestige (level 100...) add much more: see Prestige Every.
+        BigDouble amount = AmountFor(times);
         Level += times;
 
         // Spawns (instantiates) a timer prefab at position (0,0,0), under "Runtime (made by scripts) > Passive Income Timers"
         GameObject go = Instantiate(GameManager.instance.ResourcePerSecondObjectToSpawn, Vector3.zero, Quaternion.identity, RuntimeObjects.Group("Passive Income Timers"));
         
         // Configures the spawned timer object with this upgrade's resource amount
-        go.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = UpgradeAmount * times;
+        go.GetComponent<ResourcePerSecondTimer>().ResourcePerSecond = amount;
         
         // Updates GameManager's passive resource tracking and UI display
-        GameManager.instance.SimpleResourcePerSecondIncrease(UpgradeAmount * times);
+        GameManager.instance.SimpleResourcePerSecondIncrease(amount);
     }
 }

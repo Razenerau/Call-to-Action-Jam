@@ -10,19 +10,20 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
-  m_Name: Fast Pigeons V
+  m_Name: Extra Drone III
   m_EditorClassIdentifier: 
-  Title: Fast Pigeons V
-  Description: Used-up pigeons come back in 5 seconds.
-  Illustration: {fileID: 21300000, guid: f0e2b6afa2f82984a98d3438e836d634, type: 3}
+  Title: Extra Drone III
+  Description: Start every protest with 4 pigeons.
+  Illustration: {fileID: 21300000, guid: 9be660c9ac3f38d47b12ec1e12d1ff6e, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 55
+  KillsNeeded: 28
   Prerequisites:
-  - {fileID: 11400000, guid: 31ad2abd45d8e0d4e8b3389d67afd188, type: 2}
+  - {fileID: 11400000, guid: 29337e341f9cfb34e927bee2a2eaa5c3, type: 2}
   Branch: 7
-  Effect: 8
-  Level: 5
+  Effect: 13
+  Level: 3
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

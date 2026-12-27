@@ -347,7 +347,12 @@ public class DevPanel : MonoBehaviour
         {
             NumberRow("Rounds won (board size)", () => round.DevRoundsWon.ToString(CultureInfo.InvariantCulture), v => round.DevRoundsWon = Mathf.Max(0, (int)v));
             NumberRow("Upgrade: battery per pigeon (0-11)", () => round.BatteryLevel.ToString(CultureInfo.InvariantCulture), v => round.BatteryLevel = Mathf.Clamp((int)v, 0, 11));
-            NumberRow("Upgrade: pigeon respawn (0-5)", () => round.RespawnLevel.ToString(CultureInfo.InvariantCulture), v => round.RespawnLevel = Mathf.Clamp((int)v, 0, 5));
+            NumberRow("Upgrade: extra pigeons (0-3)", () => round.ExtraPigeonLevel.ToString(CultureInfo.InvariantCulture), v => round.ExtraPigeonLevel = Mathf.Clamp((int)v, 0, 3));
+            NumberRow("Unlock hydrants (0-1)", () => round.HydrantsUnlocked.ToString(CultureInfo.InvariantCulture), v => round.HydrantsUnlocked = Mathf.Clamp((int)v, 0, 1));
+            NumberRow("Unlock cars (0-1)", () => round.CarsUnlocked.ToString(CultureInfo.InvariantCulture), v => round.CarsUnlocked = Mathf.Clamp((int)v, 0, 1));
+            NumberRow("Unlock trash cans (0-1)", () => round.TrashcansUnlocked.ToString(CultureInfo.InvariantCulture), v => round.TrashcansUnlocked = Mathf.Clamp((int)v, 0, 1));
+            NumberRow("Unlock lawn mowers (0-1)", () => round.MowersUnlocked.ToString(CultureInfo.InvariantCulture), v => round.MowersUnlocked = Mathf.Clamp((int)v, 0, 1));
+            NumberRow("Unlock oil trucks (0-1)", () => round.OilTrucksUnlocked.ToString(CultureInfo.InvariantCulture), v => round.OilTrucksUnlocked = Mathf.Clamp((int)v, 0, 1));
             NumberRow("Upgrade: lure 7x7 (0-1)", () => round.LureLevel.ToString(CultureInfo.InvariantCulture), v => round.LureLevel = Mathf.Clamp((int)v, 0, 1));
             NumberRow("Upgrade: explosion 5x5 (0-1)", () => round.ExplosionLevel.ToString(CultureInfo.InvariantCulture), v => round.ExplosionLevel = Mathf.Clamp((int)v, 0, 1));
             NumberRow("Upgrade: hydrant range (0-4)", () => round.HydrantLevel.ToString(CultureInfo.InvariantCulture), v => round.HydrantLevel = Mathf.Clamp((int)v, 0, 4));
@@ -389,7 +394,9 @@ public class DevPanel : MonoBehaviour
 
         Section("CAPTCHAS");
         Buttons("Open a captcha", null, ("SNAKE", () => { Close(); CaptchaManager.Instance?.Open(0); }),
-            ("FLAPPY", () => { Close(); CaptchaManager.Instance?.Open(1); }));
+            ("FLAPPY", () => { Close(); CaptchaManager.Instance?.Open(1); }), ("BRICKS", () => { Close(); CaptchaManager.Instance?.Open(2); }));
+        Buttons("More captchas", null, ("PIGEON", () => { Close(); CaptchaManager.Instance?.Open(3); }),
+            ("BUGS", () => { Close(); CaptchaManager.Instance?.Open(4); }), ("BLOCKS", () => { Close(); CaptchaManager.Instance?.Open(5); }));
 
         Section("BOOSTS");
         Buttons("Start a boost", null, ("SPEED", () => Boosts.Activate(BoostType.Speed)), ("TAP KILL", () => Boosts.Activate(BoostType.TapToKill)),

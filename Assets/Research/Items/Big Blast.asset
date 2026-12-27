@@ -18,11 +18,12 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 7
+  KillsNeeded: 16
   Prerequisites:
-  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
-  Branch: 8
+  - {fileID: 11400000, guid: be2a86182f76b064aaa1471aaf88c473, type: 2}
+  Branch: 12
   Effect: 10
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

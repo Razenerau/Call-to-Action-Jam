@@ -14,15 +14,16 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   Title: Toxic Cloud
   Description: Trash can gas fills a 5x5 square instead of 3x3.
-  Illustration: {fileID: 21300000, guid: e1cca888f217859428a2c854089cc9e7, type: 3}
+  Illustration: {fileID: 21300000, guid: cdf030cafd18d9743903f3a77ef305e6, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 10
+  KillsNeeded: 14
   Prerequisites:
-  - {fileID: 11400000, guid: bd259eabff759bd4fa5662d7a5d8760b, type: 2}
-  Branch: 8
+  - {fileID: 11400000, guid: a30c69d42c06954418556b032cf83237, type: 2}
+  Branch: 10
   Effect: 12
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

@@ -88,6 +88,12 @@ public class SoundManager : MonoBehaviour
         source.PlayOneShot(clip, Mathf.Clamp01(volume) * EffectsVolume);
     }
 
+    // Stops what a channel is playing (the battery warning when a protest round ends).
+    public static void StopChannel(string channel)
+    {
+        if (Instance != null && Instance._channels.TryGetValue(channel, out AudioSource source) && source != null) source.Stop();
+    }
+
     // Plays a clip that slows down (and drops in pitch) while it plays, like a record winding down.
     // Used when the typing streak timer runs out.
     private AudioSource _slowSource;

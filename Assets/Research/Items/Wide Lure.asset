@@ -15,15 +15,16 @@ MonoBehaviour:
   Title: Wide Lure
   Description: A pigeon on the ground lures protesters from a 7x7 square instead
     of 5x5.
-  Illustration: {fileID: 21300000, guid: e1cca888f217859428a2c854089cc9e7, type: 3}
+  Illustration: {fileID: 21300000, guid: f0e2b6afa2f82984a98d3438e836d634, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 35
+  KillsNeeded: 24
   Prerequisites:
-  - {fileID: 11400000, guid: 245e36a7d6c5ab842b068a377c2327f5, type: 2}
-  Branch: 8
+  - {fileID: 11400000, guid: 919881d5165c3c046b4f8c22a2f954a4, type: 2}
+  Branch: 7
   Effect: 9
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

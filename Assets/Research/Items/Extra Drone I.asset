@@ -10,19 +10,21 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
-  m_Name: Fast Pigeons I
+  m_Name: Extra Drone I
   m_EditorClassIdentifier: 
-  Title: Fast Pigeons I
-  Description: A used-up pigeon comes back in 9 seconds instead of 10.
-  Illustration: {fileID: 21300000, guid: f0e2b6afa2f82984a98d3438e836d634, type: 3}
+  Title: Extra Drone I
+  Description: Start every protest with 2 pigeons instead of 1. A pigeon put into
+    an object is used up until the next protest.
+  Illustration: {fileID: 21300000, guid: 9be660c9ac3f38d47b12ec1e12d1ff6e, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 6
+  KillsNeeded: 4
   Prerequisites:
   - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
   Branch: 7
-  Effect: 8
+  Effect: 13
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

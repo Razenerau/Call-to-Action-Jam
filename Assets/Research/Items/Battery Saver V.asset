@@ -18,7 +18,7 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 32
+  KillsNeeded: 30
   Prerequisites:
   - {fileID: 11400000, guid: cd39a47b47778a247bf2c82352f5f165, type: 2}
   Branch: 6
@@ -26,3 +26,4 @@ MonoBehaviour:
   Level: 5
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3

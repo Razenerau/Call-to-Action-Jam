@@ -12,6 +12,10 @@ public class FooterButtonLook : MonoBehaviour
     public Color ReturnColor = new Color(0.85f, 0.13f, 0.13f, 1f);
     [Tooltip("Sorting order of the buttons' own canvas, above the rest of the screen (below the menu).")]
     public int SortingOrder = 500;
+    [Tooltip("Room kept between the label and each side of the button (its dark frame is about 6).")]
+    public float LabelMargin = 12f;
+    [Tooltip("The label shrinks to fit, down to this size.")]
+    public float SmallestLabel = 12f;
 
     private TextMeshProUGUI _label;
     private Image _background;
@@ -40,16 +44,17 @@ public class FooterButtonLook : MonoBehaviour
         if (_label != null)
         {
             _normalText = _label.text;
-            // One line with a little room at the sides ("Automate" touched its edges); it shrinks to fit.
+            // One line clear of the button's dark frame (about 6 at each side; "Automate" ran into it). It shrinks to
+            // fit, down to Smallest Label.
             _label.enableWordWrapping = false;
             if (!_label.enableAutoSizing)
             {
                 _label.fontSizeMax = _label.fontSize;
-                _label.fontSizeMin = Mathf.Min(_label.fontSize, 14f);
                 _label.enableAutoSizing = true;
             }
+            _label.fontSizeMin = Mathf.Min(_label.fontSizeMin > 0f ? _label.fontSizeMin : SmallestLabel, SmallestLabel);
             Vector4 m = _label.margin;
-            _label.margin = new Vector4(Mathf.Max(m.x, 8f), m.y, Mathf.Max(m.z, 8f), m.w);
+            _label.margin = new Vector4(Mathf.Max(m.x, LabelMargin), m.y, Mathf.Max(m.z, LabelMargin), m.w);
         }
         if (_background != null) _normalColor = _background.color;
 

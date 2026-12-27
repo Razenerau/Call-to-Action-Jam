@@ -13,11 +13,17 @@ public enum ResearchEffect
     Takeover,        // tap cars, detonate gravestones, pick up several humans
     // Protest round upgrades (bought with protesters killed). Level is the upgrade's level.
     ProtestBattery,  // each level: placements use 1% less battery; level 11: none
-    ProtestRespawn,  // each level: pigeons come back 1 second sooner
+    ProtestRespawn,  // no longer used (pigeons used up stay gone for the protest): Extra Drone replaced it
     ProtestLure,     // pigeons on the ground lure in a 7x7 square
     ProtestExplosion,// oil trucks explode in a 5x5 square
     ProtestHydrant,  // water reaches 1 square farther each level; level 4: to the edge
-    ProtestGas       // trash can gas in a 5x5 square
+    ProtestGas,      // trash can gas in a 5x5 square
+    ProtestPigeons,    // each level: one more pigeon a round (Extra Drone)
+    ProtestHydrants,   // hydrants come in protest rounds (Hydrant Hack)
+    ProtestCars,       // cars come in protest rounds (Car Hack)
+    ProtestTrashcans,  // trash cans come in protest rounds (Trash Can Hack)
+    ProtestMowers,     // lawn mowers come in protest rounds (Mower Hack)
+    ProtestOilTrucks,  // oil trucks come in protest rounds (Oil Truck Hack)
 }
 
 public enum DataUnit { Bytes, KB, MB, GB, TB, PB, EB }
@@ -62,6 +68,10 @@ public class ResearchItem : ScriptableObject
     [Tooltip("Its share of the bonus pigeons, shown in the small box next to it. The game splits 3 pigeons per " +
              "populated district (minus the ones Deploy Drones gives) over all items by this weight. 0: no bonus.")]
     public float BonusPigeonWeight;
+
+    // Which version of AI Takeover > Make research tree last brought it up to date (it changes items it made before
+    // only once per version, so what's changed in the Inspector afterwards stays).
+    [SerializeField, HideInInspector] public int MakerVersion;
 
     // Saved by this name, so keep it when renaming the title.
     public string Id => name;

@@ -17,6 +17,8 @@ MonoBehaviour:
   Illustration: {fileID: 21300000, guid: b2c1c13b80e02cd42897cf174d8f9c7c, type: 3}
   DataAmount: 65
   Unit: 3
+  PaidWithKills: 0
+  KillsNeeded: 10
   Prerequisites:
   - {fileID: 11400000, guid: 1616ce4a27518da48bf6323e92a26a75, type: 2}
   Branch: 4
@@ -24,3 +26,4 @@ MonoBehaviour:
   Level: 2
   Pigeons: 0
   BonusPigeonWeight: 1
+  MakerVersion: 3

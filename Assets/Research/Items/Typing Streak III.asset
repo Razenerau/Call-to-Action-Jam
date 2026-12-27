@@ -15,8 +15,10 @@ MonoBehaviour:
   Title: Typing Streak III
   Description: The streak can reach one more tier (up to x1.15).
   Illustration: {fileID: 21300000, guid: 5af73c780516d8144923e4b675af51f9, type: 3}
-  DataAmount: 100
+  DataAmount: 1
   Unit: 2
+  PaidWithKills: 0
+  KillsNeeded: 10
   Prerequisites:
   - {fileID: 11400000, guid: 8b98254f17b36dd40ac4586d75f36b1b, type: 2}
   Branch: 0
@@ -24,3 +26,4 @@ MonoBehaviour:
   Level: 3
   Pigeons: 0
   BonusPigeonWeight: 0
+  MakerVersion: 3
