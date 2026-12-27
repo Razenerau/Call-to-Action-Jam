@@ -38,6 +38,12 @@ public class ResearchCompleteWindow : MonoBehaviour
 
     private float _timeScaleBefore = 1f;
     private bool _paused;
+    private ResearchItem _waiting;   // done while something covered the clicker: its window comes after
+
+    // A protest round (its warning, the round, its results) or a captcha is up: the window waits until it's over,
+    // since both sit above the game's canvas and would take the taps meant for the window and the tree.
+    private static bool Covered =>
+        ProtestRound.Busy || (CaptchaManager.Instance != null && CaptchaManager.Instance.IsOpen);
 
 #if UNITY_EDITOR
     private void OnValidate()
@@ -153,7 +159,13 @@ public class ResearchCompleteWindow : MonoBehaviour
     // A pick owed from before the game was closed: the window again, as soon as the game is running.
     private void Update()
     {
-        if (_askedAfterLoad) return;
+        if (_waiting != null && !Covered && SceneTimer.timerIsRunning)
+        {
+            ResearchItem item = _waiting;
+            _waiting = null;
+            Show(item);
+        }
+        if (_askedAfterLoad || Covered) return;
         GameManager game = GameManager.instance;
         ResearchTree tree = ResearchTree.Instance;
         if (game == null || !game.ProgressLoaded || tree == null || !SceneTimer.timerIsRunning) return;
@@ -168,6 +180,13 @@ public class ResearchCompleteWindow : MonoBehaviour
     private void OnCompleted(ResearchItem item)
     {
         if (Quiet || item == null || _panel == null || GameManager.instance == null || !GameManager.instance.ProgressLoaded) return;
+        if (Covered)
+        {
+            // Owed straight away (so it's saved), shown once the protest or the captcha is over.
+            PickOwed = item.Id;
+            _waiting = item;
+            return;
+        }
         Show(item);
     }
 

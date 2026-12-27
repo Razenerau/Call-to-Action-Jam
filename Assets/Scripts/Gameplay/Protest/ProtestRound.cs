@@ -169,6 +169,8 @@ public class ProtestRound : MonoBehaviour
     public float DragHumansSeconds = 6f;
 
     [Header("Look of the board")]
+    [Tooltip("Space kept clear on each side of the results title (a long one like ALL DRONES WERE DEPLETED shrinks to fit).")]
+    public float ResultTitleSideSpace = 60f;
     public Color Grass = new Color(0.33f, 0.6f, 0.3f);
     public Color Sidewalk = new Color(0.68f, 0.68f, 0.66f);
     public Color Road = new Color(0.24f, 0.24f, 0.27f);
@@ -833,7 +835,12 @@ public class ProtestRound : MonoBehaviour
             Continue();
             return;
         }
-        if (_resultTitle != null) _resultTitle.text = alive == 0 ? "ALL CLEAR!" : _depleted ? "ALL DRONES WERE DEPLETED" : "BATTERY DEAD";
+        if (_resultTitle != null)
+        {
+            _resultTitle.text = alive == 0 ? "ALL CLEAR!" : _depleted ? "ALL DRONES WERE DEPLETED" : "BATTERY DEAD";
+            Vector4 m = _resultTitle.margin;
+            _resultTitle.margin = new Vector4(Mathf.Max(m.x, ResultTitleSideSpace), m.y, Mathf.Max(m.z, ResultTitleSideSpace), m.w);
+        }
         if (_resultKills != null) _resultKills.text = $"Taken: {_killed} of {_total} protesters";
         if (_resultRecovered != null) _resultRecovered.text = $"Data recovered: +{Adding.FormatBytes(_recovered)}";
         if (_resultLost != null)
@@ -1051,26 +1058,14 @@ public class ProtestRound : MonoBehaviour
             picked.Add(kinds[i % kinds.Count]);
         }
 
-        // Cars and oil trucks on the roads, facing the longer way along them; mowers on the grass; hydrants and trash
-        // cans on the sidewalks.
+        // Each where it belongs (see Place Kind). A kind with no spot left on this board (a small board's few roads or grass) gives way to another unlocked
+        // kind, so the board still gets its ways to kill.
         foreach (Kind kind in picked)
         {
-            if (kind == Kind.Car || kind == Kind.Truck)
-            {
-                for (int tries = 0; tries < 30; tries++)
-                {
-                    var c = new Vector2Int(Random.Range(0, Columns), Random.Range(0, Rows));
-                    if (_ground[c.x, c.y] != Ground.Road || _pieces[c.x, c.y] != null) continue;
-                    bool isAcross = across.Contains(c.y), isDown = down.Contains(c.x);
-                    if (isAcross && isDown) continue;
-                    Vector2Int dir = isAcross ? (c.x < Columns / 2 ? Vector2Int.right : Vector2Int.left)
-                                              : (c.y < Rows / 2 ? Vector2Int.up : Vector2Int.down);
-                    AddPiece(kind, c, dir);
-                    break;
-                }
-            }
-            else if (kind == Kind.Mower) AddOn(Kind.Mower, g => g == Ground.Grass, true);
-            else AddOn(kind, g => g == Ground.Sidewalk, false);
+            if (PlaceKind(kind, across, down)) continue;
+            Shuffle(kinds);
+            foreach (Kind other in kinds)
+                if (other != kind && PlaceKind(other, across, down)) break;
         }
         int trees = Scaled(Trees);
         for (int i = 0; i < trees; i++) AddOn(Kind.Tree, g => g == Ground.Grass, false);
@@ -1142,12 +1137,41 @@ public class ProtestRound : MonoBehaviour
         }
     }
 
-    private void AddOn(Kind kind, System.Func<Ground, bool> where, bool needsRoom)
+    // Cars and oil trucks on the roads, facing the longer way along them (not on a crossing); mowers on the grass;
+    // hydrants and trash cans on the sidewalks. False when there's no free spot for it.
+    private bool PlaceKind(Kind kind, ICollection<int> across, ICollection<int> down)
     {
-        for (int tries = 0; tries < 40; tries++)
+        if (kind == Kind.Car || kind == Kind.Truck)
         {
-            var c = new Vector2Int(Random.Range(0, Columns), Random.Range(0, Rows));
-            if (!where(_ground[c.x, c.y]) || _pieces[c.x, c.y] != null) continue;
+            var spots = new List<Vector2Int>();
+            for (int x = 0; x < Columns; x++)
+                for (int y = 0; y < Rows; y++)
+                {
+                    if (_ground[x, y] != Ground.Road || _pieces[x, y] != null) continue;
+                    if (across.Contains(y) && down.Contains(x)) continue;
+                    spots.Add(new Vector2Int(x, y));
+                }
+            if (spots.Count == 0) return false;
+            Vector2Int c = spots[Random.Range(0, spots.Count)];
+            Vector2Int dir = across.Contains(c.y) ? (c.x < Columns / 2 ? Vector2Int.right : Vector2Int.left)
+                                                  : (c.y < Rows / 2 ? Vector2Int.up : Vector2Int.down);
+            AddPiece(kind, c, dir);
+            return true;
+        }
+        if (kind == Kind.Mower) return AddOn(Kind.Mower, g => g == Ground.Grass, true);
+        return AddOn(kind, g => g == Ground.Sidewalk, false);
+    }
+
+    // On a free square of the right ground, picked at random out of all of them. False when none fits.
+    private bool AddOn(Kind kind, System.Func<Ground, bool> where, bool needsRoom)
+    {
+        var spots = new List<Vector2Int>();
+        for (int x = 0; x < Columns; x++)
+            for (int y = 0; y < Rows; y++)
+                if (where(_ground[x, y]) && _pieces[x, y] == null) spots.Add(new Vector2Int(x, y));
+        Shuffle(spots);
+        foreach (Vector2Int c in spots)
+        {
             Vector2Int dir = Sides[Random.Range(0, Sides.Length)];
             if (needsRoom)
             {
@@ -1162,8 +1186,9 @@ public class ProtestRound : MonoBehaviour
                 if (best < 2) continue;
             }
             AddPiece(kind, c, dir);
-            return;
+            return true;
         }
+        return false;
     }
 
     private Piece AddPiece(Kind kind, Vector2Int c, Vector2Int dir)
