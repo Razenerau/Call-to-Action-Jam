@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
+  m_Name: Fire Hose
+  m_EditorClassIdentifier: 
+  Title: Fire Hose
+  Description: Hydrant water reaches the edge of the board (until something is in
+    the way).
+  Illustration: {fileID: 21300000, guid: ba63d2ca7e43d384dbe8e85feb8ccedd, type: 3}
+  DataAmount: 0
+  Unit: 0
+  PaidWithKills: 1
+  KillsNeeded: 32
+  Prerequisites:
+  - {fileID: 11400000, guid: ca957d45649ea3c4d8eb35203495e66b, type: 2}
+  Branch: 8
+  Ring: TAKEOVER
+  Effect: 11
+  Level: 4
+  Pigeons: 0
+  BonusPigeonWeight: 0
+  MakerVersion: 5

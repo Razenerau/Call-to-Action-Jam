@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 84b4188a44a74915985ea4fb46bb98e2, type: 3}
+  m_Name: City Tiles
+  m_EditorClassIdentifier: 
+  Grass: {fileID: 11400000, guid: 3e197f465e56cb442a92c6fc9633761a, type: 2}
+  Park: {fileID: 11400000, guid: dddb8d310c34f8547a09224d0343fcfc, type: 2}
+  Road: {fileID: 11400000, guid: f407c6cf9ffddbb459fec2741871b57e, type: 2}
+  RoadLineH: {fileID: 11400000, guid: 5278f32335cc00f4ea63c462793bebaf, type: 2}
+  RoadLineV: {fileID: 11400000, guid: b4c38cf0e74a9244ba658596b4570a2f, type: 2}
+  Sidewalk: {fileID: 11400000, guid: c69b3017149707f4280a634a2ac56c90, type: 2}
+  Plaza: {fileID: 11400000, guid: 88a94dc20ad6c3d41931b66e5a781994, type: 2}
+  Water: {fileID: 11400000, guid: 15ab527cb6a82344aa2643a282ab456f, type: 2}
+  Sand: {fileID: 11400000, guid: 058eac27176e38941a54b0c5068a9f6a, type: 2}
+  Buildings:
+  - {fileID: 11400000, guid: 34e496da76c396e40bbe728b5f480396, type: 2}
+  - {fileID: 11400000, guid: 1a8aea129d1f9cd4c81be8c9ae81195f, type: 2}
+  - {fileID: 11400000, guid: f47d0dea182a6b844a506db2121b359b, type: 2}
+  - {fileID: 11400000, guid: fa2bf6ca2495667459678d3996e32754, type: 2}
+  - {fileID: 11400000, guid: 4e5499c2342bddb4fb4f97acfecf587c, type: 2}
+  - {fileID: 11400000, guid: 2da68f4e41a71aa4cb2be56405a54abe, type: 2}
+  - {fileID: 11400000, guid: 53a7f62e5e4786542a9034b814b3fda4, type: 2}
+  - {fileID: 11400000, guid: 92877d04e07ab7a4084d8276b35be4c0, type: 2}
+  - {fileID: 11400000, guid: e84af44baa731b24ba0d5a33a763ef34, type: 2}
+  - {fileID: 11400000, guid: 296f3d912d4bb1a429293d1f5a06b535, type: 2}
+  ShadowW: {fileID: 11400000, guid: dd1cd6696f6b6e242a348eef66fdd4a2, type: 2}
+  ShadowN: {fileID: 11400000, guid: 9515a10ee7f9ef74f8a0392850d9e197, type: 2}
+  ShadowNW: {fileID: 11400000, guid: 0ae3f766b5912e94890f3c32412d2b57, type: 2}
+  TreeTrunk: {fileID: 11400000, guid: 513a69e4da6c93d46b596d3894bd0bf4, type: 2}
+  Lamp: {fileID: 11400000, guid: f55a6f863cdc11b4a90b90258e4d2f66, type: 2}
+  Bench: {fileID: 11400000, guid: 25df83c733cdf5a4facc7da1afb8ea83, type: 2}
+  Hydrant: {fileID: 11400000, guid: 9ab289d056bcde440b97682f01f0d9c9, type: 2}
+  Bush: {fileID: 11400000, guid: 9d56c93566e75d24cb3b691f2986f2ff, type: 2}
+  Flowers: {fileID: 11400000, guid: 72b5b69c14a7c584dab02e16c0bc8be8, type: 2}
