@@ -57,6 +57,14 @@ public class KeyboardManager : MonoBehaviour
              "this many degrees, one way then the other, in time with the beeps.")]
     public float HoldBeatScale = 0.15f;
     public float HoldBeatDegrees = 7f;
+    [Tooltip("The letter's own animation (its Animator, which keeps scaling and tilting it) stops while a golden letter " +
+             "shows, so the wobble and the waiting pulse can be seen; the golden letter rests at this scale and tilt " +
+             "(degrees). Plain letters keep their animation.")]
+    public bool StopLetterAnimationWhenGolden = true;
+    public float HoldRestScale = 1.1f;
+    public float HoldRestDegrees = 0f;
+    private Animator _letterAnimator;
+    private bool _animatorRead;
     private RectTransform _holdFillMask;
     private TextMeshProUGUI _holdFillText;
     private float _letterOutline = -1f;
@@ -494,10 +502,17 @@ public class KeyboardManager : MonoBehaviour
             _letterOutlineColor = ScreenLetter.outlineColor;
         }
         DOTween.Kill(t);
-        t.localScale = _letterScale;
-        t.localRotation = _letterRotation;
-        _beat = 0;
         bool gold = _holdKey;
+        if (!_animatorRead)
+        {
+            _animatorRead = true;
+            _letterAnimator = ScreenLetter.GetComponent<Animator>();
+        }
+        bool still = gold && StopLetterAnimationWhenGolden && _letterAnimator != null;
+        if (_letterAnimator != null) _letterAnimator.enabled = !still;
+        t.localScale = RestScale;
+        t.localRotation = RestRotation;
+        _beat = 0;
         ScreenLetter.color = !gold ? _letterColor : _holding ? HoldEmptyColor : HoldColor;
         if (gold && HoldOutlineWidth > 0f)
         {
@@ -510,12 +525,17 @@ public class KeyboardManager : MonoBehaviour
             ScreenLetter.outlineColor = _letterOutlineColor;
         }
         if (gold && !_holding && HoldIdlePulse > 0f)
-            t.DOScale(_letterScale * (1f + HoldIdlePulse), Mathf.Max(0.05f, HoldIdlePulseSeconds)).SetEase(Ease.InOutSine)
+            t.DOScale(RestScale * (1f + HoldIdlePulse), Mathf.Max(0.05f, HoldIdlePulseSeconds)).SetEase(Ease.InOutSine)
              .SetLoops(-1, LoopType.Yoyo).SetTarget(t);
         if (gold && _holding) EnsureHoldFill();
         if (_holdFillMask != null) _holdFillMask.gameObject.SetActive(gold && _holding);
         UpdateHoldFill();
     }
+
+    // Where the letter rests: a fixed scale and tilt while a golden letter stops its animation, else as it was.
+    private bool LetterStill => _holdKey && StopLetterAnimationWhenGolden && _letterAnimator != null;
+    private Vector3 RestScale => LetterStill ? Vector3.one * HoldRestScale : _letterScale;
+    private Quaternion RestRotation => LetterStill ? Quaternion.Euler(0f, 0f, HoldRestDegrees) : _letterRotation;
 
     // One tick of the hold sound: the letter jumps and tips, one way then the other.
     private void HoldBeat()
@@ -523,11 +543,11 @@ public class KeyboardManager : MonoBehaviour
         if (ScreenLetter == null || _letterScale == Vector3.zero) return;
         Transform t = ScreenLetter.transform;
         DOTween.Kill(t);
-        t.localScale = _letterScale;
-        t.localRotation = _letterRotation;
+        t.localScale = RestScale;
+        t.localRotation = RestRotation;
         float seconds = Mathf.Max(0.03f, HoldTickSeconds * 0.95f);
         _beat++;
-        t.DOPunchScale(_letterScale * HoldBeatScale, seconds, 1, 0f).SetTarget(t);
+        t.DOPunchScale(RestScale * HoldBeatScale, seconds, 1, 0f).SetTarget(t);
         t.DOPunchRotation(new Vector3(0f, 0f, (_beat % 2 == 0 ? 1f : -1f) * HoldBeatDegrees), seconds, 1, 0f).SetTarget(t);
     }
 
@@ -542,7 +562,11 @@ public class KeyboardManager : MonoBehaviour
         mask.pivot = new Vector2(0.5f, 0f);
         mask.anchoredPosition = Vector2.zero;
         mask.sizeDelta = Vector2.zero;
-        mask.gameObject.AddComponent<RectMask2D>();
+        // A stencil mask: it follows the letter's tilt exactly (a RectMask2D clips to an upright box, so the fill
+        // jumped while the letter was tilted).
+        var shape = mask.gameObject.AddComponent<Image>();
+        shape.raycastTarget = false;
+        mask.gameObject.AddComponent<Mask>().showMaskGraphic = false;
         var copy = new GameObject("Filled Letter", typeof(RectTransform)).GetComponent<RectTransform>();
         copy.SetParent(mask, false);
         copy.anchorMin = Vector2.zero;

@@ -950,13 +950,25 @@ public class GameManager : MonoBehaviour {
     public bool BoldIncreaseNumber = true;
     [Tooltip("Size of that number compared to the rest of the text (1.2: 20% bigger).")]
     public float IncreaseNumberSize = 1.2f;
-    [Tooltip("Color of that number on the plain panel (before the first prestige).")]
+    [Tooltip("Color of that number when it reads well enough on the panel (see Increase Number Min Contrast).")]
     public Color IncreaseNumberColor = new Color(0.05f, 0.5f, 0.1f, 1f);
-    [Tooltip("On a prestige panel the number takes the panel's opposite color (dark on a light panel, bright on a dark " +
-             "one), so it stands out on every prestige color. Off: always Increase Number Color.")]
-    public bool IncreaseNumberContrast = true;
-    [Tooltip("How dark that opposite color is on a light panel (0: black, 1: full color).")]
-    [Range(0.2f, 1f)] public float IncreaseNumberDarkness = 0.5f;
+    [Tooltip("Colors to try next, in order, where Increase Number Color doesn't reach the contrast: the first that " +
+             "does is used (none: the one with the most contrast). The defaults: deep green on light panels, dark red " +
+             "on pink and orange, navy on the plain gray panel and on purple.")]
+    public Color[] IncreaseNumberColors =
+    {
+        new Color(0f, 0.3f, 0.05f, 1f), new Color(0.32f, 0f, 0.08f, 1f), new Color(0f, 0f, 0.3f, 1f), Color.black,
+    };
+    [Tooltip("Contrast ratio the number needs against its panel, measured as WCAG does (4.5 or more reads comfortably; " +
+             "black on the plain gray panel is 5.2, white is 4.0).")]
+    public float IncreaseNumberMinContrast = 4.5f;
+    [Tooltip("A flat color over the lighter panel of upgrades before their first prestige (alpha: how strongly it " +
+             "covers the picture's gray). Alpha 0: the picture as it is. A lighter panel lets the number keep a " +
+             "brighter color, such as green.")]
+    public Color PlainPanelColor = new Color(0.85f, 0.87f, 0.83f, 0f);
+    [Tooltip("No longer used: the number's color is now picked by its measured contrast (Increase Number Colors).")]
+    [HideInInspector] public bool IncreaseNumberContrast = true;
+    [HideInInspector, Range(0.2f, 1f)] public float IncreaseNumberDarkness = 0.5f;
 
     [Header("Prestige unlock effects (when an upgrade reaches level 100, 200...)")]
     [Tooltip("The panel flashes white, then fades into its new color over this many seconds.")]

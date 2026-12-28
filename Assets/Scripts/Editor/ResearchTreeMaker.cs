@@ -1164,7 +1164,8 @@ public static class ResearchTreeMaker
         foreach (ResearchBox b in content.GetComponentsInChildren<ResearchBox>(true))
         {
             var rt = (RectTransform)b.transform;
-            size = Vector2.Max(size, rt.anchoredPosition + BoxSize * 0.5f + new Vector2(110f, 80f));
+            // The same room on the right as the ladder leaves on the left (30), so the ladder stays in the middle.
+            size = Vector2.Max(size, rt.anchoredPosition + BoxSize * 0.5f + new Vector2(30f, 80f));
         }
         content.anchorMin = content.anchorMax = content.pivot = new Vector2(0.5f, 0f);
         content.anchoredPosition = Vector2.zero;
