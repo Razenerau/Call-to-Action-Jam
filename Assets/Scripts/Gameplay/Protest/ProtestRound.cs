@@ -2321,7 +2321,7 @@ public class ProtestRound : MonoBehaviour
 
     #region The first round: highlights panel and tutorial hand
 
-    private string TutorialHint => _tutorial == Tutorial.Car ? "Drag the pigeon onto the car! It drives into everyone in front of it."
+    private string TutorialHint => _tutorial == Tutorial.Car ? "Drag the pigeon onto the car!" // It drives into everyone in front of it."
                                                              : "Drag the pigeon from the bottom onto a protester!";
     private bool _handShowing;
 
@@ -2331,11 +2331,11 @@ public class ProtestRound : MonoBehaviour
         _helpShowing = true;
         int battery = Mathf.RoundToInt(BatteryPerPlacement * 100f);
         if (_helpKeeps != null)
-            _helpKeeps.text = "<b>Yellow:</b> the pigeon comes right back. On a protester it takes them; on the ground it lures " +
+            _helpKeeps.text = "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground lures " +
                               "the protesters around it.";
         if (_helpUses != null)
-            _helpUses.text = "<b>Red:</b> the pigeon is used up until the next protest. Put it into a car, lawn mower, oil " +
-                             "truck, hydrant or trash can (unlocked in the Research tab) to set it off.";
+            _helpUses.text = "<b>Red:</b> the drone is used up until the next protest."; // Put it into a car, lawn mower, oil " +
+                             //"truck, hydrant or trash can (unlocked in the Research tab) to set it off.";
         if (_helpBattery != null)
             _helpBattery.text = battery > 0 ? $"Every pigeon you place uses {battery}% of the battery." : "Placing pigeons doesn't use the battery.";
         _help.gameObject.SetActive(true);

@@ -26,5 +26,5 @@ MonoBehaviour:
   Effect: 1
   Level: 4
   Pigeons: 0
-  BonusPigeonWeight: 1
+  BonusPigeonWeight: 0
   MakerVersion: 5
