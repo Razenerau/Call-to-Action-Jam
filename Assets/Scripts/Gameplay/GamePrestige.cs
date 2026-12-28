@@ -35,8 +35,8 @@ public class GamePrestige : MonoBehaviour
 
     [Header("City looks")]
     [Tooltip("Each city after Takeover looks different: the protest board and the city map take the next look on " +
-             "this list (the first city keeps the colors set on Protest Round). After the last look, the first city's " +
-             "colors come back, then this list again.")]
+             "this list (the first city keeps the colors set on Protest Round). With 4 looks each of the 5 boroughs has " +
+             "its own; after the last look, the first city's colors come back, then this list again.")]
     public CityLook[] CityLooks = CityLook.Defaults();
 
     [Header("Ending screen")]
@@ -523,6 +523,13 @@ public class CityLook
             Grass = C(0xC78A62), Sidewalk = C(0xEBD8B8), Road = C(0x553D33), RoadLine = C(0xFFFFFF, 0.75f), Trees = C(0x4D7333), Benches = C(0x734026),
             MapGround = C(0xC98E62), MapPark = C(0x8A9A4A), MapSidewalk = C(0xEAD7B5), MapPlaza = C(0xE8C79A),
             MapRoad = C(0x6E4E3E), MapWater = C(0x2FA7B5), MapSand = C(0xF0D49A), MapBuildings = C(0xB3703E),
+        },
+        new CityLook
+        {
+            Name = "Teal",
+            Grass = C(0x17706B), Sidewalk = C(0x9CC9C2), Road = C(0x1E2A33), RoadLine = C(0xFFFFFF, 0.8f), Trees = C(0x0B3D3A), Benches = C(0xC28A52),
+            MapGround = C(0x1F7A72), MapPark = C(0x2E9E6E), MapSidewalk = C(0xA9D3CC), MapPlaza = C(0xC7E0D8),
+            MapRoad = C(0x2C3E4A), MapWater = C(0x1F4FA8), MapSand = C(0xE3D6A8), MapBuildings = C(0x4FA3A0),
         },
         new CityLook
         {
