@@ -1,11 +1,14 @@
 using System.Collections.Generic;
+using DG.Tweening;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
 // The research tree screen, opened with the Research button in the footer (see "Research Tree" in the planner
 // doc). The header shows the total data mined. The tree grows upward like a battle pass: the first items are
-// at the bottom. Tapping a box shows what it does at the bottom of the screen, with a button to research it.
+// at the bottom. Its chapters are rings: the boxes with the same Ring (on the research items) are joined by a
+// circle, with the ring's name and how many are done in the middle; data research on the left, protest upgrades
+// (paid with kills) on the right. Tapping a box shows what it does at the bottom of the screen, with a button to research it.
 // Made in the scene by AI Takeover > Make research tree; everything here can be changed in the Inspector.
 public class ResearchScreen : MonoBehaviour
 {
@@ -44,6 +47,18 @@ public class ResearchScreen : MonoBehaviour
     public Color LineColor = new Color(1f, 1f, 1f, 0.18f);
     public Color LineDoneColor = new Color(0.25f, 0.8f, 0.4f, 0.9f);
 
+    [Header("Rings (the tree's chapters)")]
+    [Tooltip("Join the boxes of each ring (Ring on the research items) with a circle, with its name and progress in " +
+             "the middle. A piece of the circle turns green when the boxes at both its ends are done.")]
+    public bool DrawRings = true;
+    [Tooltip("Short straight pieces a whole circle is drawn with (more: rounder).")]
+    public int RingSegments = 72;
+    public float RingLabelSize = 34f;
+    public Color RingLabelColor = new Color(1f, 1f, 1f, 0.8f);
+    public Color RingDoneLabelColor = new Color(0.35f, 0.95f, 0.5f, 1f);
+    [Tooltip("Under a ring's name once all its boxes are done.")]
+    public string RingCompleteText = "COMPLETE";
+
     public bool IsOpen => Panel != null && Panel.activeSelf;
 
     [Header("Sounds")]
@@ -66,6 +81,8 @@ public class ResearchScreen : MonoBehaviour
 
     private readonly List<ResearchBox> _boxes = new List<ResearchBox>();
     private readonly List<(Image line, ResearchItem from, ResearchItem to)> _lines = new List<(Image, ResearchItem, ResearchItem)>();
+    private class RingLabel { public string Name; public TextMeshProUGUI Text; public List<ResearchItem> Items; public bool Done; public bool Seen; }
+    private readonly List<RingLabel> _rings = new List<RingLabel>();
     private ResearchBox _selected;
     private Vector3 _footerScale;
     private bool _footerPulsing;
@@ -116,14 +133,16 @@ public class ResearchScreen : MonoBehaviour
         if (CityManager.Instance != null && CityManager.Instance.IsOpen) CityManager.Instance.View.Close();
         Panel.SetActive(true);
         Refresh();
-        // Start at the bottom, where the tree begins, or at a protest upgrade that can be bought now (they're in
-        // the columns on the right, easy to miss on a phone).
+        // Start where the player is up to: a protest upgrade that can be bought now, else the research being
+        // mined, else the lowest one that can be chosen (the bottom of the tree in a new game).
         if (Scroll != null)
         {
             Scroll.verticalNormalizedPosition = 0f;
             Scroll.horizontalNormalizedPosition = 0f;
-            ResearchBox buy = CheapestToBuy(tree);
-            if (buy != null) ScrollTo(buy);
+            ResearchBox to = CheapestToBuy(tree);
+            if (to == null && tree.Active != null) to = BoxOf(tree.Active);
+            if (to == null) to = LowestToMine(tree);
+            if (to != null) ScrollTo(to);
         }
     }
 
@@ -144,6 +163,23 @@ public class ResearchScreen : MonoBehaviour
         if (!SceneTimer.timerIsRunning || Time.timeScale <= 0f || ResearchCompleteWindow.Showing) return false;
         if (CaptchaManager.Instance != null && CaptchaManager.Instance.IsOpen) return false;
         return !ProtestRound.Busy;
+    }
+
+    private ResearchBox BoxOf(ResearchItem item)
+    {
+        foreach (ResearchBox box in _boxes) if (box.Item == item) return box;
+        return null;
+    }
+
+    // The data research that can be chosen now nearest the bottom of the tree (where the player is up to).
+    private ResearchBox LowestToMine(ResearchTree tree)
+    {
+        ResearchBox best = null;
+        foreach (ResearchBox box in _boxes)
+            if (box.Item != null && !box.Item.PaidWithKills && tree.CanMine(box.Item) &&
+                (best == null || box.transform.position.y < best.transform.position.y))
+                best = box;
+        return best;
     }
 
     private ResearchBox CheapestToBuy(ResearchTree tree)
@@ -275,6 +311,7 @@ public class ResearchScreen : MonoBehaviour
         foreach (ResearchBox box in _boxes) box.Refresh(tree);
         foreach (var (line, from, to) in _lines)
             if (line != null) line.color = tree.IsDone(from) && tree.IsDone(to) ? LineDoneColor : LineColor;
+        RefreshRings(tree);
         if (_selected != null) ShowInfo(_selected);
     }
 
@@ -345,36 +382,138 @@ public class ResearchScreen : MonoBehaviour
 
     #region Lines
 
-    // A line from each box to the boxes of its prerequisites, drawn behind the boxes.
+    // A line from each box to the boxes of its prerequisites, drawn behind the boxes, and the rings: a circle
+    // through the boxes of each ring (the pieces between two boxes next to each other on it take the place of a
+    // straight line between them).
     public void BuildLines()
     {
         if (Lines == null) return;
         for (int i = Lines.childCount - 1; i >= 0; i--) Destroy(Lines.GetChild(i).gameObject);
         _lines.Clear();
+        _rings.Clear();
         var byItem = new Dictionary<ResearchItem, ResearchBox>();
         foreach (ResearchBox box in _boxes) if (box.Item != null) byItem[box.Item] = box;
+        var onRing = DrawRings ? BuildRings() : new HashSet<(ResearchItem, ResearchItem)>();
         foreach (ResearchBox box in _boxes)
         {
             if (box.Item == null) continue;
             foreach (ResearchItem p in box.Item.Prerequisites)
             {
                 if (p == null || !byItem.TryGetValue(p, out ResearchBox from)) continue;
+                if (onRing.Contains((p, box.Item)) || onRing.Contains((box.Item, p))) continue;
                 Vector2 a = Lines.InverseTransformPoint(from.transform.position);
                 Vector2 b = Lines.InverseTransformPoint(box.transform.position);
-                var go = new GameObject($"Line {p.Title} > {box.Item.Title}", typeof(RectTransform), typeof(Image));
-                var rt = (RectTransform)go.transform;
-                rt.SetParent(Lines, false);
-                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
-                rt.pivot = new Vector2(0.5f, 0.5f);
-                Vector2 d = b - a;
-                rt.sizeDelta = new Vector2(d.magnitude, LineWidth);
-                rt.anchoredPosition = (a + b) * 0.5f - Lines.rect.center;
-                rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
-                var image = go.GetComponent<Image>();
-                image.raycastTarget = false;
-                image.color = LineColor;
-                _lines.Add((image, p, box.Item));
+                AddLine($"Line {p.Title} > {box.Item.Title}", a, b, p, box.Item);
             }
+        }
+    }
+
+    private void AddLine(string name, Vector2 a, Vector2 b, ResearchItem from, ResearchItem to)
+    {
+        var go = new GameObject(name, typeof(RectTransform), typeof(Image));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(Lines, false);
+        rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+        rt.pivot = new Vector2(0.5f, 0.5f);
+        Vector2 d = b - a;
+        // A little longer than the gap, so the pieces of a circle meet without cracks.
+        rt.sizeDelta = new Vector2(d.magnitude + LineWidth * 0.5f, LineWidth);
+        rt.anchoredPosition = (a + b) * 0.5f - Lines.rect.center;
+        rt.localRotation = Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg);
+        var image = go.GetComponent<Image>();
+        image.raycastTarget = false;
+        image.color = LineColor;
+        _lines.Add((image, from, to));
+    }
+
+    // The circles and their labels. Returns the pairs of boxes next to each other on a ring.
+    private HashSet<(ResearchItem, ResearchItem)> BuildRings()
+    {
+        var pairs = new HashSet<(ResearchItem, ResearchItem)>();
+        var groups = new Dictionary<string, List<(ResearchItem item, Vector2 at)>>();
+        var order = new List<string>();
+        foreach (ResearchBox box in _boxes)
+        {
+            if (box.Item == null || string.IsNullOrWhiteSpace(box.Item.Ring)) continue;
+            string name = box.Item.Ring.Trim();
+            if (!groups.TryGetValue(name, out var list)) { groups[name] = list = new List<(ResearchItem, Vector2)>(); order.Add(name); }
+            list.Add((box.Item, (Vector2)Lines.InverseTransformPoint(box.transform.position)));
+        }
+        TMP_FontAsset font = Header != null ? Header.font : null;
+        foreach (string name in order)
+        {
+            var list = groups[name];
+            if (list.Count < 2) continue;
+            Vector2 center = Vector2.zero;
+            foreach (var e in list) center += e.at;
+            center /= list.Count;
+            float radius = 0f;
+            foreach (var e in list) radius += (e.at - center).magnitude;
+            radius /= list.Count;
+            list.Sort((x, y) => Angle(x.at - center).CompareTo(Angle(y.at - center)));
+            for (int i = 0; i < list.Count; i++)
+            {
+                var a = list[i];
+                var b = list[(i + 1) % list.Count];
+                float from = Angle(a.at - center), to = Angle(b.at - center);
+                if (to <= from) to += Mathf.PI * 2f;
+                int pieces = Mathf.Max(2, Mathf.RoundToInt(Mathf.Max(8, RingSegments) * (to - from) / (Mathf.PI * 2f)));
+                Vector2 last = center + radius * new Vector2(Mathf.Cos(from), Mathf.Sin(from));
+                for (int s = 1; s <= pieces; s++)
+                {
+                    float angle = Mathf.Lerp(from, to, s / (float)pieces);
+                    Vector2 next = center + radius * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    AddLine($"Ring {name} {a.item.Title} > {b.item.Title}", last, next, a.item, b.item);
+                    last = next;
+                }
+                pairs.Add((a.item, b.item));
+            }
+            var go = new GameObject($"Ring {name}", typeof(RectTransform), typeof(TextMeshProUGUI));
+            var rt = (RectTransform)go.transform;
+            rt.SetParent(Lines, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.sizeDelta = new Vector2(Mathf.Max(200f, radius * 1.3f), RingLabelSize * 3f);
+            rt.anchoredPosition = center - Lines.rect.center;
+            var text = go.GetComponent<TextMeshProUGUI>();
+            if (font != null) text.font = font;
+            text.fontSize = RingLabelSize;
+            text.enableAutoSizing = true;
+            text.fontSizeMin = RingLabelSize * 0.5f;
+            text.fontSizeMax = RingLabelSize;
+            text.alignment = TextAlignmentOptions.Center;
+            text.fontStyle = FontStyles.Bold;
+            text.raycastTarget = false;
+            var items = new List<ResearchItem>();
+            foreach (var e in list) items.Add(e.item);
+            _rings.Add(new RingLabel { Name = name, Text = text, Items = items });
+        }
+        return pairs;
+    }
+
+    private static float Angle(Vector2 v) => Mathf.Atan2(v.y, v.x);
+
+    // Each ring's name with how many of its boxes are done; a little pop when it's completed while watching.
+    private void RefreshRings(ResearchTree tree)
+    {
+        foreach (RingLabel ring in _rings)
+        {
+            if (ring.Text == null) continue;
+            int done = 0;
+            foreach (ResearchItem item in ring.Items) if (tree.IsDone(item)) done++;
+            bool complete = done == ring.Items.Count;
+            string text = complete ? $"{ring.Name}\n<size=70%>{RingCompleteText}</size>" : $"{ring.Name}\n<size=70%>{done}/{ring.Items.Count}</size>";
+            if (ring.Text.text != text) ring.Text.text = text;
+            ring.Text.color = complete ? RingDoneLabelColor : RingLabelColor;
+            if (complete && !ring.Done && ring.Seen)
+            {
+                ring.Text.transform.DOKill();
+                ring.Text.transform.localScale = Vector3.one;
+                ring.Text.transform.DOPunchScale(Vector3.one * 0.35f, 0.7f, 6).SetUpdate(true);
+                SoundManager.PlayClip(ResearchSelectedSound, ResearchSelectedVolume, 1.25f, "Research");
+            }
+            ring.Done = complete;
+            ring.Seen = true;
         }
     }
 

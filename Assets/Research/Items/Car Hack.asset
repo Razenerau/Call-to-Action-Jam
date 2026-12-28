@@ -19,12 +19,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 3
+  KillsNeeded: 4
   Prerequisites:
-  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
+  - {fileID: 11400000, guid: a7fc07dffae0536458c5862d0a3957d6, type: 2}
   Branch: 9
+  Ring: FIRST PROTESTS
   Effect: 15
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

@@ -13,17 +13,18 @@ MonoBehaviour:
   m_Name: Deploy Drones V
   m_EditorClassIdentifier: 
   Title: Deploy Drones V
-  Description: Protests grow to 1 to 6 humans, every 45 seconds to 2 minutes.
+  Description: Get 2 more pigeons. Protests come 40% sooner than at first.
   Illustration: {fileID: 21300000, guid: bfcc5f1aaebf9034894cbdbeaa16edc7, type: 3}
-  DataAmount: 25
+  DataAmount: 3.8
   Unit: 3
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: d7c1ad35dd8e1884a871f1f01d7eceed, type: 2}
+  - {fileID: 11400000, guid: d0ee8e0712ef32e4899fbcb7f21985b6, type: 2}
   Branch: 2
+  Ring: BLACKOUT
   Effect: 3
   Level: 5
-  Pigeons: 0
+  Pigeons: 2
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

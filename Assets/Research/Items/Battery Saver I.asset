@@ -13,18 +13,19 @@ MonoBehaviour:
   m_Name: Battery Saver I
   m_EditorClassIdentifier: 
   Title: Battery Saver I
-  Description: Each pigeon placed in a protest uses 14% of the battery instead of
+  Description: Each pigeon placed in a protest uses 12% of the battery instead of
     15%.
   Illustration: {fileID: 21300000, guid: 11c8e93b9fd5ffc4fad4dd5569c33c32, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 3
+  KillsNeeded: 5
   Prerequisites:
-  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
+  - {fileID: 11400000, guid: ec9d2aa93272e2f4487c0fd83827423a, type: 2}
   Branch: 6
+  Ring: STREET HACKS
   Effect: 7
-  Level: 1
+  Level: 3
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

@@ -15,15 +15,16 @@ MonoBehaviour:
   Title: Cloud Computing II
   Description: Keeps up to 1 hour of mining while the game is closed.
   Illustration: {fileID: 21300000, guid: b2c1c13b80e02cd42897cf174d8f9c7c, type: 3}
-  DataAmount: 65
+  DataAmount: 5.5
   Unit: 3
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 1616ce4a27518da48bf6323e92a26a75, type: 2}
+  - {fileID: 11400000, guid: bce8bf1541d5e7f409fa97240b449425, type: 2}
   Branch: 4
+  Ring: TAKEOVER
   Effect: 5
   Level: 2
   Pigeons: 0
   BonusPigeonWeight: 1
-  MakerVersion: 3
+  MakerVersion: 4

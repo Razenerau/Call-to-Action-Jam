@@ -10,20 +10,21 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
-  m_Name: Battery Saver VIII
+  m_Name: Bigger Battery II
   m_EditorClassIdentifier: 
-  Title: Battery Saver VIII
-  Description: Each pigeon placed uses 7% of the battery.
+  Title: Bigger Battery II
+  Description: The battery holds 5 more seconds (40 s).
   Illustration: {fileID: 21300000, guid: 11c8e93b9fd5ffc4fad4dd5569c33c32, type: 3}
-  DataAmount: 0
-  Unit: 0
-  PaidWithKills: 1
-  KillsNeeded: 38
+  DataAmount: 1.1
+  Unit: 3
+  PaidWithKills: 0
+  KillsNeeded: 0
   Prerequisites:
-  - {fileID: 11400000, guid: 32cc0072066d2c1488ffbefd79b40a19, type: 2}
-  Branch: 6
-  Effect: 7
-  Level: 8
+  - {fileID: 11400000, guid: 8c8281ca03d2584429032b1981e94347, type: 2}
+  Branch: 3
+  Ring: SWARM
+  Effect: 19
+  Level: 2
   Pigeons: 0
-  BonusPigeonWeight: 0
-  MakerVersion: 3
+  BonusPigeonWeight: 1
+  MakerVersion: 4

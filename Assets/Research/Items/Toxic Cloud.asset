@@ -18,12 +18,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 14
+  KillsNeeded: 12
   Prerequisites:
-  - {fileID: 11400000, guid: a30c69d42c06954418556b032cf83237, type: 2}
+  - {fileID: 11400000, guid: 3f201f700b853d54f9e88f86d213fe30, type: 2}
   Branch: 10
+  Ring: SWARM
   Effect: 12
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

@@ -22,8 +22,9 @@ MonoBehaviour:
   KillsNeeded: 10
   Prerequisites: []
   Branch: 0
+  Ring: BOOT UP
   Effect: 1
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

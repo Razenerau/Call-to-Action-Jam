@@ -13,17 +13,18 @@ MonoBehaviour:
   m_Name: Battery Saver II
   m_EditorClassIdentifier: 
   Title: Battery Saver II
-  Description: Each pigeon placed uses 13% of the battery.
+  Description: Each pigeon placed uses 9% of the battery.
   Illustration: {fileID: 21300000, guid: 11c8e93b9fd5ffc4fad4dd5569c33c32, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 5
+  KillsNeeded: 16
   Prerequisites:
-  - {fileID: 11400000, guid: d310b59129be6804ba2676fd074f951a, type: 2}
+  - {fileID: 11400000, guid: be2a86182f76b064aaa1471aaf88c473, type: 2}
   Branch: 6
+  Ring: OVERDRIVE
   Effect: 7
-  Level: 2
+  Level: 6
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

@@ -15,16 +15,16 @@ MonoBehaviour:
   Title: Typing Streak IV
   Description: The streak can reach one more tier (up to x1.4).
   Illustration: {fileID: 21300000, guid: 5af73c780516d8144923e4b675af51f9, type: 3}
-  DataAmount: 4.5
-  Unit: 3
+  DataAmount: 900
+  Unit: 2
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 4e6cb18fa894eb949854e9cb96f056f1, type: 2}
-  - {fileID: 11400000, guid: ef706dc6e07110d4cb6a73d7d4a9f5ee, type: 2}
+  - {fileID: 11400000, guid: 1616ce4a27518da48bf6323e92a26a75, type: 2}
   Branch: 0
+  Ring: SWARM
   Effect: 1
   Level: 4
   Pigeons: 0
   BonusPigeonWeight: 1
-  MakerVersion: 3
+  MakerVersion: 4

@@ -1654,8 +1654,12 @@ public class CityView : MonoBehaviour
     private void UpdateBannerAndBoosts()
     {
         // The City button looks switched off until the player buys Key Loggers. With the research tree it is
-        // hidden until Deploy Drones I instead.
-        if (ResearchTree.Instance != null && _city.CityButton != null)
+        // hidden until Deploy Drones I instead. With Show City Button off it stays hidden (Automate takes its place).
+        if (_city.CityButton != null && !_city.ShowCityButton)
+        {
+            if (_city.CityButton.gameObject.activeSelf) _city.CityButton.gameObject.SetActive(false);
+        }
+        else if (ResearchTree.Instance != null && _city.CityButton != null)
         {
             if (_city.CityButton.gameObject.activeSelf != _city.CityAvailable) _city.CityButton.gameObject.SetActive(_city.CityAvailable);
             if (_cityButtonGroup != null) _cityButtonGroup.alpha = 1f;

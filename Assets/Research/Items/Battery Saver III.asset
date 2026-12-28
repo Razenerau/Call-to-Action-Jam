@@ -13,17 +13,18 @@ MonoBehaviour:
   m_Name: Battery Saver III
   m_EditorClassIdentifier: 
   Title: Battery Saver III
-  Description: Each pigeon placed uses 12% of the battery.
+  Description: Each pigeon placed uses 6% of the battery.
   Illustration: {fileID: 21300000, guid: 11c8e93b9fd5ffc4fad4dd5569c33c32, type: 3}
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 20
+  KillsNeeded: 28
   Prerequisites:
-  - {fileID: 11400000, guid: ab1382bd2769cd443b161e0fb92683d5, type: 2}
+  - {fileID: 11400000, guid: ff4f62c87af6dc84abf9711fe4b751c7, type: 2}
   Branch: 6
+  Ring: TAKEOVER
   Effect: 7
-  Level: 3
+  Level: 9
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

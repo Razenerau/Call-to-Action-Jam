@@ -15,16 +15,16 @@ MonoBehaviour:
   Title: Longer Streak II
   Description: The streak lasts another 5% longer.
   Illustration: {fileID: 21300000, guid: 3d6f3eba26d590342bc8327e49f0f90d, type: 3}
-  DataAmount: 20
+  DataAmount: 60
   Unit: 2
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 0db4e6bda6df4564591f20743829c38a, type: 2}
-  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
+  - {fileID: 11400000, guid: f7b1b9ed7bf5a134c99bc0a7bc1a8248, type: 2}
   Branch: 1
+  Ring: FIRST PROTESTS
   Effect: 2
   Level: 2
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

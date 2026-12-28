@@ -15,15 +15,16 @@ MonoBehaviour:
   Title: Typing Streak V
   Description: The streak can reach one more tier (up to x1.75).
   Illustration: {fileID: 21300000, guid: 5af73c780516d8144923e4b675af51f9, type: 3}
-  DataAmount: 13
+  DataAmount: 2.4
   Unit: 3
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 8c8281ca03d2584429032b1981e94347, type: 2}
+  - {fileID: 11400000, guid: 0fce82428c2ca7a41ba07fb2a618699a, type: 2}
   Branch: 0
+  Ring: OVERDRIVE
   Effect: 1
   Level: 5
   Pigeons: 0
   BonusPigeonWeight: 1
-  MakerVersion: 3
+  MakerVersion: 4

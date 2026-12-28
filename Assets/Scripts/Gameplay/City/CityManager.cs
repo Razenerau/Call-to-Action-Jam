@@ -29,6 +29,10 @@ public class CityManager : MonoBehaviour
     [Header("Opening the city")]
     [Tooltip("Optional: a button in the scene that opens the city. Empty: a copy of the Hack button named City is put in the footer.")]
     public UnityEngine.UI.Button CityButton;
+    [Tooltip("Show the City button in the footer. Off: it stays hidden and Automate takes its place; with protest rounds " +
+             "the map of cleared areas opens from SEE MAP on a protest's results instead. Turn it on for the old walkable " +
+             "city (Protest Round > Replace City Gameplay off).")]
+    public bool ShowCityButton = false;
     [Tooltip("With the City button made by the game: lay out Hack, City and Automate evenly across the footer.")]
     public bool ArrangeFooterButtons = true;
     [Tooltip("Keep the city view (and protests) off until the player buys the upgrade below. Off: the city is open from the start.")]
@@ -310,10 +314,12 @@ public class CityManager : MonoBehaviour
         if (ProtestRound.ReplacesCity)
         {
             // Protest rounds: no first pigeon to place and no first protest in the streets. The rounds start
-            // by themselves once protests are allowed; the City button shows the map of cleared areas.
+            // by themselves once protests are allowed; SEE MAP on a protest's results (or the City button, when
+            // Show City Button is on) shows the map of cleared areas.
             if (View != null && ViewSettings.UnlockNotifications)
-                View.ShowAd("CITY MAP UNLOCKED", $"Protests will break out in {(Model != null ? Model.CityName : "the city")}.\nTap City to see which areas are cleared.",
-                    new Color(0.2f, 0.55f, 0.95f), 6f, OpenCity);
+                View.ShowAd("PIGEONS DEPLOYED", $"Protests will break out in {(Model != null ? Model.CityName : "the city")}.\n" +
+                    (ShowCityButton ? "Tap City to see which areas are cleared." : "Automate is open: its upgrades make your pigeons mine more."),
+                    new Color(0.2f, 0.55f, 0.95f), 6f, ShowCityButton ? OpenCity : (System.Action)null);
             return;
         }
         Run(FirstProtest());

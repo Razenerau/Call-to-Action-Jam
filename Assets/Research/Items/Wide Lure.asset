@@ -19,12 +19,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 24
+  KillsNeeded: 22
   Prerequisites:
-  - {fileID: 11400000, guid: 919881d5165c3c046b4f8c22a2f954a4, type: 2}
+  - {fileID: 11400000, guid: bd259eabff759bd4fa5662d7a5d8760b, type: 2}
   Branch: 7
+  Ring: BLACKOUT
   Effect: 9
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

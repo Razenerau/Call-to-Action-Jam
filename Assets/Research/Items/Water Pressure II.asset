@@ -18,12 +18,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 22
+  KillsNeeded: 18
   Prerequisites:
-  - {fileID: 11400000, guid: c646408aebbcf1644877948b605ef745, type: 2}
+  - {fileID: 11400000, guid: ab1382bd2769cd443b161e0fb92683d5, type: 2}
   Branch: 8
+  Ring: OVERDRIVE
   Effect: 11
   Level: 2
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

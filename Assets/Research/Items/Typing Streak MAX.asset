@@ -15,15 +15,16 @@ MonoBehaviour:
   Title: Typing Streak MAX
   Description: All 6 streak tiers (up to x2).
   Illustration: {fileID: 21300000, guid: 5af73c780516d8144923e4b675af51f9, type: 3}
-  DataAmount: 35
+  DataAmount: 4.5
   Unit: 3
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 6348a810e63116b4b8765b68240e21e3, type: 2}
+  - {fileID: 11400000, guid: 18ebe77aee4080d418738977badb6ad2, type: 2}
   Branch: 0
+  Ring: BLACKOUT
   Effect: 1
   Level: 6
   Pigeons: 0
   BonusPigeonWeight: 1
-  MakerVersion: 3
+  MakerVersion: 4

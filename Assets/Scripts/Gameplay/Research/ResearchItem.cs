@@ -7,10 +7,10 @@ public enum ResearchEffect
     None,
     TypingStreak,    // each level allows one more streak tier (MAX = all 6)
     LongerStreak,    // each level makes the streak timer last longer; the last one adds the streak freeze
-    DeployDrones,    // opens the city and gives pigeons to place
-    Synthesis,       // which power-ups killed humans can drop
+    DeployDrones,    // I: pigeons and protests begin, Automate opens; II to V: more pigeons, protests come sooner
+    Synthesis,       // old walkable city only: which power-ups killed humans can drop (no longer in the tree)
     CloudComputing,  // how long the game keeps mining while it's closed
-    Takeover,        // tap cars, detonate gravestones, pick up several humans
+    Takeover,        // old walkable city only: tap cars, detonate gravestones (no longer in the tree)
     // Protest round upgrades (bought with protesters killed). Level is the upgrade's level.
     ProtestBattery,  // each level: placements use 1% less battery; level 11: none
     ProtestRespawn,  // no longer used (pigeons used up stay gone for the protest): Extra Drone replaced it
@@ -24,6 +24,7 @@ public enum ResearchEffect
     ProtestTrashcans,  // trash cans come in protest rounds (Trash Can Hack)
     ProtestMowers,     // lawn mowers come in protest rounds (Mower Hack)
     ProtestOilTrucks,  // oil trucks come in protest rounds (Oil Truck Hack)
+    ProtestBatteryTime, // each level: 5 more seconds of battery in protest rounds (Bigger Battery, paid with data)
 }
 
 public enum DataUnit { Bytes, KB, MB, GB, TB, PB, EB }
@@ -56,8 +57,11 @@ public class ResearchItem : ScriptableObject
     [Header("Tree")]
     [Tooltip("All of these have to be done before it can be researched. Empty: it's one of the first items.")]
     public ResearchItem[] Prerequisites = new ResearchItem[0];
-    [Tooltip("The column it's drawn in (0 = left).")]
+    [Tooltip("Its chain (Make research tree picks the box's picture by it). Where the box is drawn is its place in the scene.")]
     public int Branch;
+    [Tooltip("The ring (chapter) of the tree it sits on. Boxes with the same ring name are joined by a circle, with the " +
+             "ring's name and how many of them are done in its middle. Empty: not on a ring.")]
+    public string Ring;
 
     [Header("Effect")]
     public ResearchEffect Effect;

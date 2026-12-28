@@ -15,15 +15,16 @@ MonoBehaviour:
   Title: Longer Streak I
   Description: The streak lasts 5% longer before it drops a tier.
   Illustration: {fileID: 21300000, guid: 3d6f3eba26d590342bc8327e49f0f90d, type: 3}
-  DataAmount: 4
+  DataAmount: 8
   Unit: 2
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 8b98254f17b36dd40ac4586d75f36b1b, type: 2}
+  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
   Branch: 1
+  Ring: FIRST PROTESTS
   Effect: 2
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

@@ -15,15 +15,16 @@ MonoBehaviour:
   Title: Longer Streak III
   Description: The streak lasts another 5% longer.
   Illustration: {fileID: 21300000, guid: 3d6f3eba26d590342bc8327e49f0f90d, type: 3}
-  DataAmount: 350
+  DataAmount: 150
   Unit: 2
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
   - {fileID: 11400000, guid: ef706dc6e07110d4cb6a73d7d4a9f5ee, type: 2}
   Branch: 1
+  Ring: STREET HACKS
   Effect: 2
   Level: 3
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

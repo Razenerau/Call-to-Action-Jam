@@ -13,18 +13,18 @@ MonoBehaviour:
   m_Name: Deploy Drones III
   m_EditorClassIdentifier: 
   Title: Deploy Drones III
-  Description: Pigeons spot protests within 35 m. Get 2 pigeons. Protests grow to
-    1 to 3 humans, every 1.5 to 3 minutes.
+  Description: Get 2 more pigeons. Protests come 20% sooner than at first.
   Illustration: {fileID: 21300000, guid: bfcc5f1aaebf9034894cbdbeaa16edc7, type: 3}
-  DataAmount: 9.5
+  DataAmount: 1.5
   Unit: 3
   PaidWithKills: 0
   KillsNeeded: 10
   Prerequisites:
-  - {fileID: 11400000, guid: 264cc7d4f820c8e4f824bd8f828d46ce, type: 2}
+  - {fileID: 11400000, guid: 9044fe87de9a6824d9fe857af3b585fc, type: 2}
   Branch: 2
+  Ring: SWARM
   Effect: 3
   Level: 3
   Pigeons: 2
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

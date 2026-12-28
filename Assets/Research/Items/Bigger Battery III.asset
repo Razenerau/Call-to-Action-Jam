@@ -10,20 +10,21 @@ MonoBehaviour:
   m_Enabled: 1
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
-  m_Name: Battery Saver IX
+  m_Name: Bigger Battery III
   m_EditorClassIdentifier: 
-  Title: Battery Saver IX
-  Description: Each pigeon placed uses 6% of the battery.
+  Title: Bigger Battery III
+  Description: The battery holds 5 more seconds (45 s).
   Illustration: {fileID: 21300000, guid: 11c8e93b9fd5ffc4fad4dd5569c33c32, type: 3}
-  DataAmount: 0
-  Unit: 0
-  PaidWithKills: 1
-  KillsNeeded: 40
+  DataAmount: 3.4
+  Unit: 3
+  PaidWithKills: 0
+  KillsNeeded: 0
   Prerequisites:
-  - {fileID: 11400000, guid: f262ecb859e319346a81456a6b12c7cf, type: 2}
-  Branch: 6
-  Effect: 7
-  Level: 9
+  - {fileID: 11400000, guid: d7c1ad35dd8e1884a871f1f01d7eceed, type: 2}
+  Branch: 3
+  Ring: BLACKOUT
+  Effect: 19
+  Level: 3
   Pigeons: 0
-  BonusPigeonWeight: 0
-  MakerVersion: 3
+  BonusPigeonWeight: 1
+  MakerVersion: 4

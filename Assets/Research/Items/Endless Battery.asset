@@ -18,12 +18,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 55
+  KillsNeeded: 40
   Prerequisites:
-  - {fileID: 11400000, guid: 664587c1ab427c74abd796bad574b467, type: 2}
+  - {fileID: 11400000, guid: a18142750dbb48d40903d5beda514de2, type: 2}
   Branch: 6
+  Ring: TAKEOVER
   Effect: 7
   Level: 11
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4

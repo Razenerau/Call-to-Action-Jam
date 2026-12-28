@@ -22,8 +22,9 @@ MonoBehaviour:
   Prerequisites:
   - {fileID: 11400000, guid: 8b98254f17b36dd40ac4586d75f36b1b, type: 2}
   Branch: 0
+  Ring: BOOT UP
   Effect: 1
   Level: 3
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 3
+  MakerVersion: 4
