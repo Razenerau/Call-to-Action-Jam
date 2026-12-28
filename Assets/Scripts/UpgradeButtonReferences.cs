@@ -26,83 +26,44 @@ public class UpgradeButtonReferences : MonoBehaviour
     private float _savedMin, _savedMax, _savedSize;
     private Vector4 _savedMargin;
 
-    [Header("Prestige panel")]
-    [Tooltip("The card picture with the lighter panel the upgrade's text is written on. Empty: this upgrade's child " +
-             "called Image.")]
+    [Header("Prestige color")]
+    [Tooltip("The Upgrade Panel: the object with the card picture (IMG_3279) whose color changes at each prestige " +
+             "(level 100, 200, 300...), in the roulette's rarity colors (GameManager > Upgrade prestige). Empty: the " +
+             "child called Upgrade Panel, else the one showing IMG_3279, else the child called Image.")]
     public Image CardPicture;
-    [Tooltip("Where that lighter panel is in the card picture, as parts of its width and height from the bottom left " +
-             "(x, y, width, height). A flat layer covers it and takes the prestige color at level 100 (200, 300...).")]
-    public Rect PrestigePanelArea = new Rect(55f / 119f, 6f / 51f, 57f / 119f, 38f / 51f);
-    [Tooltip("The color of that lighter panel in the picture (the prestige color is mixed into it, and the number's " +
-             "contrast is measured against it on a plain card).")]
+    [Tooltip("The color of the lighter panel in the picture, where the description is written: the text and the " +
+             "number are checked for contrast against it, times the panel's color.")]
     public Color PanelOwnColor = new Color32(123, 128, 120, 255);
-    [Tooltip("The flat layer over the lighter panel. Empty: made when the game starts, as the card picture's child " +
-             "\"Prestige Panel\".")]
-    public Image DescriptionPanel;
+    [Tooltip("No longer used: the prestige color now goes on the Upgrade Panel itself (Card Picture).")]
+    [HideInInspector] public Image DescriptionPanel;
 
-    // Prestige: at level 100 (200, 300...) the panel the upgrade is written on takes the tier's color (GameManager >
-    // Upgrade prestige), and its text says what a level adds now, with the number in bold, in a color picked by its
-    // measured contrast with the panel.
+    // Prestige: at level 100 (200, 300...) the Upgrade Panel takes the tier's color (GameManager > Upgrade prestige),
+    // and its text says what a level adds now, with the number in bold, in a color picked by its measured contrast.
     private int _tier = -1;
-    private Color _textColor;
-    private bool _panelRead, _panelChecked;
+    private Color _textColor, _cardColor;
+    private RawImage _rainbow;
+    private bool _panelRead;
 
     private Image Card
     {
         get
         {
+            if (CardPicture != null) return CardPicture;
+            Transform named = transform.Find("Upgrade Panel");
+            if (named != null) CardPicture = named.GetComponent<Image>();
+            if (CardPicture == null)
+                foreach (Transform child in transform)
+                    if (child.TryGetComponent(out Image img) && img.sprite != null && img.sprite.name.StartsWith("IMG_3279"))
+                    {
+                        CardPicture = img;
+                        break;
+                    }
             if (CardPicture == null)
             {
                 Transform t = transform.Find("Image");
                 if (t != null) CardPicture = t.GetComponent<Image>();
             }
             return CardPicture;
-        }
-    }
-
-    // The flat layer over the card's lighter panel (Description Holder's own Image is switched off in the prefab).
-    private Image Panel
-    {
-        get
-        {
-            if (!_panelChecked)
-            {
-                _panelChecked = true;
-                // An Image that's switched off (like Description Holder's in the prefab) would never show the color.
-                if (DescriptionPanel != null && !DescriptionPanel.enabled && DescriptionPanel.name != "Prestige Panel")
-                    DescriptionPanel = null;
-            }
-            if (DescriptionPanel == null && Card != null)
-            {
-                Transform old = Card.transform.Find("Prestige Panel");
-                DescriptionPanel = old != null ? old.GetComponent<Image>() : null;
-                if (DescriptionPanel == null)
-                {
-                    var go = new GameObject("Prestige Panel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
-                    go.transform.SetParent(Card.transform, false);
-                    DescriptionPanel = go.GetComponent<Image>();
-                    DescriptionPanel.raycastTarget = false;
-                }
-            }
-            if (DescriptionPanel != null && DescriptionPanel.transform.parent == (Card != null ? Card.transform : null))
-            {
-                RectTransform r = DescriptionPanel.rectTransform;
-                r.anchorMin = PrestigePanelArea.min;
-                r.anchorMax = PrestigePanelArea.max;
-                r.offsetMin = r.offsetMax = Vector2.zero;
-            }
-            return DescriptionPanel;
-        }
-    }
-
-    // The lighter panel's color as it shows (the picture's own color times the card's tint).
-    private Color OwnColor
-    {
-        get
-        {
-            Color c = PanelOwnColor * (Card != null ? Card.color : Color.white);
-            c.a = 1f;
-            return c;
         }
     }
 
@@ -114,53 +75,55 @@ public class UpgradeButtonReferences : MonoBehaviour
         bool reached = _tier >= 0 && tier > _tier;   // during play, not when the game loads
         _tier = tier;
         GameManager game = GameManager.instance;
+        Image card = Card;
         if (!_panelRead)
         {
             _panelRead = true;
             _textColor = UpgradeDescriptionText != null ? UpgradeDescriptionText.color : Color.black;
+            _cardColor = card != null ? card.color : Color.white;
+            // The layers from earlier versions (over the button, then over the panel) go.
+            Transform oldLayer = UpgradeButton != null && UpgradeButton.targetGraphic != null ? UpgradeButton.targetGraphic.transform.Find("Prestige Color") : null;
+            if (oldLayer != null) Destroy(oldLayer.gameObject);
+            Transform oldPanel = card != null ? card.transform.Find("Prestige Panel") : null;
+            if (oldPanel != null) Destroy(oldPanel.gameObject);
         }
-        // The old prestige layer over the button (from before the panel took the color) goes.
-        Transform oldLayer = UpgradeButton != null && UpgradeButton.targetGraphic != null ? UpgradeButton.targetGraphic.transform.Find("Prestige Color") : null;
-        if (oldLayer != null) Destroy(oldLayer.gameObject);
 
-        // The panel as it will show: the tier's color mixed into the picture's own (by the color's alpha), or on a
-        // plain card the picture's own, unless GameManager > Plain Panel Color covers it.
-        Color own = OwnColor;
-        Color color = own;
-        bool layer = false;
-        if (tier > 0 && game != null)
+        // Past the last color: a moving rainbow over the Upgrade Panel.
+        bool rainbow = game != null && game.IsRainbowTier(tier);
+        ShowRainbow(rainbow, card, game);
+        // The Upgrade Panel's color: its own before the first prestige, then the tier's (its alpha: how strongly).
+        Color tint = _cardColor;
+        if (tier > 0 && game != null && !rainbow)
         {
             Color c = game.PrestigeColor(tier);
-            color = Color.Lerp(own, new Color(c.r, c.g, c.b, 1f), c.a);
-            layer = true;
+            tint = Color.Lerp(_cardColor, new Color(c.r, c.g, c.b, 1f), c.a);
         }
-        else if (game != null && game.PlainPanelColor.a > 0f)
+        tint.a = _cardColor.a;
+        if (card != null)
         {
-            Color c = game.PlainPanelColor;
-            color = Color.Lerp(own, new Color(c.r, c.g, c.b, 1f), c.a);
-            layer = true;
-        }
-        color.a = 1f;
-        Image panel = Panel;
-        if (panel != null)
-        {
-            DOTween.Kill(panel);
-            panel.enabled = layer;
-            if (layer && reached && game != null && game.PrestigeFlash)
+            DOTween.Kill(card);
+            if (reached && game != null && game.PrestigeFlash)
             {
                 // A white flash, then the new color.
-                panel.color = Color.white;
-                panel.DOColor(color, game.PrestigeFlashSeconds).SetEase(Ease.OutQuad).SetTarget(panel);
+                card.color = Color.white;
+                card.DOColor(tint, game.PrestigeFlashSeconds).SetEase(Ease.OutQuad).SetTarget(card);
             }
-            else panel.color = color;
+            else card.color = tint;
         }
+        // The lighter panel as it shows: the picture's own color times the tint, or every color the rainbow passes.
+        var panels = new List<Color>();
+        if (rainbow)
+            for (int i = 0; i < 24; i++) panels.Add(Color.Lerp(PanelOwnColor, game.RainbowAt(i / 24f), game.RainbowCover));
+        else panels.Add(new Color(PanelOwnColor.r * tint.r, PanelOwnColor.g * tint.g, PanelOwnColor.b * tint.b, 1f));
         if (UpgradeDescriptionText != null)
         {
-            // The text in its own color, or white if white reads better on this panel.
-            Color text = Contrast(_textColor, color) >= Contrast(Color.white, color) ? _textColor : Color.white;
+            // The text in its own color, or white if white reads better on this panel (on all of the rainbow).
+            Color text = LeastContrast(_textColor, panels) >= LeastContrast(Color.white, panels) ? _textColor : Color.white;
             UpgradeDescriptionText.color = text;
             UpgradeDescriptionText.richText = true;
-            UpgradeDescriptionText.text = Description(ResourceUpgrade, ResourceUpgrade.Level, color);
+            UpgradeDescriptionText.text = game != null
+                ? Description(ResourceUpgrade, ResourceUpgrade.Level, NumberColor(game, panels, text))
+                : ResourceUpgrade.UpgradeButtonDescription + Adding.FormatBytes(ResourceUpgrade.AmountAtLevel(ResourceUpgrade.Level), false);
         }
         if (reached && game != null) PrestigeReached(game, tier);
     }
@@ -168,12 +131,18 @@ public class UpgradeButtonReferences : MonoBehaviour
     // "Increase data per key by 1.2 KB", with the number in bold and its own color (GameManager > Upgrade prestige):
     // the first of Increase Number Color and then Increase Number Colors that reaches Increase Number Min Contrast on
     // this panel (or the one with the most contrast if none does).
-    public static string Description(ResourceUpgrade upgrade, int level, Color panel)
+    public static string Description(ResourceUpgrade upgrade, int level, Color panel, Color text)
+    {
+        GameManager game = GameManager.instance;
+        if (game == null) return upgrade.UpgradeButtonDescription + Adding.FormatBytes(upgrade.AmountAtLevel(level), false);
+        return Description(upgrade, level, NumberColor(game, new List<Color> { panel }, text));
+    }
+
+    public static string Description(ResourceUpgrade upgrade, int level, Color c)
     {
         string number = Adding.FormatBytes(upgrade.AmountAtLevel(level), false);
         GameManager game = GameManager.instance;
         if (game == null) return upgrade.UpgradeButtonDescription + number;
-        Color c = NumberColor(game, panel);
         string start = $"<color=#{ColorUtility.ToHtmlStringRGB(c)}>", end = "</color>";
         if (game.BoldIncreaseNumber) { start = "<b>" + start; end += "</b>"; }
         if (!Mathf.Approximately(game.IncreaseNumberSize, 1f))
@@ -184,19 +153,63 @@ public class UpgradeButtonReferences : MonoBehaviour
         return upgrade.UpgradeButtonDescription + start + number + end;
     }
 
-    public static Color NumberColor(GameManager game, Color panel)
+    // The first color that reaches the contrast on this panel (on every color of the rainbow) and isn't the text's
+    // own color (white text on a dark panel: a bright color; black text on a light one: a dark color).
+    public static Color NumberColor(GameManager game, List<Color> panels, Color text)
     {
         Color best = game.IncreaseNumberColor;
-        float bestRatio = Contrast(best, panel);
-        if (bestRatio >= game.IncreaseNumberMinContrast) return best;
-        if (game.IncreaseNumberColors != null)
-            foreach (Color c in game.IncreaseNumberColors)
-            {
-                float ratio = Contrast(c, panel);
-                if (ratio >= game.IncreaseNumberMinContrast) return c;
-                if (ratio > bestRatio) { best = c; bestRatio = ratio; }
-            }
+        float bestRatio = -1f;
+        var tries = new List<Color> { game.IncreaseNumberColor };
+        if (game.IncreaseNumberColors != null) tries.AddRange(game.IncreaseNumberColors);
+        foreach (Color c in tries)
+        {
+            if (Mathf.Abs(c.r - text.r) + Mathf.Abs(c.g - text.g) + Mathf.Abs(c.b - text.b) < 0.05f) continue;
+            float ratio = LeastContrast(c, panels);
+            if (ratio >= game.IncreaseNumberMinContrast) return c;
+            if (ratio > bestRatio) { best = c; bestRatio = ratio; }
+        }
         return best;
+    }
+
+    private static float LeastContrast(Color c, List<Color> panels)
+    {
+        float least = float.MaxValue;
+        foreach (Color p in panels) least = Mathf.Min(least, Contrast(c, p));
+        return least;
+    }
+
+    // The moving rainbow over the Upgrade Panel (made the first time it's needed).
+    private void ShowRainbow(bool show, Image card, GameManager game)
+    {
+        if (!show)
+        {
+            if (_rainbow != null) _rainbow.gameObject.SetActive(false);
+            return;
+        }
+        if (card == null || game == null) return;
+        if (_rainbow == null)
+        {
+            var go = new GameObject("Prestige Rainbow", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            go.transform.SetParent(card.transform, false);
+            _rainbow = go.GetComponent<RawImage>();
+            _rainbow.raycastTarget = false;
+            RectTransform r = _rainbow.rectTransform;
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = r.offsetMax = Vector2.zero;
+        }
+        _rainbow.gameObject.SetActive(true);
+        _rainbow.texture = game.RainbowTexture;
+        _rainbow.color = new Color(1f, 1f, 1f, game.RainbowCover);
+    }
+
+    private void MoveRainbow()
+    {
+        if (_rainbow == null || !_rainbow.gameObject.activeInHierarchy) return;
+        GameManager game = GameManager.instance;
+        if (game == null) return;
+        float copies = Mathf.Max(0.1f, game.RainbowCopies);
+        _rainbow.uvRect = new Rect(Mathf.Repeat(Time.unscaledTime * game.RainbowSpeed, 1f), 0f, copies, 1f);
     }
 
     // Contrast ratio of two colors as WCAG measures it (1 to 21; 4.5 or more reads comfortably).
@@ -222,8 +235,8 @@ public class UpgradeButtonReferences : MonoBehaviour
         rt.DOShakeRotation(0.45f, new Vector3(0f, 0f, game.PrestigeShakeDegrees), 18, 90f, true).SetTarget(rt);
         Color c = game.PrestigeColor(tier);
         c.a = 1f;
-        Image panel = Panel;
-        RectTransform area = panel != null ? panel.rectTransform : rt;
+        Image card = Card;
+        RectTransform area = card != null ? card.rectTransform : rt;
         if (game.PrestigeShine) Shine(area);
         Canvas canvas = GetComponentInParent<Canvas>();
         Transform top = canvas != null ? canvas.rootCanvas.transform : transform;
@@ -310,6 +323,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     private void Update()
     {
         UpdatePrestige();
+        MoveRainbow();
         // Automate upgrades that need more active pigeons say how many instead of their price.
         bool pigeons = ResourceUpgrade.HasEnoughPigeons;
         if (!pigeons)

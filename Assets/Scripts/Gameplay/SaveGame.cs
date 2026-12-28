@@ -47,6 +47,7 @@ public class SaveData
     public List<ResearchSave> Research = new List<ResearchSave>();
     public List<Vector2> Pigeons = new List<Vector2>();      // pigeons placed on the map (meters), in PigeonCity
     public string PigeonCity;
+    public int ResearchKillsMade;                        // every protester killed this run, counted toward research or not
     public int ResearchKillsEarned;                      // protesters killed in protest rounds (research spends them)
     public int ResearchKillsSpent;                       // ...and how many of them research has spent
     public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;

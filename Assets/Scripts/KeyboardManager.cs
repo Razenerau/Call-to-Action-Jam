@@ -53,10 +53,10 @@ public class KeyboardManager : MonoBehaviour
              "turns Hold Empty Color.")]
     public Color HoldFillColor = new Color(1f, 0.97f, 0.45f, 1f);
     public Color HoldEmptyColor = new Color(0.42f, 0.3f, 0.05f, 1f);
-    [Tooltip("With every tick of the hold sound the letter wobbles: it jumps this much bigger (0.15: 15%) and tips " +
-             "this many degrees, one way then the other, in time with the beeps.")]
+    [Tooltip("With every tick of the hold sound the letter jumps this much bigger (0.15: 15%), in time with the " +
+             "beeps. Hold Beat Degrees tips it one way then the other too (0: no tilt, only the size changes).")]
     public float HoldBeatScale = 0.15f;
-    public float HoldBeatDegrees = 7f;
+    public float HoldBeatDegrees = 0f;
     [Tooltip("The letter's own animation (its Animator, which keeps scaling and tilting it) stops while a golden letter " +
              "shows, so the wobble and the waiting pulse can be seen; the golden letter rests at this scale and tilt " +
              "(degrees). Plain letters keep their animation.")]
@@ -81,6 +81,14 @@ public class KeyboardManager : MonoBehaviour
     public float DoubleLetterVolume = 1f;
     [Tooltip("Pitch of the first double letter, and how much higher each one more in a row is.")]
     public float DoubleLetterPitch = 1f, DoubleLetterPitchStep = 0.12f;
+    [Tooltip("With the double letter sound, the letter bursts out in pixels: copies of its shape made of little " +
+             "squares grow out from it and fade, one more for each more in a row (up to Double Letter Most Bursts).")]
+    public bool DoubleLetterPixels = true;
+    public Color DoubleLetterPixelColor = new Color(1f, 0.85f, 0.25f, 1f);
+    [Tooltip("Size of one pixel compared to the letter's font size (0.1: a tenth), how many times bigger the shape " +
+             "grows, and how long it takes.")]
+    public float DoubleLetterPixelSize = 0.1f, DoubleLetterGrowth = 3f, DoubleLetterSeconds = 0.6f;
+    public int DoubleLetterMostBursts = 3;
     private string _lastRight;
     private int _sameInRow;
 
@@ -132,9 +140,11 @@ public class KeyboardManager : MonoBehaviour
     // Version 1: the wait between ANY KEY bonuses went from 60 to 45 seconds. True when something changed.
     private bool UpgradeSettings()
     {
-        if (_settingsVersion >= 1) return false;
-        if (Mathf.Approximately(StreakFreezeCooldown, 60f)) StreakFreezeCooldown = 45f;
-        _settingsVersion = 1;
+        if (_settingsVersion >= 2) return false;
+        if (_settingsVersion < 1 && Mathf.Approximately(StreakFreezeCooldown, 60f)) StreakFreezeCooldown = 45f;
+        // Golden keys only change size with each beep now, no side-to-side tilt.
+        if (Mathf.Approximately(HoldBeatDegrees, 7f)) HoldBeatDegrees = 0f;
+        _settingsVersion = 2;
         return true;
     }
 
@@ -367,6 +377,55 @@ public class KeyboardManager : MonoBehaviour
         ChooseLetter();
     }
 
+    // 5 x 7 pixel letters, top row first ('#': a pixel).
+    private static readonly Dictionary<char, string> PixelLetters = new Dictionary<char, string>
+    {
+        { 'A', ".###.#...##...#######...##...##...#" }, { 'B', "####.#...##...#####.#...##...#####." },
+        { 'C', ".###.#...##....#....#....#...#.###." }, { 'D', "####.#...##...##...##...##...#####." },
+        { 'E', "######....#....####.#....#....#####" }, { 'F', "######....#....####.#....#....#...." },
+        { 'G', ".###.#...##....#.####...##...#.####" }, { 'H', "#...##...##...#######...##...##...#" },
+        { 'I', ".###...#....#....#....#....#...###." }, { 'J', "..###...#....#....#....#.#..#..##.." },
+        { 'K', "#...##..#.#.#..##...#.#..#..#.#...#" }, { 'L', "#....#....#....#....#....#....#####" },
+        { 'M', "#...###.###.#.##.#.##...##...##...#" }, { 'N', "#...##...###..##.#.##..###...##...#" },
+        { 'O', ".###.#...##...##...##...##...#.###." }, { 'P', "####.#...##...#####.#....#....#...." },
+        { 'Q', ".###.#...##...##...##.#.##..#..##.#" }, { 'R', "####.#...##...#####.#.#..#..#.#...#" },
+        { 'S', ".#####....#.....###.....#....#####." }, { 'T', "#####..#....#....#....#....#....#.." },
+        { 'U', "#...##...##...##...##...##...#.###." }, { 'V', "#...##...##...##...##...#.#.#...#.." },
+        { 'W', "#...##...##...##.#.##.#.##.#.#.#.#." }, { 'X', "#...##...#.#.#...#...#.#.#...##...#" },
+        { 'Y', "#...##...#.#.#...#....#....#....#.." }, { 'Z', "#####....#...#...#...#...#....#####" },
+    };
+
+    // The letter's shape in pixels grows out from the screen letter and fades: `bursts` copies, one after another.
+    private void LetterBurst(string letter, int bursts)
+    {
+        if (ScreenLetter == null || string.IsNullOrEmpty(letter)) return;
+        if (!PixelLetters.TryGetValue(char.ToUpperInvariant(letter[0]), out string shape)) return;
+        Transform parent = ScreenLetter.transform.parent != null ? ScreenLetter.transform.parent : ScreenLetter.transform;
+        float pixel = Mathf.Max(2f, ScreenLetter.fontSize * DoubleLetterPixelSize);
+        int count = Mathf.Clamp(bursts, 1, Mathf.Max(1, DoubleLetterMostBursts));
+        for (int b = 0; b < count; b++)
+        {
+            float delay = b * 0.09f;
+            var holder = new GameObject("Letter Burst", typeof(RectTransform)).GetComponent<RectTransform>();
+            holder.SetParent(parent, false);
+            holder.position = ScreenLetter.rectTransform.position;
+            holder.SetAsLastSibling();
+            float seconds = Mathf.Max(0.1f, DoubleLetterSeconds);
+            for (int i = 0; i < shape.Length && i < 35; i++)
+            {
+                if (shape[i] != '#') continue;
+                var at = new Vector2((i % 5 - 2f) * pixel, (3f - i / 5) * pixel);
+                Image bit = PlaceholderShapes.AddImage(holder, "Pixel", PlaceholderShapes.Square, DoubleLetterPixelColor, Vector2.one * pixel * 0.85f, at);
+                bit.raycastTarget = false;
+                Vector2 to = at * Mathf.Max(1f, DoubleLetterGrowth) + Random.insideUnitCircle * pixel * 0.6f;
+                bit.rectTransform.DOAnchorPos(to, seconds).SetDelay(delay).SetEase(Ease.OutCubic).SetLink(bit.gameObject);
+                bit.rectTransform.DOScale(0.4f, seconds).SetDelay(delay).SetEase(Ease.InQuad).SetLink(bit.gameObject);
+                bit.DOFade(0f, seconds * 0.6f).SetDelay(delay + seconds * 0.4f).SetLink(bit.gameObject);
+            }
+            Destroy(holder.gameObject, delay + seconds + 0.1f);
+        }
+    }
+
     // A right key: the streak goes up and `times` keys' worth of data is mined.
     private void Correct(double times, bool held = false)
     {
@@ -379,6 +438,7 @@ public class KeyboardManager : MonoBehaviour
             doubleLetter = DoubleLetterMultiplier * _sameInRow;
             times *= doubleLetter;
             SoundManager.PlayClip(DoubleLetterSound, DoubleLetterVolume, DoubleLetterPitch + DoubleLetterPitchStep * (_sameInRow - 1), "Double Letter");
+            if (DoubleLetterPixels) LetterBurst(TargetLetter, _sameInRow);
         }
         else _sameInRow = 0;
         _lastRight = TargetLetter;
@@ -548,7 +608,8 @@ public class KeyboardManager : MonoBehaviour
         float seconds = Mathf.Max(0.03f, HoldTickSeconds * 0.95f);
         _beat++;
         t.DOPunchScale(RestScale * HoldBeatScale, seconds, 1, 0f).SetTarget(t);
-        t.DOPunchRotation(new Vector3(0f, 0f, (_beat % 2 == 0 ? 1f : -1f) * HoldBeatDegrees), seconds, 1, 0f).SetTarget(t);
+        if (!Mathf.Approximately(HoldBeatDegrees, 0f))
+            t.DOPunchRotation(new Vector3(0f, 0f, (_beat % 2 == 0 ? 1f : -1f) * HoldBeatDegrees), seconds, 1, 0f).SetTarget(t);
     }
 
     // A copy of the letter in Hold Fill Color, behind a mask that grows from the bottom of the letter.

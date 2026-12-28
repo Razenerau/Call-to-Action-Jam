@@ -160,6 +160,14 @@ public class ProtestRound : MonoBehaviour
              "protester or the ground it isn't. When the last one is used up, the round ends once everything it set off " +
              "is over (ALL DRONES WERE DEPLETED).")]
     public int Pigeons = 1;
+    [Tooltip("With this many pigeons or more, they all go out before any comes back: once every pigeon left has been " +
+             "placed, a cooldown of Pigeon Cooldown Seconds starts (the shade on the pigeon card), and then all of them " +
+             "are back. Pigeons used up by an object stay gone. 0 seconds: no cooldown.")]
+    public int CooldownFromPigeons = 2;
+    [Tooltip("While the Research screen or an upgrade screen (Hack, Automate) is open, the clock to the next protest " +
+             "stops and its warning hides; both go on from where they were once the screen closes.")]
+    public bool WaitWhileScreensOpen = true;
+    public float PigeonCooldownSeconds = 3f;
     [Tooltip("Share of the battery every placement uses, before upgrades (0.15: 15%).")]
     [Range(0f, 1f)] public float PlacementBattery = 0.15f;
     [Tooltip("A pigeon on the ground lures the protesters in this square around it (5: 5x5), before upgrades. " +
@@ -254,6 +262,12 @@ public class ProtestRound : MonoBehaviour
     public Color KillParticles = new Color(0.85f, 0.05f, 0.08f, 1f);
     [Tooltip("...and when it's poisoned (trash can gas).")]
     public Color PoisonParticles = new Color(0.35f, 1f, 0.2f, 1f);
+    [Tooltip("A pigeon dropped on a protester takes them the way the old city view's pigeons did, one at random: its " +
+             "head turns into a gun (bang), it lands on their head and flies off with them (helicopter wings), or it " +
+             "blinks red and blows up next to them. Off: a quick swoop.")]
+    public bool PigeonKillAnimations = true;
+    [Tooltip("How fast those play (1: as on the city view, 1.5: half as fast again).")]
+    public float PigeonKillSpeed = 1.3f;
     [Tooltip("How many pixel bits fly off each time.")]
     public int ParticleCount = 10;
 
@@ -422,6 +436,33 @@ public class ProtestRound : MonoBehaviour
     private int _total, _killed;
     private BigDouble _recovered, _stolen;
     private int _pigeonsReady;
+    private int _pigeonsOut;     // placed on a protester or the ground, back when the cooldown ends
+    private float _cooldown;     // seconds until the pigeons that are out come back
+    private int PigeonsFree => Mathf.Max(0, _pigeonsReady - _pigeonsOut);
+    private bool UsesCooldown => PigeonCooldownSeconds > 0f && PigeonsPerRound + BackupPigeonsNow >= Mathf.Max(1, CooldownFromPigeons);
+    private string NoPigeonHint => _pigeonsReady <= 0 ? "No pigeons left this protest." : "Your pigeons are coming back...";
+
+    // Every pigeon left is out: the cooldown starts, and all of them come back when it ends.
+    private void StartCooldownIfAllOut()
+    {
+        if (!UsesCooldown) { _pigeonsOut = 0; return; }
+        if (_pigeonsReady > 0 && _pigeonsOut >= _pigeonsReady && _cooldown <= 0f) _cooldown = PigeonCooldownSeconds;
+    }
+
+    private void TickCooldown(float dt)
+    {
+        if (_cooldown <= 0f) return;
+        _cooldown -= dt;
+        if (_cooldown > 0f) return;
+        _cooldown = 0f;
+        _pigeonsOut = 0;
+        if (_pigeonCard != null)
+        {
+            RectTransform card = _pigeonCard.rectTransform;
+            DOTween.Complete(card);
+            card.DOPunchScale(Vector3.one * 0.15f, 0.3f, 6).SetTarget(card);
+        }
+    }
     private float _quietFor;          // seconds with no pigeon left and nothing moving (the round then ends)
     private bool _depleted, _lowBatteryWarned;
     private int _chain;
@@ -591,9 +632,14 @@ public class ProtestRound : MonoBehaviour
         }
     }
 
+    // The Research screen or an upgrade screen is open.
+    private bool ScreenOpen => WaitWhileScreensOpen &&
+        ((ResearchScreen.Instance != null && ResearchScreen.Instance.IsOpen) || (GameManager.instance != null && GameManager.instance.UpgradeScreenOpen));
+
     private void TickClock(float dt)
     {
         if (!ReplaceCityGameplay || !SceneTimer.timerIsRunning || !_savedRead) return;
+        if (ScreenOpen) return;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.IsLoading || !city.ProtestsAllowed) return;
         // The very first protest comes quickly; so does the first one in a new city after Takeover.
@@ -689,6 +735,14 @@ public class ProtestRound : MonoBehaviour
 
     private void TickWarning(float dt)
     {
+        // Hidden and stopped while a screen is open, back where it was afterwards.
+        bool hide = ScreenOpen;
+        if (_warning != null && _warning.gameObject.activeSelf == hide)
+        {
+            _warning.gameObject.SetActive(!hide);
+            if (!hide) _warning.SetAsLastSibling();
+        }
+        if (hide) return;
         _warningLeft -= dt;
         UpdateWarning();
         if (_warningLeft <= 0f) BeginRound();
@@ -751,6 +805,8 @@ public class ProtestRound : MonoBehaviour
         _tapToKill = _dragHumans = 0f;
         _afterRound.Clear();
         _pigeonsReady = PigeonsPerRound + BackupPigeonsNow;
+        _pigeonsOut = 0;
+        _cooldown = 0f;
         _clearShare = ClearShareNow;
         _quietFor = 0f;
         _depleted = false;
@@ -789,6 +845,7 @@ public class ProtestRound : MonoBehaviour
         {
             if (!_handShowing) _battery -= dt;   // the battery waits while the tutorial hand shows what to do
             Steal(dt);
+            TickCooldown(dt);
             UpdateGoodSquare(dt);
         }
         _tapToKill = Mathf.Max(0f, _tapToKill - dt);
@@ -903,8 +960,11 @@ public class ProtestRound : MonoBehaviour
         if (_batteryText != null) _batteryText.text = $"{Mathf.CeilToInt(charge * 100f)}%";
         if (_killsText != null) _killsText.text = $"{_killed} / {_total} taken";
         if (_stolenText != null) _stolenText.text = _stolen > 0 ? $"Stolen so far: {Adding.FormatBytes(_stolen)}" : "";
-        if (_pigeonCountText != null) _pigeonCountText.text = $"x{_pigeonsReady}";
-        if (_respawnShade != null) _respawnShade.fillAmount = _pigeonsReady > 0 ? 0f : 1f;
+        if (_pigeonCountText != null) _pigeonCountText.text = $"x{PigeonsFree}";
+        if (_respawnShade != null)
+            _respawnShade.fillAmount = _pigeonsReady <= 0 ? 1f
+                : PigeonsFree > 0 ? 0f
+                : PigeonCooldownSeconds > 0f ? Mathf.Clamp01(_cooldown / PigeonCooldownSeconds) : 0f;
         if (_bonusText != null)
         {
             var text = new System.Text.StringBuilder();
@@ -1316,7 +1376,7 @@ public class ProtestRound : MonoBehaviour
     // The good square for players who keep losing: a pulsing ring on it, moved as the round goes on.
     private void UpdateGoodSquare(float dt)
     {
-        bool want = GoodSquareAfterLosses > 0 && _lostInARow >= GoodSquareAfterLosses && _pigeonsReady > 0
+        bool want = GoodSquareAfterLosses > 0 && _lostInARow >= GoodSquareAfterLosses && PigeonsFree > 0
                     && _tutorial == Tutorial.None && !_handShowing;
         if (!want)
         {
@@ -1591,9 +1651,9 @@ public class ProtestRound : MonoBehaviour
     private bool PlacePigeon(Vector2Int c)
     {
         if (_state != State.Playing || _helpShowing || !Inside(c)) return false;
-        if (_pigeonsReady <= 0)
+        if (PigeonsFree <= 0)
         {
-            Hint("No pigeons left this protest.");
+            Hint(NoPigeonHint);
             return false;
         }
         bool? usesUp = UsesPigeon(c);
@@ -1611,10 +1671,12 @@ public class ProtestRound : MonoBehaviour
         {
             _pigeonsReady--;   // gone until the next protest
         }
+        else if (UsesCooldown) _pigeonsOut++;   // back when the cooldown ends
+        StartCooldownIfAllOut();
         if (person != null)
         {
-            Swoop(c);
-            Kill(person);
+            if (!PigeonKillAnimations) Swoop(c);
+            Kill(person, PigeonKillAnimations);
             if (_tutorial == Tutorial.Protester) EndTutorialHand();
         }
         else if (piece != null)
@@ -1956,7 +2018,7 @@ public class ProtestRound : MonoBehaviour
     }
 
     // A protester is taken: the data it stole comes back with the kill bonus, more for each kill of a chain.
-    private void Kill(Person p)
+    private void Kill(Person p, bool byPigeon = false)
     {
         if (p == null || p.Dead) return;
         p.Dead = true;
@@ -1980,13 +2042,16 @@ public class ProtestRound : MonoBehaviour
         CityManager city = CityManager.Instance;
         if (city != null && city.Model != null) city.Model.KillProtester(_district);
         else GameStats.Killed(true);
-        SoundManager.PlaySound(SoundType.DEATH);
-
-        SpawnBlood(at);
-        SpawnPixels(at, KillParticles);
         RectTransform body = p.Rt;
         DOTween.Kill(body);
-        body.DOScale(0f, 0.25f).SetEase(Ease.InBack).SetLink(body.gameObject).OnComplete(() => Destroy(body.gameObject));
+        if (byPigeon && _fxLayer != null) PigeonTakes(body, at);
+        else
+        {
+            SoundManager.PlaySound(SoundType.DEATH);
+            SpawnBlood(at);
+            SpawnPixels(at, KillParticles);
+            body.DOScale(0f, 0.25f).SetEase(Ease.InBack).SetLink(body.gameObject).OnComplete(() => Destroy(body.gameObject));
+        }
 
         Drop(p.Cell);
 
@@ -1998,6 +2063,82 @@ public class ProtestRound : MonoBehaviour
                     Vector2Int c = p.Cell + new Vector2Int(dx, dy);
                     if (Inside(c)) Infect(_people[c.x, c.y]);
                 }
+    }
+
+    // The old city view's pigeon kills (KillZone), on the board: the protester is already counted as taken, this is
+    // only how it looks. Death sound, blood and pixels come at the moment of death.
+    private void PigeonTakes(RectTransform body, Vector2 at)
+    {
+        float u = _cell;
+        int variant = Random.Range(0, 3);
+        float dir = at.x > 0f ? -1f : 1f;   // the pigeon comes from the side nearer the middle of the board
+        Vector2 side = at + new Vector2(-dir * u * 0.75f, 0f);
+        RectTransform bird = PlaceholderShapes.BuildPigeon(_fxLayer, "Killer Pigeon", u * 0.6f, at + new Vector2(-dir * u * 1.4f, u * 1.6f));
+        bird.localScale = new Vector3(dir, 1f, 1f);   // facing the protester
+        foreach (Graphic g in bird.GetComponentsInChildren<Graphic>()) g.raycastTarget = false;
+        if (!body.TryGetComponent(out CanvasGroup bodyGroup)) bodyGroup = body.gameObject.AddComponent<CanvasGroup>();
+        CanvasGroup birdGroup = bird.gameObject.AddComponent<CanvasGroup>();
+        void Die(bool blood, Vector2 where, params Color[] bits)
+        {
+            SoundManager.PlaySound(SoundType.DEATH);
+            if (blood) SpawnBlood(where);
+            foreach (Color c in bits) SpawnPixels(where, c);
+        }
+        void Gone()
+        {
+            if (bird != null) Destroy(bird.gameObject);
+            if (body != null) Destroy(body.gameObject);
+        }
+        Sequence seq = DOTween.Sequence().SetLink(bird.gameObject);
+        seq.timeScale = Mathf.Max(0.1f, PigeonKillSpeed);
+        if (variant == 0)
+        {
+            // Bang: it hops next to them, its head turns into a gun, and they fall over.
+            Image gun = PlaceholderShapes.AddImage(bird, "Gun", PlaceholderShapes.Square, new Color(0.15f, 0.15f, 0.15f), new Vector2(u * 0.24f, u * 0.08f), new Vector2(u * 0.36f, u * 0.2f));
+            gun.rectTransform.localScale = Vector3.zero;
+            seq.Append(bird.DOJumpAnchorPos(side, u * 0.3f, 2, 0.35f))
+               .Append(gun.rectTransform.DOScale(1f, 0.12f))
+               .AppendCallback(() => Die(true, at, KillParticles))
+               .Append(bird.DOPunchAnchorPos(new Vector2(-dir * u * 0.1f, 0f), 0.2f))
+               .Join(body.DOLocalRotate(new Vector3(0f, 0f, -dir * 90f), 0.25f))
+               .Join(bodyGroup.DOFade(0f, 0.45f))
+               .AppendInterval(0.1f)
+               .AppendCallback(() => { if (gun != null) Destroy(gun.gameObject); })
+               .Append(bird.DOJumpAnchorPos(side + new Vector2(-dir * u * 1.2f, u * 1.4f), u * 0.3f, 1, 0.35f))
+               .Join(birdGroup.DOFade(0f, 0.35f));
+        }
+        else if (variant == 1)
+        {
+            // Carry: it lands on their head, its wings go helicopter, and it flies off with them.
+            Image rotor = PlaceholderShapes.AddImage(bird, "Rotor", PlaceholderShapes.Square, new Color(0.3f, 0.3f, 0.35f), new Vector2(u * 0.75f, u * 0.07f), new Vector2(0f, u * 0.32f));
+            rotor.rectTransform.DORotate(new Vector3(0f, 0f, 360f), 0.15f, RotateMode.FastBeyond360).SetLoops(-1, LoopType.Restart).SetEase(Ease.Linear).SetLink(rotor.gameObject);
+            rotor.rectTransform.localScale = Vector3.zero;
+            seq.Append(bird.DOJumpAnchorPos(at + new Vector2(0f, u * 0.5f), u * 0.35f, 1, 0.35f))
+               .Append(rotor.rectTransform.DOScale(1f, 0.1f))
+               .AppendInterval(0.15f)
+               .AppendCallback(() => Die(false, at))
+               .Append(bird.DOAnchorPosY(at.y + u * 0.5f + u * 5f, 0.8f).SetEase(Ease.InQuad))
+               .Join(body.DOAnchorPosY(body.anchoredPosition.y + u * 5f, 0.8f).SetEase(Ease.InQuad))
+               .Join(bodyGroup.DOFade(0f, 0.8f))
+               .Join(birdGroup.DOFade(0f, 0.8f));
+        }
+        else
+        {
+            // Detonate: it hops next to them, blinks red, and blows up.
+            Image glow = PlaceholderShapes.AddImage(bird, "Glow", PlaceholderShapes.Circle, new Color(1f, 0.2f, 0.1f, 0f), Vector2.one * u * 0.65f, Vector2.zero);
+            glow.raycastTarget = false;
+            Vector2 middle = (side + at) * 0.5f;
+            seq.Append(bird.DOJumpAnchorPos(side, u * 0.3f, 2, 0.35f))
+               .Append(glow.DOFade(0.8f, 0.12f).SetLoops(6, LoopType.Yoyo))
+               .AppendCallback(() =>
+               {
+                   Die(true, middle, new Color(0.55f, 0.58f, 0.62f), new Color(0.35f, 0.6f, 0.45f), KillParticles);
+                   birdGroup.alpha = 0f;
+                   if (bodyGroup != null) bodyGroup.alpha = 0f;
+               })
+               .AppendInterval(0.3f);
+        }
+        seq.OnComplete(Gone);
     }
 
     // Square pixel bits that burst out of a square and fade (red when a protester is taken, green when poisoned).
@@ -2538,15 +2679,15 @@ public class ProtestRound : MonoBehaviour
     private void OnCardClick(PointerEventData data)
     {
         if (data.dragging) return;
-        Hint(_pigeonsReady > 0 ? _hint : "No pigeons left this protest.");
+        Hint(PigeonsFree > 0 ? _hint : NoPigeonHint);
     }
 
     private void OnCardBeginDrag(PointerEventData data)
     {
         if (_state != State.Playing) return;
-        if (_pigeonsReady <= 0)
+        if (PigeonsFree <= 0)
         {
-            Hint("No pigeons left this protest.");
+            Hint(NoPigeonHint);
             return;
         }
         if (_ghost != null) Destroy(_ghost.gameObject);
