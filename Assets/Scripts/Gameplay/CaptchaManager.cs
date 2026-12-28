@@ -666,7 +666,7 @@ public partial class CaptchaManager : MonoBehaviour
                 break;
             case Game.Blocks:
                 BlocksStart();
-                ShowArrowPad(OnDirection);
+                ShowArrowPad(OnDirection, BlockDropRotateIcon);
                 break;
         }
         UpdateInfo();
