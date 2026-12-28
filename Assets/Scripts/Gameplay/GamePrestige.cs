@@ -311,7 +311,7 @@ public class GamePrestige : MonoBehaviour
         if (game != null) t.Append($"Data mined: {Adding.FormatBytes(game.TotalResourceCount, false)}\n");
         if (tree != null)
         {
-            t.Append($"Protesters killed: {tree.KillsEarned:N0}\n");
+            t.Append($"Protesters killed: {Mathf.Max(tree.KillsMade, tree.KillsEarned):N0}\n");
             int done = 0, all = 0;
             foreach (ResearchItem item in tree.Items) { if (item == null) continue; all++; if (tree.IsDone(item)) done++; }
             t.Append($"Research done: {done}/{all}\n");

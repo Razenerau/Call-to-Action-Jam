@@ -97,6 +97,7 @@ public class GameManager : MonoBehaviour {
     // Awake runs before Start when the scene loads
     private void Awake()
     {
+        UpgradePrestigeLook();
         // Enforce the Singleton pattern so there is only ever one GameManager
         if (instance == null) {
             instance = this;
@@ -936,14 +937,18 @@ public class GameManager : MonoBehaviour {
     public int MaxBuyAtOnce = 10000;
 
     [Header("Upgrade prestige")]
-    [Tooltip("The color of the panel an upgrade is written on after each prestige (level 100, 200, 300...; see " +
-             "Prestige Every on the upgrade). Its alpha is how strongly it covers the panel's own color. Past the end " +
-             "of the list, each prestige gets a new color of its own. The buy button keeps its normal look.")]
+    [Tooltip("On: the Upgrade Panel takes the roulette's rarity colors in order, as the roulette after a captcha has " +
+             "them (Captcha Manager > Rarities): gray (the panel as it is) > blue > purple > orange > pink. Off: the " +
+             "Prestige Colors below.")]
+    public bool PrestigeColorsFromRoulette = true;
+    [Tooltip("The Upgrade Panel's color after each prestige (level 100, 200, 300...; see Prestige Every on the " +
+             "upgrade), when Prestige Colors From Roulette is off or there's no roulette. Its alpha is how strongly it " +
+             "covers the panel's own color. Past the end of the list, each prestige gets a new color of its own.")]
     public Color[] PrestigeColors =
     {
-        new Color(1f, 0.8f, 0.1f, 0.85f), new Color(0.75f, 0.35f, 1f, 0.85f), new Color(0.2f, 0.85f, 1f, 0.85f), new Color(1f, 0.3f, 0.65f, 0.85f),
-        new Color(1f, 0.4f, 0.1f, 0.85f),
+        new Color(0.3f, 0.65f, 1f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(1f, 0.6f, 0.1f, 1f), new Color(1f, 0.2f, 0.75f, 1f),
     };
+    [SerializeField, HideInInspector] private int _prestigeLookVersion;
     [Tooltip("No longer used: the prestige color now goes on the panel the upgrade is written on, not on the button.")]
     [HideInInspector] public float PrestigeInset = 6f;
     [Tooltip("The number in \"Increase ... by 1.2 KB\" is bold.")]
@@ -953,19 +958,19 @@ public class GameManager : MonoBehaviour {
     [Tooltip("Color of that number when it reads well enough on the panel (see Increase Number Min Contrast).")]
     public Color IncreaseNumberColor = new Color(0.05f, 0.5f, 0.1f, 1f);
     [Tooltip("Colors to try next, in order, where Increase Number Color doesn't reach the contrast: the first that " +
-             "does is used (none: the one with the most contrast). The defaults: deep green on light panels, dark red " +
-             "on pink and orange, navy on the plain gray panel and on purple.")]
+             "does and isn't the text's own color is used (none: the one with the most contrast). With the defaults: " +
+             "navy on the plain gray panel (black text), light green on the blue, purple, orange and pink ones (white " +
+             "text there).")]
     public Color[] IncreaseNumberColors =
     {
-        new Color(0f, 0.3f, 0.05f, 1f), new Color(0.32f, 0f, 0.08f, 1f), new Color(0f, 0f, 0.3f, 1f), Color.black,
+        new Color(0f, 0.3f, 0.05f, 1f), new Color(0.32f, 0f, 0.08f, 1f), new Color(0f, 0f, 0.3f, 1f),
+        new Color(0.55f, 1f, 0.45f, 1f), new Color(1f, 0.92f, 0.3f, 1f), Color.white, Color.black,
     };
     [Tooltip("Contrast ratio the number needs against its panel, measured as WCAG does (4.5 or more reads comfortably; " +
              "black on the plain gray panel is 5.2, white is 4.0).")]
     public float IncreaseNumberMinContrast = 4.5f;
-    [Tooltip("A flat color over the lighter panel of upgrades before their first prestige (alpha: how strongly it " +
-             "covers the picture's gray). Alpha 0: the picture as it is. A lighter panel lets the number keep a " +
-             "brighter color, such as green.")]
-    public Color PlainPanelColor = new Color(0.85f, 0.87f, 0.83f, 0f);
+    [Tooltip("No longer used: the Upgrade Panel keeps its own look before the first prestige.")]
+    [HideInInspector] public Color PlainPanelColor = new Color(0.85f, 0.87f, 0.83f, 0f);
     [Tooltip("No longer used: the number's color is now picked by its measured contrast (Increase Number Colors).")]
     [HideInInspector] public bool IncreaseNumberContrast = true;
     [HideInInspector, Range(0.2f, 1f)] public float IncreaseNumberDarkness = 0.5f;
@@ -988,10 +993,38 @@ public class GameManager : MonoBehaviour {
     public int PrestigeSoundSteps = 3;
     public float PrestigeSoundPitch = 1.2f, PrestigeSoundPitchStep = 0.25f, PrestigeSoundGap = 0.12f;
 
+    // Scenes saved with the round 54 prestige colors and the round 55 number colors get the rarity colors and the
+    // number colors that also read on dark panels (once; colors changed by hand stay).
+    private bool UpgradePrestigeLook()
+    {
+        if (_prestigeLookVersion >= 1) return false;
+        var round54 = new[] { new Color(1f, 0.8f, 0.1f, 0.85f), new Color(0.75f, 0.35f, 1f, 0.85f), new Color(0.2f, 0.85f, 1f, 0.85f), new Color(1f, 0.3f, 0.65f, 0.85f), new Color(1f, 0.4f, 0.1f, 0.85f) };
+        if (SameColors(PrestigeColors, round54))
+            PrestigeColors = new[] { new Color(0.3f, 0.65f, 1f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(1f, 0.6f, 0.1f, 1f), new Color(1f, 0.2f, 0.75f, 1f) };
+        var round55 = new[] { new Color(0f, 0.3f, 0.05f, 1f), new Color(0.32f, 0f, 0.08f, 1f), new Color(0f, 0f, 0.3f, 1f), Color.black };
+        if (SameColors(IncreaseNumberColors, round55))
+            IncreaseNumberColors = new[]
+            {
+                new Color(0f, 0.3f, 0.05f, 1f), new Color(0.32f, 0f, 0.08f, 1f), new Color(0f, 0f, 0.3f, 1f),
+                new Color(0.55f, 1f, 0.45f, 1f), new Color(1f, 0.92f, 0.3f, 1f), Color.white, Color.black,
+            };
+        _prestigeLookVersion = 1;
+        return true;
+    }
+
+    private static bool SameColors(Color[] a, Color[] b)
+    {
+        if (a == null || a.Length != b.Length) return false;
+        for (int i = 0; i < a.Length; i++)
+            if (Mathf.Abs(a[i].r - b[i].r) + Mathf.Abs(a[i].g - b[i].g) + Mathf.Abs(a[i].b - b[i].b) + Mathf.Abs(a[i].a - b[i].a) > 0.01f) return false;
+        return true;
+    }
+
 #if UNITY_EDITOR
     // Scenes saved with the first prestige colors (four, fully opaque) get the newer ones.
     private void OnValidate()
     {
+        if (UpgradePrestigeLook()) UnityEditor.EditorUtility.SetDirty(this);
         var first = new[] { new Color(1f, 0.78f, 0.15f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(0.2f, 0.85f, 1f, 1f), new Color(1f, 0.3f, 0.65f, 1f) };
         if (PrestigeColors == null || PrestigeColors.Length != first.Length) return;
         for (int i = 0; i < first.Length; i++)
@@ -1009,6 +1042,21 @@ public class GameManager : MonoBehaviour {
     // The color of a prestige tier (1: level 100): from the list, then new hues past its end.
     public Color PrestigeColor(int tier)
     {
+        if (PrestigeColorsFromRoulette && CaptchaManager.Instance != null && CaptchaManager.Instance.Rarities != null)
+        {
+            CaptchaManager.Rarity[] rarities = CaptchaManager.Instance.Rarities;
+            // Rarity 0 (common, gray) is the panel as it is; prestige 1 is the next rarity, and so on.
+            if (tier >= 1 && tier < rarities.Length && rarities[tier] != null)
+            {
+                Color r = rarities[tier].Color;
+                return new Color(r.r, r.g, r.b, 1f);
+            }
+            if (tier >= rarities.Length)
+            {
+                Color n = Color.HSVToRGB(Mathf.Repeat(0.13f + (tier - rarities.Length + 1) * 0.29f, 1f), 0.75f, 1f);
+                return new Color(n.r, n.g, n.b, 1f);
+            }
+        }
         if (PrestigeColors != null && tier >= 1 && tier <= PrestigeColors.Length) return PrestigeColors[tier - 1];
         int past = tier - (PrestigeColors != null ? PrestigeColors.Length : 0);
         Color c = Color.HSVToRGB(Mathf.Repeat(0.13f + past * 0.29f, 1f), 0.75f, 1f);

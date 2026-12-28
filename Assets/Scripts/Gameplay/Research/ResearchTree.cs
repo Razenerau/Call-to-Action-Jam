@@ -86,10 +86,31 @@ public class ResearchTree : MonoBehaviour
     public int KillsEarned { get; private set; }
     public int KillsSpent { get; private set; }
     public int KillsToSpend => Mathf.Max(0, KillsEarned - KillsSpent);
+    // Every protester killed in protest rounds this run, counted or not (for the ending's stats).
+    public int KillsMade { get; private set; }
+
+    [Tooltip("On: a kill only counts toward the protest upgrades while one is open (the one before it is done), and " +
+             "only up to the most an open one costs. Kills made while every protest upgrade is locked, or while the " +
+             "open ones are already paid for and not clicked yet, don't count: the player has to research the one " +
+             "before first. Off: every kill is kept to spend later.")]
+    public bool KillsOnlyForOpenUpgrades = true;
+
+    // The most kills that can be kept now: what the dearest open protest upgrade costs (0: none is open).
+    public int KillRoom
+    {
+        get
+        {
+            int most = 0;
+            foreach (ResearchItem item in Items)
+                if (item != null && item.PaidWithKills && CanResearch(item)) most = Mathf.Max(most, item.KillsNeeded);
+            return most;
+        }
+    }
 
     public void AddKill()
     {
-        KillsEarned++;
+        KillsMade++;
+        if (!KillsOnlyForOpenUpgrades || KillsToSpend < KillRoom) KillsEarned++;
         Changed?.Invoke();
     }
 
@@ -539,6 +560,7 @@ public class ResearchTree : MonoBehaviour
         data.Pigeons = new List<Vector2>(PlacedPigeons);
         data.PigeonCity = _pigeonCity;
         data.ResearchKillsEarned = KillsEarned;
+        data.ResearchKillsMade = Mathf.Max(KillsMade, KillsEarned);
         data.ResearchKillsSpent = KillsSpent;
         foreach (ResearchItem item in Items)
         {
@@ -579,11 +601,12 @@ public class ResearchTree : MonoBehaviour
         PlacedPigeons.Clear();
         _pigeonCity = "";
         Active = null;
-        KillsEarned = KillsSpent = 0;
+        KillsEarned = KillsSpent = KillsMade = 0;
         if (data == null) return;
         if (!data.HasResearch) return;
         KillsEarned = Mathf.Max(0, data.ResearchKillsEarned);
         KillsSpent = Mathf.Clamp(data.ResearchKillsSpent, 0, KillsEarned);
+        KillsMade = Mathf.Max(KillsEarned, data.ResearchKillsMade);
         _unlocked = data.ResearchUnlocked;
         PlacedPigeons.Clear();
         if (data.Pigeons != null) PlacedPigeons.AddRange(data.Pigeons);

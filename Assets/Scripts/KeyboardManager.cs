@@ -53,10 +53,10 @@ public class KeyboardManager : MonoBehaviour
              "turns Hold Empty Color.")]
     public Color HoldFillColor = new Color(1f, 0.97f, 0.45f, 1f);
     public Color HoldEmptyColor = new Color(0.42f, 0.3f, 0.05f, 1f);
-    [Tooltip("With every tick of the hold sound the letter wobbles: it jumps this much bigger (0.15: 15%) and tips " +
-             "this many degrees, one way then the other, in time with the beeps.")]
+    [Tooltip("With every tick of the hold sound the letter jumps this much bigger (0.15: 15%), in time with the " +
+             "beeps. Hold Beat Degrees tips it one way then the other too (0: no tilt, only the size changes).")]
     public float HoldBeatScale = 0.15f;
-    public float HoldBeatDegrees = 7f;
+    public float HoldBeatDegrees = 0f;
     [Tooltip("The letter's own animation (its Animator, which keeps scaling and tilting it) stops while a golden letter " +
              "shows, so the wobble and the waiting pulse can be seen; the golden letter rests at this scale and tilt " +
              "(degrees). Plain letters keep their animation.")]
@@ -132,9 +132,11 @@ public class KeyboardManager : MonoBehaviour
     // Version 1: the wait between ANY KEY bonuses went from 60 to 45 seconds. True when something changed.
     private bool UpgradeSettings()
     {
-        if (_settingsVersion >= 1) return false;
-        if (Mathf.Approximately(StreakFreezeCooldown, 60f)) StreakFreezeCooldown = 45f;
-        _settingsVersion = 1;
+        if (_settingsVersion >= 2) return false;
+        if (_settingsVersion < 1 && Mathf.Approximately(StreakFreezeCooldown, 60f)) StreakFreezeCooldown = 45f;
+        // Golden keys only change size with each beep now, no side-to-side tilt.
+        if (Mathf.Approximately(HoldBeatDegrees, 7f)) HoldBeatDegrees = 0f;
+        _settingsVersion = 2;
         return true;
     }
 
@@ -548,7 +550,8 @@ public class KeyboardManager : MonoBehaviour
         float seconds = Mathf.Max(0.03f, HoldTickSeconds * 0.95f);
         _beat++;
         t.DOPunchScale(RestScale * HoldBeatScale, seconds, 1, 0f).SetTarget(t);
-        t.DOPunchRotation(new Vector3(0f, 0f, (_beat % 2 == 0 ? 1f : -1f) * HoldBeatDegrees), seconds, 1, 0f).SetTarget(t);
+        if (!Mathf.Approximately(HoldBeatDegrees, 0f))
+            t.DOPunchRotation(new Vector3(0f, 0f, (_beat % 2 == 0 ? 1f : -1f) * HoldBeatDegrees), seconds, 1, 0f).SetTarget(t);
     }
 
     // A copy of the letter in Hold Fill Color, behind a mask that grows from the bottom of the letter.
