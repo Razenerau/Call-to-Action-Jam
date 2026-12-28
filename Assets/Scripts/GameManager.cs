@@ -332,8 +332,8 @@ public class GameManager : MonoBehaviour {
             bool show = ResearchTree.Has(ResearchEffect.DeployDrones, 1);
             if (AutomateButton.gameObject.activeSelf != show) AutomateButton.gameObject.SetActive(show);
         }
-        bool hackOpen = _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
-        bool automateOpen = _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
+        bool hackOpen = HackScreenOpen;
+        bool automateOpen = AutomateScreenOpen;
         if (automateOpen) UpdatePigeonsActive();
         Pulse(HackButton, hackOpen ? null : CodingUpgrades, ref _hackScale, ref _hackPulsing);
         Pulse(AutomateButton, automateOpen ? null : AIUpgrades, ref _automateScale, ref _automatePulsing);
@@ -480,6 +480,10 @@ public class GameManager : MonoBehaviour {
             shade.sizeDelta = new Vector2(Mathf.Max(sceneWidth, need), shade.sizeDelta.y);
         }
     }
+
+    // The Hack or Automate upgrade screen is open.
+    public bool HackScreenOpen => _codeUpgradeCanvas != null && _codeUpgradeCanvas.activeInHierarchy;
+    public bool AutomateScreenOpen => _AIUpgradeCanvas != null && _AIUpgradeCanvas.activeInHierarchy;
 
     private static readonly string[] FooterButtonNames = { "CodeUpgradeScreenButton", "AIUpgradeScreenButton", "CityScreenButton", "ResearchScreenButton" };
 
@@ -949,6 +953,41 @@ public class GameManager : MonoBehaviour {
         new Color(0.3f, 0.65f, 1f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(1f, 0.6f, 0.1f, 1f), new Color(1f, 0.2f, 0.75f, 1f),
     };
     [SerializeField, HideInInspector] private int _prestigeLookVersion;
+    [Tooltip("Every prestige after the last color (pink) covers the Upgrade Panel with a moving rainbow instead of a " +
+             "new color. Its saturation and brightness (dark enough that white text reads on every hue: 5.8 or more), " +
+             "how strongly it covers the panel, how fast it moves (rainbows per second) and how many rainbows fit " +
+             "across the panel.")]
+    public bool RainbowAfterLastColor = true;
+    [Range(0f, 1f)] public float RainbowSaturation = 0.8f, RainbowBrightness = 0.4f, RainbowCover = 0.9f;
+    public float RainbowSpeed = 0.25f, RainbowCopies = 1f;
+    private Texture2D _rainbow;
+
+    // True when this prestige gets the moving rainbow (past the last rarity, or the last of Prestige Colors).
+    public bool IsRainbowTier(int tier)
+    {
+        if (!RainbowAfterLastColor || tier < 1) return false;
+        if (PrestigeColorsFromRoulette && CaptchaManager.Instance != null && CaptchaManager.Instance.Rarities != null)
+            return tier >= CaptchaManager.Instance.Rarities.Length;
+        return tier > (PrestigeColors != null ? PrestigeColors.Length : 0);
+    }
+
+    // The rainbow, one row of hues that repeats sideways.
+    public Texture2D RainbowTexture
+    {
+        get
+        {
+            if (_rainbow != null) return _rainbow;
+            const int width = 128;
+            _rainbow = new Texture2D(width, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = "Prestige Rainbow" };
+            var pixels = new Color[width];
+            for (int i = 0; i < width; i++) pixels[i] = RainbowAt(i / (float)width);
+            _rainbow.SetPixels(pixels);
+            _rainbow.Apply(false);
+            return _rainbow;
+        }
+    }
+
+    public Color RainbowAt(float hue) => Color.HSVToRGB(Mathf.Repeat(hue, 1f), RainbowSaturation, RainbowBrightness);
     [Tooltip("No longer used: the prestige color now goes on the panel the upgrade is written on, not on the button.")]
     [HideInInspector] public float PrestigeInset = 6f;
     [Tooltip("The number in \"Increase ... by 1.2 KB\" is bold.")]

@@ -81,6 +81,14 @@ public class KeyboardManager : MonoBehaviour
     public float DoubleLetterVolume = 1f;
     [Tooltip("Pitch of the first double letter, and how much higher each one more in a row is.")]
     public float DoubleLetterPitch = 1f, DoubleLetterPitchStep = 0.12f;
+    [Tooltip("With the double letter sound, the letter bursts out in pixels: copies of its shape made of little " +
+             "squares grow out from it and fade, one more for each more in a row (up to Double Letter Most Bursts).")]
+    public bool DoubleLetterPixels = true;
+    public Color DoubleLetterPixelColor = new Color(1f, 0.85f, 0.25f, 1f);
+    [Tooltip("Size of one pixel compared to the letter's font size (0.1: a tenth), how many times bigger the shape " +
+             "grows, and how long it takes.")]
+    public float DoubleLetterPixelSize = 0.1f, DoubleLetterGrowth = 3f, DoubleLetterSeconds = 0.6f;
+    public int DoubleLetterMostBursts = 3;
     private string _lastRight;
     private int _sameInRow;
 
@@ -369,6 +377,55 @@ public class KeyboardManager : MonoBehaviour
         ChooseLetter();
     }
 
+    // 5 x 7 pixel letters, top row first ('#': a pixel).
+    private static readonly Dictionary<char, string> PixelLetters = new Dictionary<char, string>
+    {
+        { 'A', ".###.#...##...#######...##...##...#" }, { 'B', "####.#...##...#####.#...##...#####." },
+        { 'C', ".###.#...##....#....#....#...#.###." }, { 'D', "####.#...##...##...##...##...#####." },
+        { 'E', "######....#....####.#....#....#####" }, { 'F', "######....#....####.#....#....#...." },
+        { 'G', ".###.#...##....#.####...##...#.####" }, { 'H', "#...##...##...#######...##...##...#" },
+        { 'I', ".###...#....#....#....#....#...###." }, { 'J', "..###...#....#....#....#.#..#..##.." },
+        { 'K', "#...##..#.#.#..##...#.#..#..#.#...#" }, { 'L', "#....#....#....#....#....#....#####" },
+        { 'M', "#...###.###.#.##.#.##...##...##...#" }, { 'N', "#...##...###..##.#.##..###...##...#" },
+        { 'O', ".###.#...##...##...##...##...#.###." }, { 'P', "####.#...##...#####.#....#....#...." },
+        { 'Q', ".###.#...##...##...##.#.##..#..##.#" }, { 'R', "####.#...##...#####.#.#..#..#.#...#" },
+        { 'S', ".#####....#.....###.....#....#####." }, { 'T', "#####..#....#....#....#....#....#.." },
+        { 'U', "#...##...##...##...##...##...#.###." }, { 'V', "#...##...##...##...##...#.#.#...#.." },
+        { 'W', "#...##...##...##.#.##.#.##.#.#.#.#." }, { 'X', "#...##...#.#.#...#...#.#.#...##...#" },
+        { 'Y', "#...##...#.#.#...#....#....#....#.." }, { 'Z', "#####....#...#...#...#...#....#####" },
+    };
+
+    // The letter's shape in pixels grows out from the screen letter and fades: `bursts` copies, one after another.
+    private void LetterBurst(string letter, int bursts)
+    {
+        if (ScreenLetter == null || string.IsNullOrEmpty(letter)) return;
+        if (!PixelLetters.TryGetValue(char.ToUpperInvariant(letter[0]), out string shape)) return;
+        Transform parent = ScreenLetter.transform.parent != null ? ScreenLetter.transform.parent : ScreenLetter.transform;
+        float pixel = Mathf.Max(2f, ScreenLetter.fontSize * DoubleLetterPixelSize);
+        int count = Mathf.Clamp(bursts, 1, Mathf.Max(1, DoubleLetterMostBursts));
+        for (int b = 0; b < count; b++)
+        {
+            float delay = b * 0.09f;
+            var holder = new GameObject("Letter Burst", typeof(RectTransform)).GetComponent<RectTransform>();
+            holder.SetParent(parent, false);
+            holder.position = ScreenLetter.rectTransform.position;
+            holder.SetAsLastSibling();
+            float seconds = Mathf.Max(0.1f, DoubleLetterSeconds);
+            for (int i = 0; i < shape.Length && i < 35; i++)
+            {
+                if (shape[i] != '#') continue;
+                var at = new Vector2((i % 5 - 2f) * pixel, (3f - i / 5) * pixel);
+                Image bit = PlaceholderShapes.AddImage(holder, "Pixel", PlaceholderShapes.Square, DoubleLetterPixelColor, Vector2.one * pixel * 0.85f, at);
+                bit.raycastTarget = false;
+                Vector2 to = at * Mathf.Max(1f, DoubleLetterGrowth) + Random.insideUnitCircle * pixel * 0.6f;
+                bit.rectTransform.DOAnchorPos(to, seconds).SetDelay(delay).SetEase(Ease.OutCubic).SetLink(bit.gameObject);
+                bit.rectTransform.DOScale(0.4f, seconds).SetDelay(delay).SetEase(Ease.InQuad).SetLink(bit.gameObject);
+                bit.DOFade(0f, seconds * 0.6f).SetDelay(delay + seconds * 0.4f).SetLink(bit.gameObject);
+            }
+            Destroy(holder.gameObject, delay + seconds + 0.1f);
+        }
+    }
+
     // A right key: the streak goes up and `times` keys' worth of data is mined.
     private void Correct(double times, bool held = false)
     {
@@ -381,6 +438,7 @@ public class KeyboardManager : MonoBehaviour
             doubleLetter = DoubleLetterMultiplier * _sameInRow;
             times *= doubleLetter;
             SoundManager.PlayClip(DoubleLetterSound, DoubleLetterVolume, DoubleLetterPitch + DoubleLetterPitchStep * (_sameInRow - 1), "Double Letter");
+            if (DoubleLetterPixels) LetterBurst(TargetLetter, _sameInRow);
         }
         else _sameInRow = 0;
         _lastRight = TargetLetter;

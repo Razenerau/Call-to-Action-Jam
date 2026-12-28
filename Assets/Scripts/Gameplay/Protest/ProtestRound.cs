@@ -160,6 +160,14 @@ public class ProtestRound : MonoBehaviour
              "protester or the ground it isn't. When the last one is used up, the round ends once everything it set off " +
              "is over (ALL DRONES WERE DEPLETED).")]
     public int Pigeons = 1;
+    [Tooltip("With this many pigeons or more, they all go out before any comes back: once every pigeon left has been " +
+             "placed, a cooldown of Pigeon Cooldown Seconds starts (the shade on the pigeon card), and then all of them " +
+             "are back. Pigeons used up by an object stay gone. 0 seconds: no cooldown.")]
+    public int CooldownFromPigeons = 2;
+    [Tooltip("While the Research screen or an upgrade screen (Hack, Automate) is open, the clock to the next protest " +
+             "stops and its warning hides; both go on from where they were once the screen closes.")]
+    public bool WaitWhileScreensOpen = true;
+    public float PigeonCooldownSeconds = 3f;
     [Tooltip("Share of the battery every placement uses, before upgrades (0.15: 15%).")]
     [Range(0f, 1f)] public float PlacementBattery = 0.15f;
     [Tooltip("A pigeon on the ground lures the protesters in this square around it (5: 5x5), before upgrades. " +
@@ -428,6 +436,33 @@ public class ProtestRound : MonoBehaviour
     private int _total, _killed;
     private BigDouble _recovered, _stolen;
     private int _pigeonsReady;
+    private int _pigeonsOut;     // placed on a protester or the ground, back when the cooldown ends
+    private float _cooldown;     // seconds until the pigeons that are out come back
+    private int PigeonsFree => Mathf.Max(0, _pigeonsReady - _pigeonsOut);
+    private bool UsesCooldown => PigeonCooldownSeconds > 0f && PigeonsPerRound + BackupPigeonsNow >= Mathf.Max(1, CooldownFromPigeons);
+    private string NoPigeonHint => _pigeonsReady <= 0 ? "No pigeons left this protest." : "Your pigeons are coming back...";
+
+    // Every pigeon left is out: the cooldown starts, and all of them come back when it ends.
+    private void StartCooldownIfAllOut()
+    {
+        if (!UsesCooldown) { _pigeonsOut = 0; return; }
+        if (_pigeonsReady > 0 && _pigeonsOut >= _pigeonsReady && _cooldown <= 0f) _cooldown = PigeonCooldownSeconds;
+    }
+
+    private void TickCooldown(float dt)
+    {
+        if (_cooldown <= 0f) return;
+        _cooldown -= dt;
+        if (_cooldown > 0f) return;
+        _cooldown = 0f;
+        _pigeonsOut = 0;
+        if (_pigeonCard != null)
+        {
+            RectTransform card = _pigeonCard.rectTransform;
+            DOTween.Complete(card);
+            card.DOPunchScale(Vector3.one * 0.15f, 0.3f, 6).SetTarget(card);
+        }
+    }
     private float _quietFor;          // seconds with no pigeon left and nothing moving (the round then ends)
     private bool _depleted, _lowBatteryWarned;
     private int _chain;
@@ -597,9 +632,14 @@ public class ProtestRound : MonoBehaviour
         }
     }
 
+    // The Research screen or an upgrade screen is open.
+    private bool ScreenOpen => WaitWhileScreensOpen &&
+        ((ResearchScreen.Instance != null && ResearchScreen.Instance.IsOpen) || (GameManager.instance != null && GameManager.instance.UpgradeScreenOpen));
+
     private void TickClock(float dt)
     {
         if (!ReplaceCityGameplay || !SceneTimer.timerIsRunning || !_savedRead) return;
+        if (ScreenOpen) return;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.IsLoading || !city.ProtestsAllowed) return;
         // The very first protest comes quickly; so does the first one in a new city after Takeover.
@@ -695,6 +735,14 @@ public class ProtestRound : MonoBehaviour
 
     private void TickWarning(float dt)
     {
+        // Hidden and stopped while a screen is open, back where it was afterwards.
+        bool hide = ScreenOpen;
+        if (_warning != null && _warning.gameObject.activeSelf == hide)
+        {
+            _warning.gameObject.SetActive(!hide);
+            if (!hide) _warning.SetAsLastSibling();
+        }
+        if (hide) return;
         _warningLeft -= dt;
         UpdateWarning();
         if (_warningLeft <= 0f) BeginRound();
@@ -757,6 +805,8 @@ public class ProtestRound : MonoBehaviour
         _tapToKill = _dragHumans = 0f;
         _afterRound.Clear();
         _pigeonsReady = PigeonsPerRound + BackupPigeonsNow;
+        _pigeonsOut = 0;
+        _cooldown = 0f;
         _clearShare = ClearShareNow;
         _quietFor = 0f;
         _depleted = false;
@@ -795,6 +845,7 @@ public class ProtestRound : MonoBehaviour
         {
             if (!_handShowing) _battery -= dt;   // the battery waits while the tutorial hand shows what to do
             Steal(dt);
+            TickCooldown(dt);
             UpdateGoodSquare(dt);
         }
         _tapToKill = Mathf.Max(0f, _tapToKill - dt);
@@ -909,8 +960,11 @@ public class ProtestRound : MonoBehaviour
         if (_batteryText != null) _batteryText.text = $"{Mathf.CeilToInt(charge * 100f)}%";
         if (_killsText != null) _killsText.text = $"{_killed} / {_total} taken";
         if (_stolenText != null) _stolenText.text = _stolen > 0 ? $"Stolen so far: {Adding.FormatBytes(_stolen)}" : "";
-        if (_pigeonCountText != null) _pigeonCountText.text = $"x{_pigeonsReady}";
-        if (_respawnShade != null) _respawnShade.fillAmount = _pigeonsReady > 0 ? 0f : 1f;
+        if (_pigeonCountText != null) _pigeonCountText.text = $"x{PigeonsFree}";
+        if (_respawnShade != null)
+            _respawnShade.fillAmount = _pigeonsReady <= 0 ? 1f
+                : PigeonsFree > 0 ? 0f
+                : PigeonCooldownSeconds > 0f ? Mathf.Clamp01(_cooldown / PigeonCooldownSeconds) : 0f;
         if (_bonusText != null)
         {
             var text = new System.Text.StringBuilder();
@@ -1322,7 +1376,7 @@ public class ProtestRound : MonoBehaviour
     // The good square for players who keep losing: a pulsing ring on it, moved as the round goes on.
     private void UpdateGoodSquare(float dt)
     {
-        bool want = GoodSquareAfterLosses > 0 && _lostInARow >= GoodSquareAfterLosses && _pigeonsReady > 0
+        bool want = GoodSquareAfterLosses > 0 && _lostInARow >= GoodSquareAfterLosses && PigeonsFree > 0
                     && _tutorial == Tutorial.None && !_handShowing;
         if (!want)
         {
@@ -1597,9 +1651,9 @@ public class ProtestRound : MonoBehaviour
     private bool PlacePigeon(Vector2Int c)
     {
         if (_state != State.Playing || _helpShowing || !Inside(c)) return false;
-        if (_pigeonsReady <= 0)
+        if (PigeonsFree <= 0)
         {
-            Hint("No pigeons left this protest.");
+            Hint(NoPigeonHint);
             return false;
         }
         bool? usesUp = UsesPigeon(c);
@@ -1617,6 +1671,8 @@ public class ProtestRound : MonoBehaviour
         {
             _pigeonsReady--;   // gone until the next protest
         }
+        else if (UsesCooldown) _pigeonsOut++;   // back when the cooldown ends
+        StartCooldownIfAllOut();
         if (person != null)
         {
             if (!PigeonKillAnimations) Swoop(c);
@@ -2623,15 +2679,15 @@ public class ProtestRound : MonoBehaviour
     private void OnCardClick(PointerEventData data)
     {
         if (data.dragging) return;
-        Hint(_pigeonsReady > 0 ? _hint : "No pigeons left this protest.");
+        Hint(PigeonsFree > 0 ? _hint : NoPigeonHint);
     }
 
     private void OnCardBeginDrag(PointerEventData data)
     {
         if (_state != State.Playing) return;
-        if (_pigeonsReady <= 0)
+        if (PigeonsFree <= 0)
         {
-            Hint("No pigeons left this protest.");
+            Hint(NoPigeonHint);
             return;
         }
         if (_ghost != null) Destroy(_ghost.gameObject);

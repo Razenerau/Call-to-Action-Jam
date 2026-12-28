@@ -41,6 +41,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     // and its text says what a level adds now, with the number in bold, in a color picked by its measured contrast.
     private int _tier = -1;
     private Color _textColor, _cardColor;
+    private RawImage _rainbow;
     private bool _panelRead;
 
     private Image Card
@@ -87,9 +88,12 @@ public class UpgradeButtonReferences : MonoBehaviour
             if (oldPanel != null) Destroy(oldPanel.gameObject);
         }
 
+        // Past the last color: a moving rainbow over the Upgrade Panel.
+        bool rainbow = game != null && game.IsRainbowTier(tier);
+        ShowRainbow(rainbow, card, game);
         // The Upgrade Panel's color: its own before the first prestige, then the tier's (its alpha: how strongly).
         Color tint = _cardColor;
-        if (tier > 0 && game != null)
+        if (tier > 0 && game != null && !rainbow)
         {
             Color c = game.PrestigeColor(tier);
             tint = Color.Lerp(_cardColor, new Color(c.r, c.g, c.b, 1f), c.a);
@@ -106,15 +110,20 @@ public class UpgradeButtonReferences : MonoBehaviour
             }
             else card.color = tint;
         }
-        // The lighter panel as it shows: the picture's own color times the tint.
-        Color panel = new Color(PanelOwnColor.r * tint.r, PanelOwnColor.g * tint.g, PanelOwnColor.b * tint.b, 1f);
+        // The lighter panel as it shows: the picture's own color times the tint, or every color the rainbow passes.
+        var panels = new List<Color>();
+        if (rainbow)
+            for (int i = 0; i < 24; i++) panels.Add(Color.Lerp(PanelOwnColor, game.RainbowAt(i / 24f), game.RainbowCover));
+        else panels.Add(new Color(PanelOwnColor.r * tint.r, PanelOwnColor.g * tint.g, PanelOwnColor.b * tint.b, 1f));
         if (UpgradeDescriptionText != null)
         {
-            // The text in its own color, or white if white reads better on this panel.
-            Color text = Contrast(_textColor, panel) >= Contrast(Color.white, panel) ? _textColor : Color.white;
+            // The text in its own color, or white if white reads better on this panel (on all of the rainbow).
+            Color text = LeastContrast(_textColor, panels) >= LeastContrast(Color.white, panels) ? _textColor : Color.white;
             UpgradeDescriptionText.color = text;
             UpgradeDescriptionText.richText = true;
-            UpgradeDescriptionText.text = Description(ResourceUpgrade, ResourceUpgrade.Level, panel, text);
+            UpgradeDescriptionText.text = game != null
+                ? Description(ResourceUpgrade, ResourceUpgrade.Level, NumberColor(game, panels, text))
+                : ResourceUpgrade.UpgradeButtonDescription + Adding.FormatBytes(ResourceUpgrade.AmountAtLevel(ResourceUpgrade.Level), false);
         }
         if (reached && game != null) PrestigeReached(game, tier);
     }
@@ -124,10 +133,16 @@ public class UpgradeButtonReferences : MonoBehaviour
     // this panel (or the one with the most contrast if none does).
     public static string Description(ResourceUpgrade upgrade, int level, Color panel, Color text)
     {
+        GameManager game = GameManager.instance;
+        if (game == null) return upgrade.UpgradeButtonDescription + Adding.FormatBytes(upgrade.AmountAtLevel(level), false);
+        return Description(upgrade, level, NumberColor(game, new List<Color> { panel }, text));
+    }
+
+    public static string Description(ResourceUpgrade upgrade, int level, Color c)
+    {
         string number = Adding.FormatBytes(upgrade.AmountAtLevel(level), false);
         GameManager game = GameManager.instance;
         if (game == null) return upgrade.UpgradeButtonDescription + number;
-        Color c = NumberColor(game, panel, text);
         string start = $"<color=#{ColorUtility.ToHtmlStringRGB(c)}>", end = "</color>";
         if (game.BoldIncreaseNumber) { start = "<b>" + start; end += "</b>"; }
         if (!Mathf.Approximately(game.IncreaseNumberSize, 1f))
@@ -138,9 +153,9 @@ public class UpgradeButtonReferences : MonoBehaviour
         return upgrade.UpgradeButtonDescription + start + number + end;
     }
 
-    // The first color that reaches the contrast on this panel and isn't the text's own color (white text on a dark
-    // panel: a bright color; black text on a light one: a dark color).
-    public static Color NumberColor(GameManager game, Color panel, Color text)
+    // The first color that reaches the contrast on this panel (on every color of the rainbow) and isn't the text's
+    // own color (white text on a dark panel: a bright color; black text on a light one: a dark color).
+    public static Color NumberColor(GameManager game, List<Color> panels, Color text)
     {
         Color best = game.IncreaseNumberColor;
         float bestRatio = -1f;
@@ -149,11 +164,52 @@ public class UpgradeButtonReferences : MonoBehaviour
         foreach (Color c in tries)
         {
             if (Mathf.Abs(c.r - text.r) + Mathf.Abs(c.g - text.g) + Mathf.Abs(c.b - text.b) < 0.05f) continue;
-            float ratio = Contrast(c, panel);
+            float ratio = LeastContrast(c, panels);
             if (ratio >= game.IncreaseNumberMinContrast) return c;
             if (ratio > bestRatio) { best = c; bestRatio = ratio; }
         }
         return best;
+    }
+
+    private static float LeastContrast(Color c, List<Color> panels)
+    {
+        float least = float.MaxValue;
+        foreach (Color p in panels) least = Mathf.Min(least, Contrast(c, p));
+        return least;
+    }
+
+    // The moving rainbow over the Upgrade Panel (made the first time it's needed).
+    private void ShowRainbow(bool show, Image card, GameManager game)
+    {
+        if (!show)
+        {
+            if (_rainbow != null) _rainbow.gameObject.SetActive(false);
+            return;
+        }
+        if (card == null || game == null) return;
+        if (_rainbow == null)
+        {
+            var go = new GameObject("Prestige Rainbow", typeof(RectTransform), typeof(CanvasRenderer), typeof(RawImage));
+            go.transform.SetParent(card.transform, false);
+            _rainbow = go.GetComponent<RawImage>();
+            _rainbow.raycastTarget = false;
+            RectTransform r = _rainbow.rectTransform;
+            r.anchorMin = Vector2.zero;
+            r.anchorMax = Vector2.one;
+            r.offsetMin = r.offsetMax = Vector2.zero;
+        }
+        _rainbow.gameObject.SetActive(true);
+        _rainbow.texture = game.RainbowTexture;
+        _rainbow.color = new Color(1f, 1f, 1f, game.RainbowCover);
+    }
+
+    private void MoveRainbow()
+    {
+        if (_rainbow == null || !_rainbow.gameObject.activeInHierarchy) return;
+        GameManager game = GameManager.instance;
+        if (game == null) return;
+        float copies = Mathf.Max(0.1f, game.RainbowCopies);
+        _rainbow.uvRect = new Rect(Mathf.Repeat(Time.unscaledTime * game.RainbowSpeed, 1f), 0f, copies, 1f);
     }
 
     // Contrast ratio of two colors as WCAG measures it (1 to 21; 4.5 or more reads comfortably).
@@ -267,6 +323,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     private void Update()
     {
         UpdatePrestige();
+        MoveRainbow();
         // Automate upgrades that need more active pigeons say how many instead of their price.
         bool pigeons = ResourceUpgrade.HasEnoughPigeons;
         if (!pigeons)

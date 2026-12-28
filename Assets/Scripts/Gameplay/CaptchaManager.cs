@@ -25,6 +25,10 @@ public partial class CaptchaManager : MonoBehaviour
     public bool CaptchasOn = true;
     [Tooltip("Seconds of clicker time between two captchas (a random time between the two).")]
     public float MinSeconds = 20f, MaxSeconds = 80f;
+    [Tooltip("The clock to the next captcha also runs during protests (the warning, the round and its results), so " +
+             "protests don't make captchas rarer; one that comes due then shows once the player is back on the " +
+             "clicker. Off: only clicker time counts (captchas came about half as often once protests started).")]
+    public bool CountProtestTime = true;
     [Tooltip("The window moves up to sit just above the in-game keyboard (and shrinks to fit there).")]
     public bool FitAboveKeyboard = true;
     [Tooltip("The window also stays below the pigeon when that leaves it at least Min Window Height tall (on tall " +
@@ -462,12 +466,15 @@ public partial class CaptchaManager : MonoBehaviour
         UpdateBonusLabel();
         if (!IsOpen)
         {
-            if (!CaptchasOn || !InClicker) return;
+            if (!CaptchasOn) return;
+            bool inClicker = InClicker;
+            bool protest = CountProtestTime && ProtestRound.Busy && SceneTimer.timerIsRunning && Time.timeScale > 0f;
+            if (!inClicker && !protest) return;
             Game pick = PickGame();
             if (pick == Game.None) return;
             if (_nextAt < 0f) _nextAt = Random.Range(Mathf.Min(MinSeconds, MaxSeconds), Mathf.Max(MinSeconds, MaxSeconds));
-            _nextAt -= Time.deltaTime;   // only clicker time counts
-            if (_nextAt > 0f || (KeyboardManager.Instance != null && KeyboardManager.Instance.IsHolding)) return;
+            _nextAt = Mathf.Max(0f, _nextAt - Time.deltaTime);   // clicker time (and protest time) counts
+            if (_nextAt > 0f || !inClicker || (KeyboardManager.Instance != null && KeyboardManager.Instance.IsHolding)) return;
             _nextAt = -1f;
             Open(pick);
             return;
