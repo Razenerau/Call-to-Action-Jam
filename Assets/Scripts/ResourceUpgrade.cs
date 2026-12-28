@@ -63,7 +63,8 @@ public abstract class ResourceUpgrade : ScriptableObject
         {
             ResearchTree tree = ResearchTree.Instance;
             if (tree == null) return 0;
-            int total = tree.PigeonsTotal;
+            // With protest rounds: the pigeons unlocked for protests (at most as many as can be unlocked).
+            int total = ProtestRound.ReplacesCity ? ProtestRound.MostPigeons : tree.PigeonsTotal;
             return NeedsAllPigeons ? total : Mathf.Min(PigeonsNeeded, total);
         }
     }
@@ -73,7 +74,9 @@ public abstract class ResourceUpgrade : ScriptableObject
         get
         {
             int need = PigeonsRequired;
-            return need <= 0 || (ResearchTree.Instance != null && ResearchTree.Instance.PlacedPigeons.Count >= need);
+            if (need <= 0 || ResearchTree.Instance == null) return need <= 0;
+            int have = ProtestRound.ReplacesCity ? ProtestRound.PigeonsUnlocked : ResearchTree.Instance.PlacedPigeons.Count;
+            return have >= need;
         }
     }
     

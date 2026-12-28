@@ -22,6 +22,10 @@ public partial class CaptchaManager
     [Tooltip("Largest size of one arrow key (canvas units). They shrink to fit over the keyboard.")]
     public float ArrowKeySize = 190f;
     public float ArrowKeyGap = 18f;
+    [Tooltip("Block Drop: the up key shows a turning arrow instead of an up arrow (it turns the piece).")]
+    public bool BlockDropRotateIcon = true;
+    [Tooltip("Size of the turning arrow on Block Drop's up key, as a share of the key.")]
+    [Range(0.2f, 0.9f)] public float RotateIconShare = 0.6f;
     [Tooltip("The FLAP button's share of the keyboard's width and height.")]
     public Vector2 JumpButtonShare = new Vector2(0.9f, 0.8f);
 
@@ -73,6 +77,25 @@ public partial class CaptchaManager
         "....####....",
         "....####....",
         "............",
+    };
+
+    // A clockwise turning arrow (Block Drop's up key turns the piece).
+    private static readonly string[] RotateArt =
+    {
+        ".....####.....",
+        "...#######....",
+        "..#######.....",
+        ".#######......",
+        ".###.#........",
+        ".##...........",
+        "###...........",
+        "###........###",
+        ".##........##.",
+        ".###......###.",
+        ".####....####.",
+        "..##########..",
+        "...########...",
+        "......##......",
     };
 
     private static readonly string[] EggArt =
@@ -184,7 +207,7 @@ public partial class CaptchaManager
     }
 
     // Four pixel arrow keys (up above down, left and right beside it), over the keyboard.
-    private void ShowArrowPad(Action<Vector2Int> pressed)
+    private void ShowArrowPad(Action<Vector2Int> pressed, bool upTurns = false)
     {
         RectTransform panel = MakeControls();
         if (panel == null) return;
@@ -203,6 +226,13 @@ public partial class CaptchaManager
         {
             Vector2Int d = dir;
             RectTransform key = MakePadKey(panel, "Arrow " + d, Vector2.one * s, at, () => pressed(d));
+            if (upTurns && d == Vector2Int.up)
+            {
+                Image turn = PlaceholderShapes.AddImage(key, "Rotate", PlaceholderShapes.PixelArt("Captcha Rotate", RotateArt),
+                    ControlColor, Vector2.one * s * RotateIconShare, Vector2.zero);
+                turn.raycastTarget = false;
+                continue;
+            }
             Image a = PlaceholderShapes.AddImage(key, "Arrow", arrow, ControlColor, Vector2.one * s * 0.5f, Vector2.zero);
             a.raycastTarget = false;
             a.rectTransform.localEulerAngles = new Vector3(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);

@@ -121,6 +121,11 @@ public class UpgradeButtonReferences : MonoBehaviour
             Color text = LeastContrast(_textColor, panels) >= LeastContrast(Color.white, panels) ? _textColor : Color.white;
             UpgradeDescriptionText.color = text;
             UpgradeDescriptionText.richText = true;
+            if (game != null && game.DescriptionOutlineWidth > 0f)
+            {
+                UpgradeDescriptionText.outlineWidth = game.DescriptionOutlineWidth;
+                UpgradeDescriptionText.outlineColor = game.DescriptionOutlineColor;
+            }
             UpgradeDescriptionText.text = game != null
                 ? Description(ResourceUpgrade, ResourceUpgrade.Level, NumberColor(game, panels, text))
                 : ResourceUpgrade.UpgradeButtonDescription + Adding.FormatBytes(ResourceUpgrade.AmountAtLevel(ResourceUpgrade.Level), false);
@@ -157,6 +162,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     // own color (white text on a dark panel: a bright color; black text on a light one: a dark color).
     public static Color NumberColor(GameManager game, List<Color> panels, Color text)
     {
+        if (!game.IncreaseNumberByContrast) return game.IncreaseNumberColor;   // one color at every prestige
         Color best = game.IncreaseNumberColor;
         float bestRatio = -1f;
         var tries = new List<Color> { game.IncreaseNumberColor };

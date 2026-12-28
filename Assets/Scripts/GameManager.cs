@@ -738,7 +738,8 @@ public class GameManager : MonoBehaviour {
         if (PigeonsActiveText == null) PigeonsActiveText = MakePigeonsActiveText(_AIUpgradeCanvas, _resourceCountText != null ? _resourceCountText.font : null);
         if (PigeonsActiveText == null) return;
         if (_AIUpgradeCanvas != null) PutAtTopOfList(PigeonsActiveText.rectTransform, _AIUpgradeCanvas);
-        int active = tree.PlacedPigeons.Count, waiting = tree.PigeonsToPlace;
+        // With protest rounds: the pigeons unlocked for protests (what the upgrades here need).
+        int active = ProtestRound.ReplacesCity ? ProtestRound.PigeonsUnlocked : tree.PlacedPigeons.Count, waiting = tree.PigeonsToPlace;
         string text = $"PIGEONS ACTIVE: {active}";
         // With protest rounds the pigeons place themselves (ProtestRound), so none wait for the map.
         if (waiting > 0 && !ProtestRound.ReplacesCity) text += $"\n<size=60%>{waiting} more to place on the City map</size>";
@@ -994,9 +995,16 @@ public class GameManager : MonoBehaviour {
     public bool BoldIncreaseNumber = true;
     [Tooltip("Size of that number compared to the rest of the text (1.2: 20% bigger).")]
     public float IncreaseNumberSize = 1.2f;
-    [Tooltip("Color of that number when it reads well enough on the panel (see Increase Number Min Contrast).")]
-    public Color IncreaseNumberColor = new Color(0.05f, 0.5f, 0.1f, 1f);
-    [Tooltip("Colors to try next, in order, where Increase Number Color doesn't reach the contrast: the first that " +
+    [Tooltip("Color of that number: the same at every prestige (plain, colored and rainbow panels).")]
+    public Color IncreaseNumberColor = new Color(0.4f, 1f, 0.3f, 1f);
+    [Tooltip("A dark outline around the upgrade's description text (0: none), so the number reads on every panel, " +
+             "light gray or dark, in one color. On the black text it hardly shows.")]
+    [Range(0f, 0.5f)] public float DescriptionOutlineWidth = 0.2f;
+    public Color DescriptionOutlineColor = new Color(0.05f, 0.05f, 0.05f, 1f);
+    [Tooltip("On: the number's color changes with the panel, picked by measured contrast from Increase Number Color " +
+             "and the colors below. Off: always Increase Number Color.")]
+    public bool IncreaseNumberByContrast = false;
+    [Tooltip("Only with Increase Number By Contrast: colors to try next, in order: the first that " +
              "does and isn't the text's own color is used (none: the one with the most contrast). With the defaults: " +
              "navy on the plain gray panel (black text), light green on the blue, purple, orange and pink ones (white " +
              "text there).")]
@@ -1036,7 +1044,11 @@ public class GameManager : MonoBehaviour {
     // number colors that also read on dark panels (once; colors changed by hand stay).
     private bool UpgradePrestigeLook()
     {
-        if (_prestigeLookVersion >= 1) return false;
+        if (_prestigeLookVersion >= 2) return false;
+        // v2: one number color at every prestige (bright green with an outline), not the round 55 dark green.
+        if (Mathf.Abs(IncreaseNumberColor.r - 0.05f) + Mathf.Abs(IncreaseNumberColor.g - 0.5f) + Mathf.Abs(IncreaseNumberColor.b - 0.1f) < 0.01f)
+            IncreaseNumberColor = new Color(0.4f, 1f, 0.3f, 1f);
+        if (_prestigeLookVersion >= 1) { _prestigeLookVersion = 2; return true; }
         var round54 = new[] { new Color(1f, 0.8f, 0.1f, 0.85f), new Color(0.75f, 0.35f, 1f, 0.85f), new Color(0.2f, 0.85f, 1f, 0.85f), new Color(1f, 0.3f, 0.65f, 0.85f), new Color(1f, 0.4f, 0.1f, 0.85f) };
         if (SameColors(PrestigeColors, round54))
             PrestigeColors = new[] { new Color(0.3f, 0.65f, 1f, 1f), new Color(0.75f, 0.35f, 1f, 1f), new Color(1f, 0.6f, 0.1f, 1f), new Color(1f, 0.2f, 0.75f, 1f) };
@@ -1047,7 +1059,7 @@ public class GameManager : MonoBehaviour {
                 new Color(0f, 0.3f, 0.05f, 1f), new Color(0.32f, 0f, 0.08f, 1f), new Color(0f, 0f, 0.3f, 1f),
                 new Color(0.55f, 1f, 0.45f, 1f), new Color(1f, 0.92f, 0.3f, 1f), Color.white, Color.black,
             };
-        _prestigeLookVersion = 1;
+        _prestigeLookVersion = 2;
         return true;
     }
 

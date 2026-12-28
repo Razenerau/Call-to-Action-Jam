@@ -358,6 +358,10 @@ public class ProtestRound : MonoBehaviour
         Mathf.Clamp(Mathf.Max(testing, ResearchTree.BoughtLevel(effect)), 0, most);
     private int Battery => Upgrade(BatteryLevel, ResearchEffect.ProtestBattery, 11);
     private int PigeonsPerRound => Mathf.Max(1, Pigeons + Upgrade(ExtraPigeonLevel, ResearchEffect.ProtestPigeons, 3));
+    // The pigeons the player brings to a protest now (Extra Drone adds one each, backup not counted), and the most
+    // they can have. The Automate screen's upgrades that need pigeons go by these.
+    public static int PigeonsUnlocked => Instance != null ? Instance.PigeonsPerRound : 1;
+    public static int MostPigeons => Instance != null ? Mathf.Max(1, Instance.Pigeons + 3) : 4;
     private bool Unlocked(Kind kind) => kind switch
     {
         Kind.Hydrant => Upgrade(HydrantsUnlocked, ResearchEffect.ProtestHydrants, 1) > 0,
