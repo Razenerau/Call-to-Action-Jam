@@ -21,11 +21,11 @@ MonoBehaviour:
   PaidWithKills: 1
   KillsNeeded: 5
   Prerequisites:
-  - {fileID: 11400000, guid: ec9d2aa93272e2f4487c0fd83827423a, type: 2}
+  - {fileID: 11400000, guid: 3f201f700b853d54f9e88f86d213fe30, type: 2}
   Branch: 6
   Ring: STREET HACKS
   Effect: 7
   Level: 3
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 4
+  MakerVersion: 5

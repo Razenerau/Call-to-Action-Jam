@@ -40,6 +40,9 @@ public class ProtestRound : MonoBehaviour
     public static bool Busy => Instance != null && Instance._state != State.Idle;
 
     public static int RoundsPlayed => Instance != null ? Instance._roundsPlayed : 0;
+    // Rounds that cleared their area in this run (since the game or the last prestige started).
+    public static int RoundsWon => Instance != null ? Instance._roundsWon : 0;
+    private int _roundsThisRun;
 
     [Header("Rounds")]
     [Tooltip("Protests are short rounds on a small grid of streets instead of the walkable city. Off: the old city " +
@@ -68,6 +71,34 @@ public class ProtestRound : MonoBehaviour
     public int BackupPigeons = 1;
     [Tooltip("Extra seconds of battery a round with backup has.")]
     public float BackupBatterySeconds = 10f;
+    [Tooltip("Each protest lost after the backup came makes the next backup stronger, until an area is cleared: this " +
+             "many more pigeons each time, up to Backup Most Pigeons in all...")]
+    public int BackupMorePigeonsPerLoss = 1;
+    public int BackupMostPigeons = 4;
+    [Tooltip("...this many more seconds of battery each time, up to Backup Most Seconds in all...")]
+    public float BackupMoreSecondsPerLoss = 5f;
+    public float BackupMostSeconds = 30f;
+    [Tooltip("...and fewer protesters to take to clear the area: Cleared At Share goes down by this much with the first " +
+             "backup and again with each further loss (0.05: 70%, then 65%, 60%...), but never below Backup Lowest Share.")]
+    [Range(0f, 0.2f)] public float BackupEasierPerLoss = 0.05f;
+    [Range(0.2f, 1f)] public float BackupLowestShare = 0.5f;
+    [Tooltip("At the least, each backup step takes this many fewer protesters to clear the area than without backup " +
+             "(1: one fewer with the first backup, two with the next...), so rounding never cancels a step.")]
+    public int BackupFewerPerLoss = 1;
+    [Tooltip("After this many protests lost in a row, a pulsing ring shows a good square for a pigeon: the car, mower, " +
+             "truck, hydrant or trash can that would take the most protesters right now (or a protester in the " +
+             "thickest crowd). 0: never.")]
+    public int GoodSquareAfterLosses = 2;
+    public Color GoodSquareColor = new Color(0.35f, 1f, 0.55f, 0.95f);
+    [Tooltip("How often the good square is worked out again (seconds).")]
+    public float GoodSquareEverySeconds = 0.75f;
+    [Tooltip("A dark edge inside and outside the ring that shows where a dragged pigeon will land, so it shows on " +
+             "light sidewalks and sand too (alpha 0: none).")]
+    public Color HighlightEdgeColor = new Color(0.08f, 0.06f, 0.04f, 0.75f);
+    [Tooltip("SEE MAP takes the same shape as CONTINUE (its picture and how it's drawn), and both buttons' texts keep " +
+             "this much room from their edges (shrinking to fit).")]
+    public bool MatchResultButtons = true;
+    public float ResultButtonTextRoom = 28f;
     [Tooltip("A round that didn't clear its area still counts its protesters killed for the Research tab, plus this " +
              "many (so even a bad round brings the next upgrade closer).")]
     public int KillsForTrying = 1;
@@ -475,6 +506,7 @@ public class ProtestRound : MonoBehaviour
             _seeMap.onClick.RemoveListener(SeeMap);
             _seeMap.onClick.AddListener(SeeMap);
         }
+        LookAlikeButtons();
         if (_helpOk != null)
         {
             _helpOk.onClick.RemoveListener(CloseHelp);
@@ -516,6 +548,8 @@ public class ProtestRound : MonoBehaviour
         {
             _roundsPlayed = Mathf.Max(0, saved.ProtestRounds);
             _roundsWon = Mathf.Max(0, saved.ProtestRoundsWon);
+            _roundsThisRun = Mathf.Max(0, saved.ProtestRoundsThisRun);
+            _lostInARow = Mathf.Max(0, saved.ProtestLostInARow);
             _carTutorialDone = saved.ProtestCarTutorialDone;
         }
     }
@@ -525,6 +559,8 @@ public class ProtestRound : MonoBehaviour
     {
         data.ProtestRounds = _roundsPlayed;
         data.ProtestRoundsWon = _roundsWon;
+        data.ProtestRoundsThisRun = _roundsThisRun;
+        data.ProtestLostInARow = _lostInARow;
         data.ProtestCarTutorialDone = _carTutorialDone;
     }
 
@@ -560,7 +596,9 @@ public class ProtestRound : MonoBehaviour
         if (!ReplaceCityGameplay || !SceneTimer.timerIsRunning || !_savedRead) return;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.IsLoading || !city.ProtestsAllowed) return;
-        if (_wait < 0f) _wait = _roundsPlayed == 0 ? FirstRoundDelay : NextWait();
+        // The very first protest comes quickly; so does the first one in a new city after Takeover.
+        if (_wait < 0f) _wait = _roundsPlayed == 0 ? FirstRoundDelay
+                              : _roundsThisRun == 0 && GamePrestige.ProtestsFromStartNow ? GamePrestige.Instance.FirstProtestSeconds : NextWait();
         // Stays at 0 while something is in the way (a captcha, a research pick): the round starts right after it.
         _wait = Mathf.Max(0f, _wait - dt);
         if (_wait > 0f || !CanStartNow()) return;
@@ -582,10 +620,37 @@ public class ProtestRound : MonoBehaviour
     // Rounds in a row that didn't clear their area (backup comes after Backup After Lost Rounds of them).
     private int _lostInARow;
     private bool Backup => BackupAfterLostRounds > 0 && _lostInARow >= BackupAfterLostRounds;
+    // Protests lost since the backup first came (0 with the first backup).
+    private int BackupLosses => Backup ? _lostInARow - BackupAfterLostRounds : 0;
+    private int BackupPigeonsNow => !Backup ? 0 : Mathf.Max(0, Mathf.Min(Mathf.Max(BackupPigeons, BackupMostPigeons),
+                                                                      BackupPigeons + Mathf.Max(0, BackupMorePigeonsPerLoss) * BackupLosses));
+    private float BackupSecondsNow => !Backup ? 0f : Mathf.Max(0f, Mathf.Min(Mathf.Max(BackupBatterySeconds, BackupMostSeconds),
+                                                                           BackupBatterySeconds + Mathf.Max(0f, BackupMoreSecondsPerLoss) * BackupLosses));
+    // Share of the protesters to take to clear the area (less with backup).
+    private float ClearShareNow => !Backup ? ClearedAtShare
+        : Mathf.Max(Mathf.Min(ClearedAtShare, BackupLowestShare), ClearedAtShare - BackupEasierPerLoss * (BackupLosses + 1));
+    private float _clearShare = 0.7f;
+    private int _needed;
+    private Image _goodSquare;
+    private float _goodSquareTimer;
+
+    // Protesters to take to clear this round's area: Cleared At Share of them, and with backup fewer, by the share
+    // (Backup Easier Per Loss) or by Backup Fewer Per Loss each step, whichever takes more off; never fewer than
+    // Backup Lowest Share, and at least 1.
+    private int NeededToClear()
+    {
+        if (_total <= 0) return 0;
+        int plain = Mathf.CeilToInt(_total * ClearedAtShare - 0.0001f);
+        if (!Backup) return Mathf.Max(1, plain);
+        int byShare = Mathf.CeilToInt(_total * _clearShare - 0.0001f);
+        int byCount = plain - Mathf.Max(0, BackupFewerPerLoss) * (BackupLosses + 1);
+        int lowest = Mathf.CeilToInt(_total * Mathf.Min(ClearedAtShare, BackupLowestShare) - 0.0001f);
+        return Mathf.Max(1, Mathf.Max(lowest, Mathf.Min(byShare, byCount)));
+    }
 
     // The full battery of a round: more with Bigger Battery (Research tab) and with backup.
     private float FullBattery => Mathf.Max(1f, BatterySeconds + SecondsPerBiggerBattery * ResearchTree.BoughtLevel(ResearchEffect.ProtestBatteryTime)
-                                              + (Backup ? BackupBatterySeconds : 0f));
+                                              + BackupSecondsNow);
     private float _fullBattery = 30f;
 
     // Not over a window that asks for something (research pick, captcha, a paused game).
@@ -674,6 +739,7 @@ public class ProtestRound : MonoBehaviour
         if (_chainText != null) _chainText.alpha = 0f;
         Canvas.ForceUpdateCanvases();
 
+        _roundsThisRun++;
         _fullBattery = FullBattery;
         _battery = _fullBattery;
         _roundTime = 0f;
@@ -684,7 +750,8 @@ public class ProtestRound : MonoBehaviour
         _lastKillAt = -99f;
         _tapToKill = _dragHumans = 0f;
         _afterRound.Clear();
-        _pigeonsReady = PigeonsPerRound + (Backup ? Mathf.Max(0, BackupPigeons) : 0);
+        _pigeonsReady = PigeonsPerRound + BackupPigeonsNow;
+        _clearShare = ClearShareNow;
         _quietFor = 0f;
         _depleted = false;
         _lowBatteryWarned = false;
@@ -692,12 +759,14 @@ public class ProtestRound : MonoBehaviour
         _group = 1000000 + _roundsPlayed;
 
         BuildBoard();
+        _needed = NeededToClear();
+        _goodSquareTimer = 0f;
         LayOutNextToBoard();
         foreach (Person p in _allPeople) GameStats.ProtesterJoined(_group);
         GameStats.Event("round_start", _districtName, _total);
         if (_titleText != null) _titleText.text = $"PROTEST IN {_districtName.ToUpperInvariant()}";
         if (_hintText != null) _hintText.text = Backup && _tutorial == Tutorial.None
-            ? $"Backup is here: +{BackupPigeons} pigeon{(BackupPigeons == 1 ? "" : "s")} and +{BackupBatterySeconds:0} s battery this protest." : _hint;
+            ? $"Backup is here: +{BackupPigeonsNow} pigeon{(BackupPigeonsNow == 1 ? "" : "s")}, +{BackupSecondsNow:0} s battery, and only {_needed} of {_total} to take this protest." : _hint;
 
         _state = State.Playing;
         DOTween.Kill(_screen);
@@ -720,6 +789,7 @@ public class ProtestRound : MonoBehaviour
         {
             if (!_handShowing) _battery -= dt;   // the battery waits while the tutorial hand shows what to do
             Steal(dt);
+            UpdateGoodSquare(dt);
         }
         _tapToKill = Mathf.Max(0f, _tapToKill - dt);
         _dragHumans = Mathf.Max(0f, _dragHumans - dt);
@@ -862,7 +932,7 @@ public class ProtestRound : MonoBehaviour
         foreach (Person p in _allPeople) if (!p.Dead) lost += p.Stolen;
         GameManager game = GameManager.instance;
         BigDouble bonus = 0;
-        int needed = Mathf.CeilToInt(_total * ClearedAtShare);
+        int needed = _needed > 0 ? _needed : NeededToClear();
         bool cleared = _total > 0 && _killed >= needed;
         // A won round with battery to spare: a share of the data recovered on top (only the highest tier counts).
         float charge = _fullBattery > 0f ? Mathf.Clamp01(_battery / _fullBattery) : 0f;
@@ -918,7 +988,7 @@ public class ProtestRound : MonoBehaviour
             more.Append(cleared ? $"{_districtName} is cleared!\n" : $"Take {needed} to clear {_districtName}.\n");
             if (forTrying > 0) more.Append($"+{forTrying} kill{(forTrying == 1 ? "" : "s")} for trying.\n");
             if (!cleared && BackupAfterLostRounds > 0 && _lostInARow >= BackupAfterLostRounds)
-                more.Append($"Backup comes with the next protest: +{BackupPigeons} pigeon{(BackupPigeons == 1 ? "" : "s")} and more battery.\n");
+                more.Append($"Backup comes with the next protest: +{BackupPigeonsNow} pigeon{(BackupPigeonsNow == 1 ? "" : "s")}, +{BackupSecondsNow:0} s battery and fewer to take.\n");
             foreach (BoostType b in _afterRound) more.Append($"{Boosts.Names[(int)b]} for {Boosts.Durations[(int)b]:0} s starts now.\n");
             ResearchTree tree = ResearchTree.Instance;
             if (tree != null && tree.Unlocked && _killed > 0)
@@ -931,6 +1001,38 @@ public class ProtestRound : MonoBehaviour
         DOTween.Kill(_results);
         _results.localScale = Vector3.one * 0.7f;
         _results.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetTarget(_results);
+    }
+
+    // SEE MAP drawn like CONTINUE (same picture and image type, its own color), and both labels clear of the edges.
+    private void LookAlikeButtons()
+    {
+        if (!MatchResultButtons) return;
+        Image cont = _continue != null ? _continue.targetGraphic as Image ?? _continue.GetComponent<Image>() : null;
+        Image map = _seeMap != null ? _seeMap.targetGraphic as Image ?? _seeMap.GetComponent<Image>() : null;
+        if (cont != null && map != null)
+        {
+            map.sprite = cont.sprite;
+            map.type = cont.type;
+            map.pixelsPerUnitMultiplier = cont.pixelsPerUnitMultiplier;
+            map.preserveAspect = cont.preserveAspect;
+            var m = (RectTransform)map.transform;
+            var c = (RectTransform)cont.transform;
+            m.sizeDelta = new Vector2(m.sizeDelta.x, c.sizeDelta.y);
+        }
+        foreach (Button b in new[] { _continue, _seeMap })
+        {
+            if (b == null) continue;
+            TextMeshProUGUI label = b.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label == null) continue;
+            label.margin = new Vector4(ResultButtonTextRoom, label.margin.y, ResultButtonTextRoom, label.margin.w);
+            label.enableWordWrapping = false;
+            if (!label.enableAutoSizing)
+            {
+                label.fontSizeMax = label.fontSize;
+                label.fontSizeMin = Mathf.Min(18f, label.fontSize);
+                label.enableAutoSizing = true;
+            }
+        }
     }
 
     // SEE MAP: back to the clicker, with the city map open on top (gray areas are cleared).
@@ -968,6 +1070,7 @@ public class ProtestRound : MonoBehaviour
         _lures.Clear();
         _bonuses.Clear();
         _highlight = null;
+        _goodSquare = null;
         _tutorialCar = null;
         _tutorialPerson = null;
         _helpShowing = false;
@@ -1199,7 +1302,105 @@ public class ProtestRound : MonoBehaviour
     private void AddHighlight()
     {
         _highlight = PlaceholderShapes.AddImage(_fxLayer, "Drop Spot", PlaceholderShapes.Ring, new Color(1f, 1f, 1f, 0.9f), Vector2.one * _cell, Vector2.zero);
+        _highlight.raycastTarget = false;
+        // Dark edges just outside and just inside the ring (the ring is the outer tenth of its size).
+        if (HighlightEdgeColor.a > 0f)
+            foreach (float size in new[] { 1.2f, 0.8f })
+            {
+                Image edge = PlaceholderShapes.AddImage(_highlight.rectTransform, "Edge", PlaceholderShapes.Ring, HighlightEdgeColor, Vector2.one * _cell * size, Vector2.zero);
+                edge.raycastTarget = false;
+            }
         _highlight.gameObject.SetActive(false);
+    }
+
+    // The good square for players who keep losing: a pulsing ring on it, moved as the round goes on.
+    private void UpdateGoodSquare(float dt)
+    {
+        bool want = GoodSquareAfterLosses > 0 && _lostInARow >= GoodSquareAfterLosses && _pigeonsReady > 0
+                    && _tutorial == Tutorial.None && !_handShowing;
+        if (!want)
+        {
+            if (_goodSquare != null && _goodSquare.gameObject.activeSelf) _goodSquare.gameObject.SetActive(false);
+            return;
+        }
+        _goodSquareTimer -= dt;
+        if (_goodSquareTimer > 0f) return;
+        _goodSquareTimer = Mathf.Max(0.1f, GoodSquareEverySeconds);
+        Vector2Int? best = GoodSquare();
+        if (_goodSquare == null && _fxLayer != null)
+        {
+            _goodSquare = PlaceholderShapes.AddImage(_fxLayer, "Good Square", PlaceholderShapes.Ring, GoodSquareColor, Vector2.one * _cell * 1.05f, Vector2.zero);
+            _goodSquare.raycastTarget = false;
+            if (HighlightEdgeColor.a > 0f)
+            {
+                Image edge = PlaceholderShapes.AddImage(_goodSquare.rectTransform, "Edge", PlaceholderShapes.Ring, HighlightEdgeColor, Vector2.one * _cell * 1.25f, Vector2.zero);
+                edge.raycastTarget = false;
+            }
+            _goodSquare.rectTransform.DOScale(1.15f, 0.4f).SetEase(Ease.InOutSine).SetLoops(-1, LoopType.Yoyo).SetLink(_goodSquare.gameObject);
+        }
+        if (_goodSquare == null) return;
+        _goodSquare.gameObject.SetActive(best.HasValue);
+        if (!best.HasValue) return;
+        _goodSquare.color = GoodSquareColor;
+        _goodSquare.rectTransform.anchoredPosition = Pos(best.Value);
+        _goodSquare.rectTransform.SetAsLastSibling();
+    }
+
+    // The object that would take the most protesters now (counted along a vehicle's way, a hydrant's jets, or in the
+    // gas cloud), else the protester with the most others around them.
+    private Vector2Int? GoodSquare()
+    {
+        Vector2Int? best = null;
+        int bestCount = 1;
+        foreach (Piece p in _allPieces)
+        {
+            if (p == null || p.Gone || p.Moving || UsesPigeon(p.Cell) != true) continue;
+            int count = 0;
+            switch (p.Kind)
+            {
+                case Kind.Car:
+                case Kind.Mower:
+                case Kind.Truck:
+                    for (Vector2Int c = p.Cell + p.Dir; Inside(c); c += p.Dir)
+                    {
+                        if (_pieces[c.x, c.y] != null && _pieces[c.x, c.y] != p) break;
+                        if (_people[c.x, c.y] != null) count++;
+                    }
+                    break;
+                case Kind.Hydrant:
+                    foreach (Vector2Int side in Sides)
+                    {
+                        int length = 0;
+                        for (Vector2Int c = p.Cell + side; Inside(c) && _pieces[c.x, c.y] == null; c += side)
+                        {
+                            if (WaterRange > 0 && length >= WaterRange) break;
+                            length++;
+                            if (_people[c.x, c.y] != null) count++;
+                        }
+                    }
+                    break;
+                case Kind.Trashcan:
+                    for (int dx = -GasReach; dx <= GasReach; dx++)
+                        for (int dy = -GasReach; dy <= GasReach; dy++)
+                        {
+                            var c = p.Cell + new Vector2Int(dx, dy);
+                            if (Inside(c) && _people[c.x, c.y] != null) count++;
+                        }
+                    break;
+            }
+            if (count > bestCount) { bestCount = count; best = p.Cell; }
+        }
+        if (best.HasValue) return best;
+        int most = -1;
+        foreach (Person person in _allPeople)
+        {
+            if (person == null || person.Dead) continue;
+            int near = 0;
+            foreach (Person other in _allPeople)
+                if (other != null && !other.Dead && other != person && Steps(other.Cell, person.Cell) <= 2) near++;
+            if (near > most) { most = near; best = person.Cell; }
+        }
+        return best;
     }
 
     private static int Count(Vector2Int range) => Random.Range(Mathf.Max(0, range.x), Mathf.Max(range.x, range.y) + 1);
@@ -2384,6 +2585,8 @@ public class ProtestRound : MonoBehaviour
         _highlight.gameObject.SetActive(show);
         if (!show) return;
         DOTween.Kill(_highlight);
+        foreach (Transform edge in _highlight.transform)
+            if (edge.TryGetComponent(out Image e)) { DOTween.Kill(e); e.color = HighlightEdgeColor; }
         _highlight.rectTransform.anchoredPosition = Pos(c);
         _highlight.color = color;
         _highlight.rectTransform.SetAsLastSibling();
@@ -2394,6 +2597,13 @@ public class ProtestRound : MonoBehaviour
     {
         if (_highlight == null) return;
         ShowHighlight(c, usesPigeon ? UsesPigeonColor : KeepsPigeonColor);
+        foreach (Transform edge in _highlight.transform)
+            if (edge.TryGetComponent(out Image e))
+            {
+                DOTween.Kill(e);
+                e.color = HighlightEdgeColor;
+                e.DOFade(0f, 0.5f).SetDelay(0.2f).SetTarget(e);
+            }
         _highlight.DOFade(0f, 0.5f).SetDelay(0.2f).SetTarget(_highlight)
             .OnComplete(() => { if (_highlight != null) _highlight.gameObject.SetActive(false); });
     }

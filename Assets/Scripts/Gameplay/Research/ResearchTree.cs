@@ -109,11 +109,16 @@ public class ResearchTree : MonoBehaviour
     // True from the moment research unlocks in a new game until the Research screen has opened for it.
     public bool JustUnlocked { get; set; }
 
+    // After a prestige (the next city), protests and the kill upgrades are there from the start, so the Research
+    // button is too (Game Prestige > Protests From Start / Kill Upgrades From Start).
+    private static bool OpenFromPrestige => GamePrestige.ProtestsFromStartNow || GamePrestige.KillUpgradesOpenNow;
+
     public bool Unlocked
     {
         get
         {
             if (_unlocked) return true;
+            if (OpenFromPrestige) return true;
             if (GameManager.instance == null) return false;
             foreach (var (_, upgrade) in GameManager.instance.AllUpgrades())
                 if (string.Equals(upgrade.Title?.Trim(), UnlockUpgradeTitle?.Trim(), StringComparison.OrdinalIgnoreCase) &&
@@ -161,8 +166,11 @@ public class ResearchTree : MonoBehaviour
     public bool PrerequisitesDone(ResearchItem item)
     {
         if (item == null) return false;
+        // After Takeover (a new city) the protest upgrades are open from the start: only the protest upgrades
+        // before them count, not the data research (Deploy Drones I).
+        bool killsOnly = item.PaidWithKills && GamePrestige.KillUpgradesOpenNow;
         foreach (ResearchItem p in item.Prerequisites)
-            if (p != null && !IsDone(p)) return false;
+            if (p != null && !IsDone(p) && (!killsOnly || p.PaidWithKills)) return false;
         return true;
     }
 
@@ -434,7 +442,8 @@ public class ResearchTree : MonoBehaviour
         {
             _unlocked = true;
             // The very first time (a new game): the Research screen opens by itself at the first item.
-            if (_done.Count == 0 && Active == null) JustUnlocked = true;
+            // Not in a new city after a prestige: there it's open from the start, and the protests come first.
+            if (_done.Count == 0 && Active == null && !OpenFromPrestige) JustUnlocked = true;
             Changed?.Invoke();
         }
 

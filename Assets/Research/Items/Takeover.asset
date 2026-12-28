@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 967898c7ce944bb897d058e700527fed, type: 3}
+  m_Name: Takeover
+  m_EditorClassIdentifier: 
+  Title: Takeover
+  Description: 'The city is yours. This ends the game: see how your takeover went,
+    then move to the next city and start over, with a bonus to all data you mine.'
+  Illustration: {fileID: 21300000, guid: 6f333dcd59d20c749afc9f5fd2c29edc, type: 3}
+  DataAmount: 1
+  Unit: 3
+  PaidWithKills: 0
+  KillsNeeded: 0
+  Prerequisites:
+  - {fileID: 11400000, guid: 41258ea0b13f3be4db74df77bb0b5560, type: 2}
+  - {fileID: 11400000, guid: 6e194b8a56b49c149985a468dfde71d3, type: 2}
+  Branch: 5
+  Ring: THE END
+  Effect: 20
+  Level: 1
+  Pigeons: 0
+  BonusPigeonWeight: 0
+  MakerVersion: 5

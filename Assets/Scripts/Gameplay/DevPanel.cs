@@ -311,6 +311,8 @@ public class DevPanel : MonoBehaviour
                 ("FINISH ACTIVE", () => { if (tree.Active != null) tree.DevSetDone(tree.Active, true); }),
                 ("ALL", () => { foreach (ResearchItem i in tree.Items) if (i != null) tree.DevSetDone(i, true); }));
             NumberRow("Protesters killed to spend", () => tree.KillsToSpend.ToString(CultureInfo.InvariantCulture), v => tree.DevSetKillsToSpend((int)v));
+            Buttons("Takeover ending", () => $"Prestige {GamePrestige.Number}, data x{GamePrestige.DataBonus:0.##}",
+                ("SHOW", () => { if (GamePrestige.Instance != null) GamePrestige.Instance.ShowEnding(); }));
             foreach (ResearchItem item in tree.Items)
             {
                 if (item == null) continue;
@@ -460,6 +462,7 @@ public class DevPanel : MonoBehaviour
     private void EraseAndRestart()
     {
         SaveGame.Delete();
+        GamePrestige.ForgetSession();   // like the menu's Erase Progress: back to the first city, no prestige bonus
         if (GameManager.instance != null) GameManager.instance.SaveProgress = false;
         Time.timeScale = 1f;
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);

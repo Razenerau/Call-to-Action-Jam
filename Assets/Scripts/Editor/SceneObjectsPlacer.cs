@@ -80,6 +80,7 @@ public static class SceneObjectsPlacer
                 made = true;
             }
             if (canvas != null && Object.FindObjectOfType<ResearchTree>(true) != null) made |= ResearchCompleteWindow.PlaceInScene(canvas.rootCanvas);
+            if (canvas != null && Object.FindObjectOfType<ResearchTree>(true) != null) made |= GamePrestige.PlaceInScene(canvas.rootCanvas);
         }
         if (!made)
         {

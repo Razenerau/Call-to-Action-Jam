@@ -19,13 +19,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 7
+  KillsNeeded: 16
   Prerequisites:
-  - {fileID: 11400000, guid: c646408aebbcf1644877948b605ef745, type: 2}
+  - {fileID: 11400000, guid: 29337e341f9cfb34e927bee2a2eaa5c3, type: 2}
   Branch: 10
-  Ring: STREET HACKS
+  Ring: OVERDRIVE
   Effect: 16
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 4
+  MakerVersion: 5

@@ -54,6 +54,11 @@ public class SaveData
     public int ProtestRounds;                            // protest rounds played (the first one comes sooner)
     public int ProtestRoundsWon;                         // protest rounds that cleared their area (the board grows)
     public bool ProtestCarTutorialDone;                  // the car tutorial round was played (after Car Hack)
+    public bool FreshStart;                              // the next prestige's first start: data and upgrades as in the scene
+    public int GamePrestige;                             // prestiges done (Takeover, then a new city): 0 in the first run
+    public double RunSeconds;                            // seconds played since this run (prestige) started
+    public int ProtestRoundsThisRun;                     // protest rounds played since this run started
+    public int ProtestLostInARow;                        // protests in a row that didn't clear their area (backup grows)
     public string ResearchPickOwed;                      // a research was done and the next one not chosen yet (its item)   // captchas played (their goal grows)
 }
 
@@ -133,6 +138,15 @@ public static class SaveGame
         }
     }
 
+    // Writes this save as it is (the next prestige's fresh start, see GamePrestige).
+    public static void Write(SaveData data)
+    {
+        if (data == null) return;
+        PlayerPrefs.SetString(Key, JsonUtility.ToJson(data));
+        PlayerPrefs.Save();
+        _read = false;
+    }
+
     public static void Delete()
     {
         PlayerPrefs.DeleteKey(Key);
@@ -171,6 +185,8 @@ public static class SaveGame
         if (CaptchaManager.Instance != null) CaptchaManager.Instance.Capture(data);
         data.ResearchPickOwed = ResearchCompleteWindow.PickOwed;
         if (ProtestRound.Instance != null) ProtestRound.Instance.Capture(data);
+        data.GamePrestige = global::GamePrestige.Number;
+        data.RunSeconds = global::GamePrestige.RunSeconds;
 
         CityManager city = CityManager.Instance;
         if (city != null)

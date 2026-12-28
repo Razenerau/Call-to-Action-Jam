@@ -19,13 +19,13 @@ MonoBehaviour:
   DataAmount: 0
   Unit: 0
   PaidWithKills: 1
-  KillsNeeded: 10
+  KillsNeeded: 4
   Prerequisites:
-  - {fileID: 11400000, guid: 919881d5165c3c046b4f8c22a2f954a4, type: 2}
+  - {fileID: 11400000, guid: a7fc07dffae0536458c5862d0a3957d6, type: 2}
   Branch: 11
-  Ring: SWARM
+  Ring: FIRST PROTESTS
   Effect: 17
   Level: 1
   Pigeons: 0
   BonusPigeonWeight: 0
-  MakerVersion: 4
+  MakerVersion: 5

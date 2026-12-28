@@ -22,7 +22,7 @@ public abstract class ResourceUpgrade : ScriptableObject
     public string UpgradeButtonDescription;
 
     [Header("Prestige")]
-    [Tooltip("At this level (and every this many levels after it) the button changes color (GameManager's Prestige " +
+    [Tooltip("At this level (and every this many levels after it) the panel the upgrade is written on changes color (GameManager's Prestige " +
              "Colors) and each level from then on adds much more. 0: never.")]
     public int PrestigeEvery = 100;
     [Tooltip("Each prestige multiplies what one level adds by this (10: level 101 adds 10 times what level 1 did).")]

@@ -117,7 +117,8 @@ public class CityManager : MonoBehaviour
 
     // False until the player buys Key Loggers (always true with LockCityUntilUpgrade off). With the research tree
     // in the scene: until Deploy Drones I is researched.
-    public bool CityAvailable => !LockCityUntilUpgrade || _cityUnlocked;
+    // After the first prestige (Takeover) the city is open from the start (see GamePrestige).
+    public bool CityAvailable => !LockCityUntilUpgrade || _cityUnlocked || GamePrestige.ProtestsFromStartNow;
 
     [Header("With the research tree")]
     [Tooltip("Protests start with Deploy Drones II, or once this much data (bytes) has been mined after Deploy Drones I.")]
@@ -133,6 +134,7 @@ public class CityManager : MonoBehaviour
         get
         {
             if (!CityAvailable) return false;
+            if (GamePrestige.ProtestsFromStartNow) return true;   // a new city after Takeover: protests right away
             if (ResearchTree.Instance == null || ResearchTree.Has(ResearchEffect.DeployDrones, 2)) return true;
             return _minedSinceUnlock >= ProtestsStartAfterBytes;
         }
@@ -316,7 +318,7 @@ public class CityManager : MonoBehaviour
             // Protest rounds: no first pigeon to place and no first protest in the streets. The rounds start
             // by themselves once protests are allowed; SEE MAP on a protest's results (or the City button, when
             // Show City Button is on) shows the map of cleared areas.
-            if (View != null && ViewSettings.UnlockNotifications)
+            if (View != null && ViewSettings.UnlockNotifications && !GamePrestige.ProtestsFromStartNow)
                 View.ShowAd("PIGEONS DEPLOYED", $"Protests will break out in {(Model != null ? Model.CityName : "the city")}.\n" +
                     (ShowCityButton ? "Tap City to see which areas are cleared." : "Automate is open: its upgrades make your pigeons mine more."),
                     new Color(0.2f, 0.55f, 0.95f), 6f, ShowCityButton ? OpenCity : (System.Action)null);
@@ -468,7 +470,8 @@ public class CityManager : MonoBehaviour
         _picker = View.Picker != null ? View.Picker : CityPicker.Build(View.UiRoot, View.Font);
         _picker.Connect();
         _picker.Chosen += choice => { if (!_loading) Run(Load(choice)); };
-        if (Campaign) StartStage(_restore != null && NycCampaign.Stage(_restore.Stage, out _, out _) != null ? _restore.Stage : 0);
+        // A new game starts in the first neighborhood; after Takeover, in the next city (GamePrestige).
+        if (Campaign) StartStage(_restore != null && NycCampaign.Stage(_restore.Stage, out _, out _) != null ? _restore.Stage : GamePrestige.StartStage);
     }
 
     // The saved neighborhood, put back the way it was once its streets are loaded.
