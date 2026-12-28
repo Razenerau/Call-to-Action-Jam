@@ -41,7 +41,8 @@ public static class Boosts
     public static float Remaining(BoostType type) => Mathf.Max(0f, Ends[(int)type] - Time.time);
 
     public static float Speed => IsActive(BoostType.Speed) ? SpeedFactor : 1f;
-    public static double Data => (IsActive(BoostType.DataMultiplier) ? DataFactor : 1.0) * Captcha;
+    // Times the permanent bonus from the prestiges done (Takeover, see GamePrestige).
+    public static double Data => (IsActive(BoostType.DataMultiplier) ? DataFactor : 1.0) * Captcha * GamePrestige.DataBonus;
     public static double Kill => IsActive(BoostType.KillMultiplier) ? KillFactor : 1.0;
 
     // A captcha's data multiplier: all data mined is multiplied by it for a while. A bigger one replaces it.

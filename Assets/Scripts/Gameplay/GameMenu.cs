@@ -293,6 +293,7 @@ public class GameMenu : MonoBehaviour
     {
         SaveGame.Delete();
         GameStats.ResetProgress();
+        GamePrestige.ForgetSession();   // back to the first city, no prestige bonus
         if (GameManager.instance != null) GameManager.instance.SaveProgress = false; // no autosave on the way out
         _paused = false;
         Time.timeScale = 1f;

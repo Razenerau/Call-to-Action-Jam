@@ -147,7 +147,10 @@ public class GameManager : MonoBehaviour {
             CaptchaManager.Create(canvas != null ? canvas.rootCanvas : null);
             ProtestRound.Create(canvas != null ? canvas.rootCanvas : null);
             if (ResearchTree.Instance != null || FindObjectOfType<ResearchTree>(true) != null)
+            {
                 ResearchCompleteWindow.Create(canvas != null ? canvas.rootCanvas : null);
+                GamePrestige.Create(canvas != null ? canvas.rootCanvas : null);
+            }
         }
     }
 
@@ -189,7 +192,8 @@ public class GameManager : MonoBehaviour {
     private void LoadProgress()
     {
         SaveGame.Reload();
-        if (SaveProgress && SaveGame.Loaded != null)
+        // A fresh start after Takeover (the next prestige) keeps the starting data and upgrades set in the scene.
+        if (SaveProgress && SaveGame.Loaded != null && !SaveGame.Loaded.FreshStart)
         {
             SaveData data = SaveGame.Loaded;
             CurrentResourceCount = SaveGame.Join(data.DataM, data.DataE);
@@ -932,16 +936,45 @@ public class GameManager : MonoBehaviour {
     public int MaxBuyAtOnce = 10000;
 
     [Header("Upgrade prestige")]
-    [Tooltip("An upgrade button's color after each prestige (level 100, 200, 300...; see Prestige Every on the " +
-             "upgrade), laid over the button (its alpha is how strongly). Past the end of the list, each prestige " +
-             "gets a new color of its own.")]
+    [Tooltip("The color of the panel an upgrade is written on after each prestige (level 100, 200, 300...; see " +
+             "Prestige Every on the upgrade). Its alpha is how strongly it covers the panel's own color. Past the end " +
+             "of the list, each prestige gets a new color of its own. The buy button keeps its normal look.")]
     public Color[] PrestigeColors =
     {
         new Color(1f, 0.8f, 0.1f, 0.85f), new Color(0.75f, 0.35f, 1f, 0.85f), new Color(0.2f, 0.85f, 1f, 0.85f), new Color(1f, 0.3f, 0.65f, 0.85f),
         new Color(1f, 0.4f, 0.1f, 0.85f),
     };
-    [Tooltip("The prestige color stays this far inside the button's edge, so its frame still shows.")]
-    public float PrestigeInset = 6f;
+    [Tooltip("No longer used: the prestige color now goes on the panel the upgrade is written on, not on the button.")]
+    [HideInInspector] public float PrestigeInset = 6f;
+    [Tooltip("The number in \"Increase ... by 1.2 KB\" is bold.")]
+    public bool BoldIncreaseNumber = true;
+    [Tooltip("Size of that number compared to the rest of the text (1.2: 20% bigger).")]
+    public float IncreaseNumberSize = 1.2f;
+    [Tooltip("Color of that number on the plain panel (before the first prestige).")]
+    public Color IncreaseNumberColor = new Color(0.05f, 0.5f, 0.1f, 1f);
+    [Tooltip("On a prestige panel the number takes the panel's opposite color (dark on a light panel, bright on a dark " +
+             "one), so it stands out on every prestige color. Off: always Increase Number Color.")]
+    public bool IncreaseNumberContrast = true;
+    [Tooltip("How dark that opposite color is on a light panel (0: black, 1: full color).")]
+    [Range(0.2f, 1f)] public float IncreaseNumberDarkness = 0.5f;
+
+    [Header("Prestige unlock effects (when an upgrade reaches level 100, 200...)")]
+    [Tooltip("The panel flashes white, then fades into its new color over this many seconds.")]
+    public bool PrestigeFlash = true;
+    public float PrestigeFlashSeconds = 0.6f;
+    [Tooltip("How much the upgrade jumps (0.2: 20% bigger for a moment), and how far it shakes (degrees).")]
+    public float PrestigePunch = 0.2f, PrestigeShakeDegrees = 6f;
+    [Tooltip("A bright bar runs across the panel.")]
+    public bool PrestigeShine = true;
+    [Tooltip("Confetti bits that burst out of the panel (0: none), their size and how far they fly.")]
+    public int PrestigeConfetti = 22;
+    public float PrestigeConfettiSize = 16f, PrestigeConfettiDistance = 320f;
+    [Tooltip("Text that pops up over the upgrade ({0}: the prestige number, {1}: how many times more each level adds). " +
+             "Empty: none.")]
+    public string PrestigeLabel = "PRESTIGE {0}!\n<size=60%>x{1} PER LEVEL</size>";
+    [Tooltip("The upgrade sound plays this many times, each a little higher (a rising chord), this many seconds apart.")]
+    public int PrestigeSoundSteps = 3;
+    public float PrestigeSoundPitch = 1.2f, PrestigeSoundPitchStep = 0.25f, PrestigeSoundGap = 0.12f;
 
 #if UNITY_EDITOR
     // Scenes saved with the first prestige colors (four, fully opaque) get the newer ones.

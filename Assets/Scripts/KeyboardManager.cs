@@ -42,6 +42,29 @@ public class KeyboardManager : MonoBehaviour
     public float HoldTickStartVolume = 0.3f, HoldTickVolumeStep = 0.02f;
     private float _tickPitch = -1f, _tickVolume, _tickTimer;
 
+    [Header("Golden letter on the screen")]
+    [Tooltip("A dark outline around the golden letter, so it stands out from the screen behind it (0: none).")]
+    [Range(0f, 0.5f)] public float HoldOutlineWidth = 0.25f;
+    public Color HoldOutlineColor = new Color(0.25f, 0.08f, 0f, 1f);
+    [Tooltip("While the golden letter waits to be held it gently grows and shrinks, this much (0.08: 8%). 0: still.")]
+    public float HoldIdlePulse = 0.08f;
+    public float HoldIdlePulseSeconds = 0.45f;
+    [Tooltip("While the key is held the letter fills up from the bottom with Hold Fill Color; the part not filled yet " +
+             "turns Hold Empty Color.")]
+    public Color HoldFillColor = new Color(1f, 0.97f, 0.45f, 1f);
+    public Color HoldEmptyColor = new Color(0.42f, 0.3f, 0.05f, 1f);
+    [Tooltip("With every tick of the hold sound the letter wobbles: it jumps this much bigger (0.15: 15%) and tips " +
+             "this many degrees, one way then the other, in time with the beeps.")]
+    public float HoldBeatScale = 0.15f;
+    public float HoldBeatDegrees = 7f;
+    private RectTransform _holdFillMask;
+    private TextMeshProUGUI _holdFillText;
+    private float _letterOutline = -1f;
+    private Color _letterOutlineColor;
+    private Vector3 _letterScale = Vector3.zero;
+    private Quaternion _letterRotation;
+    private int _beat;
+
     [Header("Double letters")]
     [Tooltip("The same letter again right after typing it correctly: this many times the data, plus as much again " +
              "for each more in a row (3x, 6x, 9x...).")]
@@ -381,6 +404,7 @@ public class KeyboardManager : MonoBehaviour
         _keepHold = false;
         _tickTimer = 0f;
         _swallowClick = letter;
+        ShowHoldLetter();
     }
 
     public void OnKeyUp(string letter)
@@ -396,6 +420,7 @@ public class KeyboardManager : MonoBehaviour
         // Let go too early: the hold starts over, the streak stays.
         _holdTime = 0f;
         UpdateHoldRing();
+        ShowHoldLetter();
     }
 
     private void UpdateHold()
@@ -413,12 +438,14 @@ public class KeyboardManager : MonoBehaviour
                 _tickVolume = HoldTickStartVolume;
             }
             SoundManager.PlayClip(HoldTickSound, Mathf.Min(1f, _tickVolume), _tickPitch, "Hold Tick");
+            HoldBeat();   // the letter wobbles with every tick, so it's in time with the sound
             _tickPitch = Mathf.Min(HoldTickMaxPitch, _tickPitch + HoldTickPitchStep);
             _tickVolume = Mathf.Min(1f, _tickVolume + HoldTickVolumeStep);
         }
         if (_holdTime < _holdNeed) return;
         _holding = false;
         _holdKey = false;
+        ShowHoldLetter();
         Correct(HoldDataPerSecond * _holdNeed, held: true);
         ChooseLetter();
     }
@@ -432,7 +459,7 @@ public class KeyboardManager : MonoBehaviour
         _holdKey = HoldKeyChance > 0f && _rightKeys >= HoldKeysAfterKeys && !_streak.Frozen && Random.value < HoldKeyChance;
         if (!_holdKey) _tickPitch = -1f;   // a plain key: the next golden key's ticks start low again
         _holdNeed = Random.Range(Mathf.Min(MinHoldSeconds, MaxHoldSeconds), Mathf.Max(MinHoldSeconds, MaxHoldSeconds));
-        if (ScreenLetter != null) ScreenLetter.color = _holdKey ? HoldColor : _letterColor;
+        ShowHoldLetter();
         if (_holdKey) EnsureHoldRing();
         if (HoldRing == null) return;
         Transform ring = HoldRing.transform.parent != null ? HoldRing.transform.parent : HoldRing.transform;
@@ -450,8 +477,114 @@ public class KeyboardManager : MonoBehaviour
         UpdateHoldRing();
     }
 
+    // The golden letter: bright gold with a dark outline (and a gentle pulse) while it waits; while it's held, a
+    // dark letter that fills up with light from the bottom, wobbling with each tick of the sound.
+    private void ShowHoldLetter()
+    {
+        if (ScreenLetter == null) return;
+        Transform t = ScreenLetter.transform;
+        if (_letterScale == Vector3.zero)
+        {
+            _letterScale = t.localScale;
+            _letterRotation = t.localRotation;
+        }
+        if (_letterOutline < 0f)
+        {
+            _letterOutline = ScreenLetter.outlineWidth;
+            _letterOutlineColor = ScreenLetter.outlineColor;
+        }
+        DOTween.Kill(t);
+        t.localScale = _letterScale;
+        t.localRotation = _letterRotation;
+        _beat = 0;
+        bool gold = _holdKey;
+        ScreenLetter.color = !gold ? _letterColor : _holding ? HoldEmptyColor : HoldColor;
+        if (gold && HoldOutlineWidth > 0f)
+        {
+            ScreenLetter.outlineWidth = HoldOutlineWidth;
+            ScreenLetter.outlineColor = HoldOutlineColor;
+        }
+        else if (!Mathf.Approximately(ScreenLetter.outlineWidth, _letterOutline))
+        {
+            ScreenLetter.outlineWidth = _letterOutline;
+            ScreenLetter.outlineColor = _letterOutlineColor;
+        }
+        if (gold && !_holding && HoldIdlePulse > 0f)
+            t.DOScale(_letterScale * (1f + HoldIdlePulse), Mathf.Max(0.05f, HoldIdlePulseSeconds)).SetEase(Ease.InOutSine)
+             .SetLoops(-1, LoopType.Yoyo).SetTarget(t);
+        if (gold && _holding) EnsureHoldFill();
+        if (_holdFillMask != null) _holdFillMask.gameObject.SetActive(gold && _holding);
+        UpdateHoldFill();
+    }
+
+    // One tick of the hold sound: the letter jumps and tips, one way then the other.
+    private void HoldBeat()
+    {
+        if (ScreenLetter == null || _letterScale == Vector3.zero) return;
+        Transform t = ScreenLetter.transform;
+        DOTween.Kill(t);
+        t.localScale = _letterScale;
+        t.localRotation = _letterRotation;
+        float seconds = Mathf.Max(0.03f, HoldTickSeconds * 0.95f);
+        _beat++;
+        t.DOPunchScale(_letterScale * HoldBeatScale, seconds, 1, 0f).SetTarget(t);
+        t.DOPunchRotation(new Vector3(0f, 0f, (_beat % 2 == 0 ? 1f : -1f) * HoldBeatDegrees), seconds, 1, 0f).SetTarget(t);
+    }
+
+    // A copy of the letter in Hold Fill Color, behind a mask that grows from the bottom of the letter.
+    private void EnsureHoldFill()
+    {
+        if (_holdFillMask != null || ScreenLetter == null) return;
+        var mask = new GameObject("Hold Fill", typeof(RectTransform)).GetComponent<RectTransform>();
+        mask.SetParent(ScreenLetter.transform, false);
+        mask.anchorMin = Vector2.zero;
+        mask.anchorMax = new Vector2(1f, 0f);
+        mask.pivot = new Vector2(0.5f, 0f);
+        mask.anchoredPosition = Vector2.zero;
+        mask.sizeDelta = Vector2.zero;
+        mask.gameObject.AddComponent<RectMask2D>();
+        var copy = new GameObject("Filled Letter", typeof(RectTransform)).GetComponent<RectTransform>();
+        copy.SetParent(mask, false);
+        copy.anchorMin = Vector2.zero;
+        copy.anchorMax = new Vector2(1f, 0f);
+        copy.pivot = new Vector2(0.5f, 0f);
+        copy.anchoredPosition = Vector2.zero;
+        _holdFillText = copy.gameObject.AddComponent<TextMeshProUGUI>();
+        _holdFillText.font = ScreenLetter.font;
+        _holdFillText.fontStyle = ScreenLetter.fontStyle;
+        _holdFillText.alignment = ScreenLetter.alignment;
+        _holdFillText.margin = ScreenLetter.margin;
+        _holdFillText.characterSpacing = ScreenLetter.characterSpacing;
+        _holdFillText.enableWordWrapping = false;
+        _holdFillText.enableAutoSizing = false;
+        _holdFillText.raycastTarget = false;
+        _holdFillMask = mask;
+    }
+
+    // How full the letter is: the mask covers the letter's shape up to the share of the hold done.
+    private void UpdateHoldFill()
+    {
+        if (_holdFillMask == null || ScreenLetter == null || !_holdFillMask.gameObject.activeSelf) return;
+        Rect rect = ScreenLetter.rectTransform.rect;
+        _holdFillText.rectTransform.sizeDelta = new Vector2(0f, rect.height);
+        _holdFillText.text = ScreenLetter.text;
+        _holdFillText.fontSize = ScreenLetter.fontSize;
+        _holdFillText.color = HoldFillColor;
+        if (HoldOutlineWidth > 0f)
+        {
+            _holdFillText.outlineWidth = HoldOutlineWidth;
+            _holdFillText.outlineColor = HoldOutlineColor;
+        }
+        Bounds glyph = ScreenLetter.textBounds;
+        float fill = _holdNeed > 0f ? Mathf.Clamp01(_holdTime / _holdNeed) : 0f;
+        float bottom = glyph.size.y > 0f ? glyph.min.y - rect.yMin : 0f;
+        float height = glyph.size.y > 0f ? glyph.size.y : rect.height;
+        _holdFillMask.sizeDelta = new Vector2(0f, Mathf.Max(0f, bottom + fill * height));
+    }
+
     private void UpdateHoldRing()
     {
+        UpdateHoldFill();
         if (HoldRing == null) return;
         HoldRing.color = HoldColor;
         HoldRing.fillAmount = _holdNeed > 0f ? Mathf.Clamp01(_holdTime / _holdNeed) : 0f;

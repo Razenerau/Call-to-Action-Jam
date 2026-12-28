@@ -22,6 +22,17 @@ public static class MapPainter
 
     private const byte Ground = 0, Road = 1, Building = 2, Water = 3;
 
+    // The map's colors (0xRRGGBB). Each city after Takeover can have its own (GamePrestige's palettes).
+    public static uint RoadColor = 0x55585F, SidewalkColor = 0xC9C5BB, PlazaColor = 0xD4C6A6, WaterColor = 0x4A86D0,
+                       ParkColor = 0x5E9E4C, SandColor = 0xE2CE96, GroundColor = 0x80B066, BuildingTint = 0xB9AE9C;
+
+    // Back to the first city's colors.
+    public static void UseFirstColors()
+    {
+        RoadColor = 0x55585F; SidewalkColor = 0xC9C5BB; PlazaColor = 0xD4C6A6; WaterColor = 0x4A86D0;
+        ParkColor = 0x5E9E4C; SandColor = 0xE2CE96; GroundColor = 0x80B066; BuildingTint = 0xB9AE9C;
+    }
+
     public static MapImage Paint(StreetMap s)
     {
         int n = s.Size / MetersPerPixel;
@@ -37,17 +48,17 @@ public static class MapPainter
                 {
                     case StreetTile.Road:
                     case StreetTile.MarkH:
-                    case StreetTile.MarkV: c = 0x55585F; kind = Road; break;
-                    case StreetTile.Sidewalk: c = 0xC9C5BB; kind = Ground; break;
-                    case StreetTile.Plaza: c = 0xD4C6A6; kind = Ground; break;
-                    case StreetTile.Water: c = 0x4A86D0; kind = Water; break;
-                    case StreetTile.Park: c = 0x5E9E4C; kind = Ground; break;
-                    case StreetTile.Sand: c = 0xE2CE96; kind = Ground; break;
+                    case StreetTile.MarkV: c = RoadColor; kind = Road; break;
+                    case StreetTile.Sidewalk: c = SidewalkColor; kind = Ground; break;
+                    case StreetTile.Plaza: c = PlazaColor; kind = Ground; break;
+                    case StreetTile.Water: c = WaterColor; kind = Water; break;
+                    case StreetTile.Park: c = ParkColor; kind = Ground; break;
+                    case StreetTile.Sand: c = SandColor; kind = Ground; break;
                     case StreetTile.Building:
-                        c = CityMapGenerator.Mix(s.BuildingColor[Math.Min(s.Id(x, y), s.BuildingColor.Count - 1)], 0xB9AE9C, 0.55);
+                        c = CityMapGenerator.Mix(s.BuildingColor[Math.Min(s.Id(x, y), s.BuildingColor.Count - 1)], BuildingTint, 0.55);
                         kind = Building;
                         break;
-                    default: c = 0x80B066; kind = Ground; break;
+                    default: c = GroundColor; kind = Ground; break;
                 }
                 img.Color[i] = c;
                 img.Kind[i] = kind;

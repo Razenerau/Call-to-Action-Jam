@@ -40,6 +40,9 @@ public class ProtestRound : MonoBehaviour
     public static bool Busy => Instance != null && Instance._state != State.Idle;
 
     public static int RoundsPlayed => Instance != null ? Instance._roundsPlayed : 0;
+    // Rounds that cleared their area in this run (since the game or the last prestige started).
+    public static int RoundsWon => Instance != null ? Instance._roundsWon : 0;
+    private int _roundsThisRun;
 
     [Header("Rounds")]
     [Tooltip("Protests are short rounds on a small grid of streets instead of the walkable city. Off: the old city " +
@@ -516,6 +519,7 @@ public class ProtestRound : MonoBehaviour
         {
             _roundsPlayed = Mathf.Max(0, saved.ProtestRounds);
             _roundsWon = Mathf.Max(0, saved.ProtestRoundsWon);
+            _roundsThisRun = Mathf.Max(0, saved.ProtestRoundsThisRun);
             _carTutorialDone = saved.ProtestCarTutorialDone;
         }
     }
@@ -525,6 +529,7 @@ public class ProtestRound : MonoBehaviour
     {
         data.ProtestRounds = _roundsPlayed;
         data.ProtestRoundsWon = _roundsWon;
+        data.ProtestRoundsThisRun = _roundsThisRun;
         data.ProtestCarTutorialDone = _carTutorialDone;
     }
 
@@ -560,7 +565,9 @@ public class ProtestRound : MonoBehaviour
         if (!ReplaceCityGameplay || !SceneTimer.timerIsRunning || !_savedRead) return;
         CityManager city = CityManager.Instance;
         if (city == null || !city.IsReady || city.IsLoading || !city.ProtestsAllowed) return;
-        if (_wait < 0f) _wait = _roundsPlayed == 0 ? FirstRoundDelay : NextWait();
+        // The very first protest comes quickly; so does the first one in a new city after Takeover.
+        if (_wait < 0f) _wait = _roundsPlayed == 0 ? FirstRoundDelay
+                              : _roundsThisRun == 0 && GamePrestige.ProtestsFromStartNow ? GamePrestige.Instance.FirstProtestSeconds : NextWait();
         // Stays at 0 while something is in the way (a captcha, a research pick): the round starts right after it.
         _wait = Mathf.Max(0f, _wait - dt);
         if (_wait > 0f || !CanStartNow()) return;
@@ -674,6 +681,7 @@ public class ProtestRound : MonoBehaviour
         if (_chainText != null) _chainText.alpha = 0f;
         Canvas.ForceUpdateCanvases();
 
+        _roundsThisRun++;
         _fullBattery = FullBattery;
         _battery = _fullBattery;
         _roundTime = 0f;

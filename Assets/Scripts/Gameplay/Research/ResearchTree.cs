@@ -161,8 +161,11 @@ public class ResearchTree : MonoBehaviour
     public bool PrerequisitesDone(ResearchItem item)
     {
         if (item == null) return false;
+        // After Takeover (a new city) the protest upgrades are open from the start: only the protest upgrades
+        // before them count, not the data research (Deploy Drones I).
+        bool killsOnly = item.PaidWithKills && GamePrestige.KillUpgradesOpenNow;
         foreach (ResearchItem p in item.Prerequisites)
-            if (p != null && !IsDone(p)) return false;
+            if (p != null && !IsDone(p) && (!killsOnly || p.PaidWithKills)) return false;
         return true;
     }
 

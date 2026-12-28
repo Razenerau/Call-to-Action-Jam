@@ -25,6 +25,7 @@ public enum ResearchEffect
     ProtestMowers,     // lawn mowers come in protest rounds (Mower Hack)
     ProtestOilTrucks,  // oil trucks come in protest rounds (Oil Truck Hack)
     ProtestBatteryTime, // each level: 5 more seconds of battery in protest rounds (Bigger Battery, paid with data)
+    GameTakeover,      // the end of the game: the ending screen, then the next prestige in the next city (GamePrestige)
 }
 
 public enum DataUnit { Bytes, KB, MB, GB, TB, PB, EB }

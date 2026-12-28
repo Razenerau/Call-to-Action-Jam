@@ -58,6 +58,15 @@ public class ResearchScreen : MonoBehaviour
     public Color RingDoneLabelColor = new Color(0.35f, 0.95f, 0.5f, 1f);
     [Tooltip("Under a ring's name once all its boxes are done.")]
     public string RingCompleteText = "COMPLETE";
+    [Tooltip("Width of a ring's name, as a share of the ring's width (small enough to stay clear of the boxes).")]
+    public float RingLabelWidth = 0.75f;
+
+    [Header("Room for the footer")]
+    [Tooltip("On tall phones the footer buttons sit higher up: the info at the bottom (and the tree above it) moves up " +
+             "so they never cover the RESEARCH button or the text.")]
+    public bool KeepAboveFooter = true;
+    [Tooltip("Space between the top of the footer buttons and the info.")]
+    public float FooterGap = 16f;
 
     public bool IsOpen => Panel != null && Panel.activeSelf;
 
@@ -115,6 +124,46 @@ public class ResearchScreen : MonoBehaviour
 
     #region Opening and closing
 
+    // Where the info and the tree were put in the scene, before moving up for the footer.
+    private bool _placesRead;
+    private float _infoY, _scrollBottom;
+    private Vector2 _lastScreen;
+
+    // The info at the bottom (and the tree's bottom edge) move up when the footer buttons reach into them.
+    private void FitAboveFooter()
+    {
+        if (!KeepAboveFooter || Info == null || FooterButton == null) return;
+        var info = Info.transform as RectTransform;
+        var view = Scroll != null ? Scroll.transform as RectTransform : null;
+        if (info == null || info.parent == null) return;
+        if (!_placesRead)
+        {
+            _placesRead = true;
+            _infoY = info.anchoredPosition.y;
+            _scrollBottom = view != null ? view.offsetMin.y : 0f;
+        }
+        _lastScreen = new Vector2(Screen.width, Screen.height);
+        Canvas.ForceUpdateCanvases();
+        var parent = (RectTransform)info.parent;
+        // The top of the footer buttons (the Research button and the ones next to it), in the info's parent.
+        float top = float.MinValue;
+        Transform row = FooterButton.transform.parent;
+        var corners = new Vector3[4];
+        for (int i = 0; row != null && i < row.childCount; i++)
+        {
+            var b = row.GetChild(i) as RectTransform;
+            if (b == null || !b.gameObject.activeInHierarchy || b.GetComponent<Button>() == null) continue;
+            b.GetWorldCorners(corners);
+            top = Mathf.Max(top, parent.InverseTransformPoint(corners[1]).y);
+        }
+        if (top == float.MinValue) return;
+        // The info's bottom edge, measured from the bottom of its parent.
+        float footerTop = top - parent.rect.yMin;
+        float lift = Mathf.Max(0f, footerTop + FooterGap - (_infoY - info.pivot.y * info.rect.height));
+        info.anchoredPosition = new Vector2(info.anchoredPosition.x, _infoY + lift);
+        if (view != null) view.offsetMin = new Vector2(view.offsetMin.x, _scrollBottom + lift);
+    }
+
     public void Toggle()
     {
         if (IsOpen) Close(); else Open();
@@ -132,6 +181,7 @@ public class ResearchScreen : MonoBehaviour
         }
         if (CityManager.Instance != null && CityManager.Instance.IsOpen) CityManager.Instance.View.Close();
         Panel.SetActive(true);
+        FitAboveFooter();
         Refresh();
         // Start where the player is up to: a protest upgrade that can be bought now, else the research being
         // mined, else the lowest one that can be chosen (the bottom of the tree in a new game).
@@ -248,6 +298,7 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         UpdateFooterButton(tree);
+        if (IsOpen && _lastScreen != new Vector2(Screen.width, Screen.height)) FitAboveFooter();
         if (tree != null && tree.JustUnlocked && OpenWhenUnlocked && CanOpenByItself())
         {
             tree.JustUnlocked = false;
@@ -357,7 +408,13 @@ public class ResearchScreen : MonoBehaviour
                 : $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}";
             InfoText.text = (revealed ? item.Description : "Research what comes before it to find out.") + data + bonus + needs;
         }
-        if (InfoButton != null)
+        if (InfoButton != null && item.Effect == ResearchEffect.GameTakeover && tree.IsDone(item))
+        {
+            // The game is won: the button opens the ending screen again (the next prestige starts from there).
+            InfoButton.interactable = GamePrestige.Instance != null;
+            if (InfoButtonText != null) InfoButtonText.text = GamePrestige.Instance != null ? GamePrestige.Instance.ReopenButtonText : "DONE";
+        }
+        else if (InfoButton != null)
         {
             bool can = tree.CanResearch(item) && tree.Active != item;
             bool afford = tree.CanAfford(item);
@@ -372,6 +429,11 @@ public class ResearchScreen : MonoBehaviour
     {
         ResearchTree tree = ResearchTree.Instance;
         if (_selected == null || tree == null) return;
+        if (_selected.Item != null && _selected.Item.Effect == ResearchEffect.GameTakeover && tree.IsDone(_selected.Item))
+        {
+            if (GamePrestige.Instance != null) GamePrestige.Instance.ShowEnding();
+            return;
+        }
         bool can = tree.CanResearch(_selected.Item) && tree.Active != _selected.Item && tree.CanAfford(_selected.Item);
         tree.Choose(_selected.Item);
         if (can) SoundManager.PlayClip(ResearchSelectedSound, ResearchSelectedVolume, 1f, "Research");
@@ -444,25 +506,23 @@ public class ResearchScreen : MonoBehaviour
         {
             var list = groups[name];
             if (list.Count < 2) continue;
-            Vector2 center = Vector2.zero;
-            foreach (var e in list) center += e.at;
-            center /= list.Count;
-            float radius = 0f;
-            foreach (var e in list) radius += (e.at - center).magnitude;
-            radius /= list.Count;
-            list.Sort((x, y) => Angle(x.at - center).CompareTo(Angle(y.at - center)));
+            // The oval through the ring's boxes (a circle when they're on one).
+            var points = new List<Vector2>();
+            foreach (var e in list) points.Add(e.at);
+            FitOval(points, out Vector2 center, out Vector2 radius);
+            list.Sort((x, y) => OvalAngle(x.at - center, radius).CompareTo(OvalAngle(y.at - center, radius)));
             for (int i = 0; i < list.Count; i++)
             {
                 var a = list[i];
                 var b = list[(i + 1) % list.Count];
-                float from = Angle(a.at - center), to = Angle(b.at - center);
+                float from = OvalAngle(a.at - center, radius), to = OvalAngle(b.at - center, radius);
                 if (to <= from) to += Mathf.PI * 2f;
                 int pieces = Mathf.Max(2, Mathf.RoundToInt(Mathf.Max(8, RingSegments) * (to - from) / (Mathf.PI * 2f)));
-                Vector2 last = center + radius * new Vector2(Mathf.Cos(from), Mathf.Sin(from));
+                Vector2 last = center + Vector2.Scale(radius, new Vector2(Mathf.Cos(from), Mathf.Sin(from)));
                 for (int s = 1; s <= pieces; s++)
                 {
                     float angle = Mathf.Lerp(from, to, s / (float)pieces);
-                    Vector2 next = center + radius * new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
+                    Vector2 next = center + Vector2.Scale(radius, new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)));
                     AddLine($"Ring {name} {a.item.Title} > {b.item.Title}", last, next, a.item, b.item);
                     last = next;
                 }
@@ -473,7 +533,8 @@ public class ResearchScreen : MonoBehaviour
             rt.SetParent(Lines, false);
             rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.sizeDelta = new Vector2(Mathf.Max(200f, radius * 1.3f), RingLabelSize * 3f);
+            // Narrow enough to stay clear of the boxes on the sides and their pigeon badges.
+            rt.sizeDelta = new Vector2(Mathf.Max(200f, radius.x * RingLabelWidth), RingLabelSize * 3f);
             rt.anchoredPosition = center - Lines.rect.center;
             var text = go.GetComponent<TextMeshProUGUI>();
             if (font != null) text.font = font;
@@ -491,7 +552,88 @@ public class ResearchScreen : MonoBehaviour
         return pairs;
     }
 
-    private static float Angle(Vector2 v) => Mathf.Atan2(v.y, v.x);
+    private static float OvalAngle(Vector2 v, Vector2 radius) =>
+        Mathf.Atan2(v.y / Mathf.Max(1f, radius.y), v.x / Mathf.Max(1f, radius.x));
+
+    // The circle through the points (least squares), or, when they aren't on one, the upright oval through them.
+    // Falls back to the circle around their middle.
+    private static void FitOval(List<Vector2> points, out Vector2 center, out Vector2 radius)
+    {
+        Vector2 mean = Vector2.zero;
+        foreach (Vector2 p in points) mean += p;
+        mean /= Mathf.Max(1, points.Count);
+        float r = 0f;
+        foreach (Vector2 p in points) r += (p - mean).magnitude;
+        r = Mathf.Max(1f, r / Mathf.Max(1, points.Count));
+        center = mean;
+        radius = new Vector2(r, r);
+        if (points.Count < 3) return;
+        // Worked out in units of the rough radius, around the middle (numbers near 1).
+        var xs = new List<(double x, double y)>();
+        foreach (Vector2 p in points) xs.Add(((p.x - mean.x) / r, (p.y - mean.y) / r));
+
+        // Circle: x² + y² + c x + d y + e = 0.
+        double[] circle = LeastSquares(xs, q => new[] { q.x, q.y, 1.0 }, q => -(q.x * q.x + q.y * q.y));
+        if (circle != null)
+        {
+            double cx = -circle[0] / 2, cy = -circle[1] / 2, k = cx * cx + cy * cy - circle[2];
+            if (k > 0)
+            {
+                double cr = System.Math.Sqrt(k), worst = 0;
+                foreach (var q in xs) worst = System.Math.Max(worst, System.Math.Abs(System.Math.Sqrt((q.x - cx) * (q.x - cx) + (q.y - cy) * (q.y - cy)) - cr));
+                if (worst < 0.02 * cr || points.Count < 5)
+                {
+                    center = mean + new Vector2((float)cx, (float)cy) * r;
+                    radius = Vector2.one * (float)cr * r;
+                    return;
+                }
+            }
+        }
+        // Oval: a x² + b y² + c x + d y = 1.
+        double[] oval = LeastSquares(xs, q => new[] { q.x * q.x, q.y * q.y, q.x, q.y }, q => 1.0);
+        if (oval == null || oval[0] <= 1e-6 || oval[1] <= 1e-6) return;
+        double x0 = -oval[2] / (2 * oval[0]), y0 = -oval[3] / (2 * oval[1]);
+        double k2 = 1 + oval[0] * x0 * x0 + oval[1] * y0 * y0;
+        if (k2 <= 0) return;
+        double rx = System.Math.Sqrt(k2 / oval[0]), ry = System.Math.Sqrt(k2 / oval[1]);
+        if (double.IsNaN(rx) || double.IsNaN(ry) || rx > 20 || ry > 20) return;
+        center = mean + new Vector2((float)x0, (float)y0) * r;
+        radius = new Vector2((float)rx, (float)ry) * r;
+    }
+
+    // Solves the least squares problem row(q) . s = value(q) over the points (null when it can't be solved).
+    private static double[] LeastSquares(List<(double x, double y)> points, System.Func<(double x, double y), double[]> row,
+                                         System.Func<(double x, double y), double> value)
+    {
+        int n = row(points[0]).Length;
+        var m = new double[n, n + 1];
+        foreach (var q in points)
+        {
+            double[] v = row(q);
+            double t = value(q);
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < n; j++) m[i, j] += v[i] * v[j];
+                m[i, n] += v[i] * t;
+            }
+        }
+        for (int c = 0; c < n; c++)
+        {
+            int best = c;
+            for (int k = c + 1; k < n; k++) if (System.Math.Abs(m[k, c]) > System.Math.Abs(m[best, c])) best = k;
+            if (System.Math.Abs(m[best, c]) < 1e-9) return null;
+            for (int j = 0; j <= n; j++) { double t = m[c, j]; m[c, j] = m[best, j]; m[best, j] = t; }
+            for (int k = 0; k < n; k++)
+            {
+                if (k == c) continue;
+                double f = m[k, c] / m[c, c];
+                for (int j = c; j <= n; j++) m[k, j] -= f * m[c, j];
+            }
+        }
+        var s = new double[n];
+        for (int i = 0; i < n; i++) s[i] = m[i, n] / m[i, i];
+        return s;
+    }
 
     // Each ring's name with how many of its boxes are done; a little pop when it's completed while watching.
     private void RefreshRings(ResearchTree tree)

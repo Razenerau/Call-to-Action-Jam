@@ -180,6 +180,8 @@ public class ResearchCompleteWindow : MonoBehaviour
     private void OnCompleted(ResearchItem item)
     {
         if (Quiet || item == null || _panel == null || GameManager.instance == null || !GameManager.instance.ProgressLoaded) return;
+        // Takeover ends the game: its own ending screen comes instead (GamePrestige).
+        if (item.Effect == ResearchEffect.GameTakeover && GamePrestige.Instance != null) return;
         if (Covered)
         {
             // Owed straight away (so it's saved), shown once the protest or the captcha is over.
