@@ -377,6 +377,7 @@ public class GamePrestige : MonoBehaviour
             ProtestRound.Instance.Capture(data);
             if (ResetProtestDifficulty) data.ProtestRoundsWon = 0;
             data.ProtestRoundsThisRun = 0;
+            data.ProtestLostInARow = 0;
         }
         GameStats.Event("prestige", NextCityName(), next);
         GameStats.Save();

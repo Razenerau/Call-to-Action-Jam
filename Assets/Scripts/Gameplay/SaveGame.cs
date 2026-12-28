@@ -58,6 +58,7 @@ public class SaveData
     public int GamePrestige;                             // prestiges done (Takeover, then a new city): 0 in the first run
     public double RunSeconds;                            // seconds played since this run (prestige) started
     public int ProtestRoundsThisRun;                     // protest rounds played since this run started
+    public int ProtestLostInARow;                        // protests in a row that didn't clear their area (backup grows)
     public string ResearchPickOwed;                      // a research was done and the next one not chosen yet (its item)   // captchas played (their goal grows)
 }
 

@@ -71,6 +71,21 @@ public class ProtestRound : MonoBehaviour
     public int BackupPigeons = 1;
     [Tooltip("Extra seconds of battery a round with backup has.")]
     public float BackupBatterySeconds = 10f;
+    [Tooltip("Each protest lost after the backup came makes the next backup stronger, until an area is cleared: this " +
+             "many more pigeons each time, up to Backup Most Pigeons in all...")]
+    public int BackupMorePigeonsPerLoss = 1;
+    public int BackupMostPigeons = 4;
+    [Tooltip("...this many more seconds of battery each time, up to Backup Most Seconds in all...")]
+    public float BackupMoreSecondsPerLoss = 5f;
+    public float BackupMostSeconds = 30f;
+    [Tooltip("...and fewer protesters to take to clear the area: Cleared At Share goes down by this much with the first " +
+             "backup and again with each further loss (0.05: 70%, then 65%, 60%...), but never below Backup Lowest Share.")]
+    [Range(0f, 0.2f)] public float BackupEasierPerLoss = 0.05f;
+    [Range(0.2f, 1f)] public float BackupLowestShare = 0.5f;
+    [Tooltip("SEE MAP takes the same shape as CONTINUE (its picture and how it's drawn), and both buttons' texts keep " +
+             "this much room from their edges (shrinking to fit).")]
+    public bool MatchResultButtons = true;
+    public float ResultButtonTextRoom = 28f;
     [Tooltip("A round that didn't clear its area still counts its protesters killed for the Research tab, plus this " +
              "many (so even a bad round brings the next upgrade closer).")]
     public int KillsForTrying = 1;
@@ -478,6 +493,7 @@ public class ProtestRound : MonoBehaviour
             _seeMap.onClick.RemoveListener(SeeMap);
             _seeMap.onClick.AddListener(SeeMap);
         }
+        LookAlikeButtons();
         if (_helpOk != null)
         {
             _helpOk.onClick.RemoveListener(CloseHelp);
@@ -520,6 +536,7 @@ public class ProtestRound : MonoBehaviour
             _roundsPlayed = Mathf.Max(0, saved.ProtestRounds);
             _roundsWon = Mathf.Max(0, saved.ProtestRoundsWon);
             _roundsThisRun = Mathf.Max(0, saved.ProtestRoundsThisRun);
+            _lostInARow = Mathf.Max(0, saved.ProtestLostInARow);
             _carTutorialDone = saved.ProtestCarTutorialDone;
         }
     }
@@ -530,6 +547,7 @@ public class ProtestRound : MonoBehaviour
         data.ProtestRounds = _roundsPlayed;
         data.ProtestRoundsWon = _roundsWon;
         data.ProtestRoundsThisRun = _roundsThisRun;
+        data.ProtestLostInARow = _lostInARow;
         data.ProtestCarTutorialDone = _carTutorialDone;
     }
 
@@ -589,10 +607,20 @@ public class ProtestRound : MonoBehaviour
     // Rounds in a row that didn't clear their area (backup comes after Backup After Lost Rounds of them).
     private int _lostInARow;
     private bool Backup => BackupAfterLostRounds > 0 && _lostInARow >= BackupAfterLostRounds;
+    // Protests lost since the backup first came (0 with the first backup).
+    private int BackupLosses => Backup ? _lostInARow - BackupAfterLostRounds : 0;
+    private int BackupPigeonsNow => !Backup ? 0 : Mathf.Max(0, Mathf.Min(Mathf.Max(BackupPigeons, BackupMostPigeons),
+                                                                      BackupPigeons + Mathf.Max(0, BackupMorePigeonsPerLoss) * BackupLosses));
+    private float BackupSecondsNow => !Backup ? 0f : Mathf.Max(0f, Mathf.Min(Mathf.Max(BackupBatterySeconds, BackupMostSeconds),
+                                                                           BackupBatterySeconds + Mathf.Max(0f, BackupMoreSecondsPerLoss) * BackupLosses));
+    // Share of the protesters to take to clear the area (less with backup).
+    private float ClearShareNow => !Backup ? ClearedAtShare
+        : Mathf.Max(Mathf.Min(ClearedAtShare, BackupLowestShare), ClearedAtShare - BackupEasierPerLoss * (BackupLosses + 1));
+    private float _clearShare = 0.7f;
 
     // The full battery of a round: more with Bigger Battery (Research tab) and with backup.
     private float FullBattery => Mathf.Max(1f, BatterySeconds + SecondsPerBiggerBattery * ResearchTree.BoughtLevel(ResearchEffect.ProtestBatteryTime)
-                                              + (Backup ? BackupBatterySeconds : 0f));
+                                              + BackupSecondsNow);
     private float _fullBattery = 30f;
 
     // Not over a window that asks for something (research pick, captcha, a paused game).
@@ -692,7 +720,8 @@ public class ProtestRound : MonoBehaviour
         _lastKillAt = -99f;
         _tapToKill = _dragHumans = 0f;
         _afterRound.Clear();
-        _pigeonsReady = PigeonsPerRound + (Backup ? Mathf.Max(0, BackupPigeons) : 0);
+        _pigeonsReady = PigeonsPerRound + BackupPigeonsNow;
+        _clearShare = ClearShareNow;
         _quietFor = 0f;
         _depleted = false;
         _lowBatteryWarned = false;
@@ -705,7 +734,7 @@ public class ProtestRound : MonoBehaviour
         GameStats.Event("round_start", _districtName, _total);
         if (_titleText != null) _titleText.text = $"PROTEST IN {_districtName.ToUpperInvariant()}";
         if (_hintText != null) _hintText.text = Backup && _tutorial == Tutorial.None
-            ? $"Backup is here: +{BackupPigeons} pigeon{(BackupPigeons == 1 ? "" : "s")} and +{BackupBatterySeconds:0} s battery this protest." : _hint;
+            ? $"Backup is here: +{BackupPigeonsNow} pigeon{(BackupPigeonsNow == 1 ? "" : "s")}, +{BackupSecondsNow:0} s battery, and only {Mathf.RoundToInt(_clearShare * 100f)}% to take this protest." : _hint;
 
         _state = State.Playing;
         DOTween.Kill(_screen);
@@ -870,7 +899,7 @@ public class ProtestRound : MonoBehaviour
         foreach (Person p in _allPeople) if (!p.Dead) lost += p.Stolen;
         GameManager game = GameManager.instance;
         BigDouble bonus = 0;
-        int needed = Mathf.CeilToInt(_total * ClearedAtShare);
+        int needed = Mathf.CeilToInt(_total * _clearShare);
         bool cleared = _total > 0 && _killed >= needed;
         // A won round with battery to spare: a share of the data recovered on top (only the highest tier counts).
         float charge = _fullBattery > 0f ? Mathf.Clamp01(_battery / _fullBattery) : 0f;
@@ -926,7 +955,7 @@ public class ProtestRound : MonoBehaviour
             more.Append(cleared ? $"{_districtName} is cleared!\n" : $"Take {needed} to clear {_districtName}.\n");
             if (forTrying > 0) more.Append($"+{forTrying} kill{(forTrying == 1 ? "" : "s")} for trying.\n");
             if (!cleared && BackupAfterLostRounds > 0 && _lostInARow >= BackupAfterLostRounds)
-                more.Append($"Backup comes with the next protest: +{BackupPigeons} pigeon{(BackupPigeons == 1 ? "" : "s")} and more battery.\n");
+                more.Append($"Backup comes with the next protest: +{BackupPigeonsNow} pigeon{(BackupPigeonsNow == 1 ? "" : "s")}, +{BackupSecondsNow:0} s battery and fewer to take.\n");
             foreach (BoostType b in _afterRound) more.Append($"{Boosts.Names[(int)b]} for {Boosts.Durations[(int)b]:0} s starts now.\n");
             ResearchTree tree = ResearchTree.Instance;
             if (tree != null && tree.Unlocked && _killed > 0)
@@ -939,6 +968,38 @@ public class ProtestRound : MonoBehaviour
         DOTween.Kill(_results);
         _results.localScale = Vector3.one * 0.7f;
         _results.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetTarget(_results);
+    }
+
+    // SEE MAP drawn like CONTINUE (same picture and image type, its own color), and both labels clear of the edges.
+    private void LookAlikeButtons()
+    {
+        if (!MatchResultButtons) return;
+        Image cont = _continue != null ? _continue.targetGraphic as Image ?? _continue.GetComponent<Image>() : null;
+        Image map = _seeMap != null ? _seeMap.targetGraphic as Image ?? _seeMap.GetComponent<Image>() : null;
+        if (cont != null && map != null)
+        {
+            map.sprite = cont.sprite;
+            map.type = cont.type;
+            map.pixelsPerUnitMultiplier = cont.pixelsPerUnitMultiplier;
+            map.preserveAspect = cont.preserveAspect;
+            var m = (RectTransform)map.transform;
+            var c = (RectTransform)cont.transform;
+            m.sizeDelta = new Vector2(m.sizeDelta.x, c.sizeDelta.y);
+        }
+        foreach (Button b in new[] { _continue, _seeMap })
+        {
+            if (b == null) continue;
+            TextMeshProUGUI label = b.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (label == null) continue;
+            label.margin = new Vector4(ResultButtonTextRoom, label.margin.y, ResultButtonTextRoom, label.margin.w);
+            label.enableWordWrapping = false;
+            if (!label.enableAutoSizing)
+            {
+                label.fontSizeMax = label.fontSize;
+                label.fontSizeMin = Mathf.Min(18f, label.fontSize);
+                label.enableAutoSizing = true;
+            }
+        }
     }
 
     // SEE MAP: back to the clicker, with the city map open on top (gray areas are cleared).

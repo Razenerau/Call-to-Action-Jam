@@ -70,7 +70,7 @@ public static class ResearchTreeMaker
         new Row("Deploy Drones II", 2, ResearchEffect.DeployDrones, 2, 350f, DataUnit.MB, "Longer Streak III", 1, "Get 1 more pigeon (pigeons mine data by themselves). Protests come 10% sooner.") { Ring = 2 },
         new Row("Cloud Computing I", 4, ResearchEffect.CloudComputing, 1, 550f, DataUnit.MB, "Deploy Drones II", 0, "Keeps up to 30 minutes of mining while the game is closed.") { Ring = 2 },
 
-        new Row("Typing Streak IV", 0, ResearchEffect.TypingStreak, 4, 900f, DataUnit.MB, "Cloud Computing I", 0, "The streak can reach one more tier (up to x1.4).") { Ring = 3 },
+        new Row("Typing Streak IV", 0, ResearchEffect.TypingStreak, 4, 750f, DataUnit.MB, "Cloud Computing I", 0, "The streak can reach one more tier (up to x1.4).") { Ring = 3 },
         new Row("Bigger Battery II", 3, ResearchEffect.ProtestBatteryTime, 2, 1.1f, DataUnit.GB, "Typing Streak IV", 0, "The battery holds 5 more seconds (40 s).") { Ring = 3, Icon = "Battery Saver" },
         new Row("Deploy Drones III", 2, ResearchEffect.DeployDrones, 3, 1.5f, DataUnit.GB, "Bigger Battery II", 2, "Get 2 more pigeons. Protests come 20% sooner than at first.") { Ring = 3 },
 
@@ -83,7 +83,7 @@ public static class ResearchTreeMaker
         new Row("Typing Streak MAX", 0, ResearchEffect.TypingStreak, 6, 4.5f, DataUnit.GB, "Deploy Drones V", 0, "All 6 streak tiers (up to x2).") { Ring = 5 },
 
         new Row("Longer Streak V", 1, ResearchEffect.LongerStreak, 5, 5f, DataUnit.GB, "Typing Streak MAX", 0, "When the streak timer bar is full, the streak freezes for 15 seconds: any key mines data, and the bar glows rainbow.") { Ring = 6 },
-        new Row("Cloud Computing II", 4, ResearchEffect.CloudComputing, 2, 5.5f, DataUnit.GB, "Longer Streak V", 0, "Keeps up to 1 hour of mining while the game is closed.") { Ring = 6 },
+        new Row("Cloud Computing II", 4, ResearchEffect.CloudComputing, 2, 5.1f, DataUnit.GB, "Longer Streak V", 0, "Keeps up to 1 hour of mining while the game is closed.") { Ring = 6 },
         new Row("Cloud Computing III", 4, ResearchEffect.CloudComputing, 3, 6f, DataUnit.GB, "Cloud Computing II", 0, "Keeps up to 2 hours of mining while the game is closed.") { Ring = 6 },
 
         // Protest round upgrades, bought with protesters killed, up the right side of the rings. The cars, mowers,
@@ -122,7 +122,7 @@ public static class ResearchTreeMaker
 
         // The top of the ladder: the end of the game, once both sides are done. It opens the ending screen and the
         // next prestige (a new city, see GamePrestige).
-        new Row("Takeover", 5, ResearchEffect.GameTakeover, 1, 7f, DataUnit.GB, "Cloud Computing III, Endless Battery", 0, "The city is yours. This ends the game: see how your takeover went, then move to the next city and start over, with a bonus to all data you mine.") { Ring = 7 },
+        new Row("Takeover", 5, ResearchEffect.GameTakeover, 1, 1f, DataUnit.GB, "Cloud Computing III, Endless Battery", 0, "The city is yours. This ends the game: see how your takeover went, then move to the next city and start over, with a bonus to all data you mine.") { Ring = 7 },
     };
 
     private static readonly string[] BranchIcons = { "Typing Streak", "Longer Streak", "Deploy Drones", "Synthesis", "Cloud Computing", "Takeover",
@@ -137,7 +137,8 @@ public static class ResearchTreeMaker
     // the whole data side in about 2 hours for a typical player, protest upgrades about half the kills (costs
     // changed by hand stay).
     // 5: the protest upgrades in Katya's order (car, mower, oil truck, hydrant, trash can, each followed by its
-    // improvements), Takeover at the top as the end of the game, and more room between the boxes.
+    // improvements), Takeover at the top as the end of the game (1 GB, about a minute after the last upgrades), more
+    // room between the boxes, and Typing Streak IV and Cloud Computing II a little cheaper (the longest waits).
     private const int MakerVersionNow = 5;
     // Data items whose amount changed, with the amounts they had before (left alone if changed by hand since).
     private static readonly Dictionary<string, (float, DataUnit)[]> OldAmounts = new Dictionary<string, (float, DataUnit)[]>
@@ -145,7 +146,7 @@ public static class ResearchTreeMaker
         { "Typing Streak II", new[] { (500f, DataUnit.KB), (100f, DataUnit.KB) } },
         { "Typing Streak III", new[] { (100f, DataUnit.MB), (1.5f, DataUnit.MB) } },
         { "Deploy Drones I", new[] { (1f, DataUnit.GB), (5f, DataUnit.MB) } },
-        { "Typing Streak IV", new[] { (4.5f, DataUnit.GB) } },
+        { "Typing Streak IV", new[] { (4.5f, DataUnit.GB), (900f, DataUnit.MB) } },
         { "Typing Streak V", new[] { (13f, DataUnit.GB) } },
         { "Typing Streak MAX", new[] { (35f, DataUnit.GB) } },
         { "Longer Streak I", new[] { (4f, DataUnit.MB) } },
@@ -158,7 +159,7 @@ public static class ResearchTreeMaker
         { "Deploy Drones IV", new[] { (15f, DataUnit.GB) } },
         { "Deploy Drones V", new[] { (25f, DataUnit.GB) } },
         { "Cloud Computing I", new[] { (3f, DataUnit.GB) } },
-        { "Cloud Computing II", new[] { (65f, DataUnit.GB) } },
+        { "Cloud Computing II", new[] { (65f, DataUnit.GB), (5.5f, DataUnit.GB) } },
         { "Cloud Computing III", new[] { (150f, DataUnit.GB) } },
     };
     // Protest upgrades whose cost changed, with the cost they had before (left alone if changed by hand since).
