@@ -6,7 +6,8 @@ using UnityEngine.UI;
 
 // The end of the game and the next prestige. Researching Takeover (the top of the research tree, once both of its
 // sides are done) opens the ending screen: how the run went, and a NEXT CITY button. After the player confirms,
-// the game starts over in the next city of the campaign (after the last one, the first one again): data, upgrades,
+// the game starts over in the next city of the campaign (the next borough: Brooklyn, then Queens...; after the last
+// one, Brooklyn again): data, upgrades,
 // research and kill upgrades start over, protests start right away with their difficulty back at the beginning,
 // and the kill upgrades are open from the start. The player keeps the leaderboard, the lifetime stats and a
 // permanent bonus to all data mined, which grows with each prestige. Each city has its own colors (City Looks).
@@ -329,13 +330,21 @@ public class GamePrestige : MonoBehaviour
 
     private static string Percent(double bonus) => $"{Mathf.RoundToInt((float)((bonus - 1.0) * 100.0))}%";
 
-    // The campaign neighborhood after this one (after the last, the first again).
+    // The next city: the first neighborhood of the next borough (Brooklyn, then Queens, Manhattan, the Bronx and
+    // Staten Island; after the last, Brooklyn again).
     private static int NextStage()
     {
         CityManager city = CityManager.Instance;
-        int count = Mathf.Max(1, NycCampaign.StageCount);
         int now = city != null ? city.Stage : StartStage;
-        return (now + 1) % count;
+        int first = 0;
+        var boroughs = NycCampaign.Boroughs;
+        for (int b = 0; b < boroughs.Length; b++)
+        {
+            int count = boroughs[b].Neighborhoods.Length;
+            if (now < first + count) return b + 1 < boroughs.Length ? first + count : 0;
+            first += count;
+        }
+        return 0;
     }
 
     private static string NextCityName()
