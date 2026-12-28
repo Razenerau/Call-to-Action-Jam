@@ -15,7 +15,9 @@ public class CityDistrict
     public int OnClicker;       // alive humans currently out on the clicker screen
     public bool Unlocked;
 
-    public bool IsGhostTown => Unlocked && Alive == 0;
+    // Emptied by the player. An area where nobody ever lived (water, a park with no streets) is never one, so it's
+    // not gray and never says "cleared".
+    public bool IsGhostTown => Unlocked && Population > 0 && Alive == 0;
     // Alive humans that are walking around the city (not out on the clicker).
     public int InCity => Math.Max(0, Alive - OnClicker);
 }

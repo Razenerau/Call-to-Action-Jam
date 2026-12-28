@@ -462,6 +462,7 @@ public class DevPanel : MonoBehaviour
     private void EraseAndRestart()
     {
         SaveGame.Delete();
+        GamePrestige.ForgetSession();   // like the menu's Erase Progress: back to the first city, no prestige bonus
         if (GameManager.instance != null) GameManager.instance.SaveProgress = false;
         Time.timeScale = 1f;
         SceneManager.LoadScene(SceneManager.GetActiveScene().name);

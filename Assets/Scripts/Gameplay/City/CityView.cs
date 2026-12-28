@@ -435,7 +435,7 @@ public class CityView : MonoBehaviour
                 CityDistrict d = model.Districts[here];
                 int killed = d.Population - d.Alive;
                 SetBar(_areaFill, killed, d.Population);
-                _areaText.text = d.Alive == 0 ? $"{d.Name}: cleared" : $"{d.Name}: {killed} / {d.Population} humans";
+                _areaText.text = d.IsGhostTown ? $"{d.Name}: cleared" : $"{d.Name}: {killed} / {d.Population} humans";
             }
         }
         if (_cityBar != null && IsMapOpen)
@@ -1744,7 +1744,11 @@ public class CityView : MonoBehaviour
         {
             CityDistrict district = model.Districts[d];
             TextMeshProUGUI label = _labels[d];
-            if (district.IsGhostTown)
+            if (district.Unlocked && district.Population <= 0)
+            {
+                label.text = "";   // nobody lives there (water): no name, never "cleared"
+            }
+            else if (district.IsGhostTown)
             {
                 label.text = $"{district.Name}\n<size=75%>{(MapOnly ? "cleared" : "empty")}</size>";
                 label.color = new Color(0.75f, 0.75f, 0.85f, 0.8f);
