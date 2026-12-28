@@ -4403,12 +4403,19 @@ MonoBehaviour:
   WidenFooterShade: 1
   FooterSlideSeconds: 0.35
   MaxBuyAtOnce: 10000
+  PrestigeColorsFromRoulette: 1
   PrestigeColors:
-  - {r: 1, g: 0.8, b: 0.1, a: 0.85}
-  - {r: 0.75, g: 0.35, b: 1, a: 0.85}
-  - {r: 0.2, g: 0.85, b: 1, a: 0.85}
-  - {r: 1, g: 0.3, b: 0.65, a: 0.85}
-  - {r: 1, g: 0.4, b: 0.1, a: 0.85}
+  - {r: 0.3, g: 0.65, b: 1, a: 1}
+  - {r: 0.75, g: 0.35, b: 1, a: 1}
+  - {r: 1, g: 0.6, b: 0.1, a: 1}
+  - {r: 1, g: 0.2, b: 0.75, a: 1}
+  _prestigeLookVersion: 1
+  RainbowAfterLastColor: 1
+  RainbowSaturation: 0.8
+  RainbowBrightness: 0.4
+  RainbowCover: 0.9
+  RainbowSpeed: 0.25
+  RainbowCopies: 1
   PrestigeInset: 6
   BoldIncreaseNumber: 1
   IncreaseNumberSize: 1.2
@@ -4417,6 +4424,9 @@ MonoBehaviour:
   - {r: 0, g: 0.3, b: 0.05, a: 1}
   - {r: 0.32, g: 0, b: 0.08, a: 1}
   - {r: 0, g: 0, b: 0.3, a: 1}
+  - {r: 0.55, g: 1, b: 0.45, a: 1}
+  - {r: 1, g: 0.92, b: 0.3, a: 1}
+  - {r: 1, g: 1, b: 1, a: 1}
   - {r: 0, g: 0, b: 0, a: 1}
   IncreaseNumberMinContrast: 4.5
   PlainPanelColor: {r: 0.85, g: 0.87, b: 0.83, a: 0}
@@ -4559,7 +4569,7 @@ MonoBehaviour:
   HoldFillColor: {r: 1, g: 0.97, b: 0.45, a: 1}
   HoldEmptyColor: {r: 0.42, g: 0.3, b: 0.05, a: 1}
   HoldBeatScale: 0.15
-  HoldBeatDegrees: 7
+  HoldBeatDegrees: 0
   StopLetterAnimationWhenGolden: 1
   HoldRestScale: 1.1
   HoldRestDegrees: 0
@@ -4568,6 +4578,12 @@ MonoBehaviour:
   DoubleLetterVolume: 1
   DoubleLetterPitch: 1
   DoubleLetterPitchStep: 0.12
+  DoubleLetterPixels: 1
+  DoubleLetterPixelColor: {r: 1, g: 0.85, b: 0.25, a: 1}
+  DoubleLetterPixelSize: 0.1
+  DoubleLetterGrowth: 3
+  DoubleLetterSeconds: 0.6
+  DoubleLetterMostBursts: 3
   floatingTextPrefab: {fileID: 5376762366803414805, guid: 36e9dd598f65d3d4b970b87b887b1e5d, type: 3}
   FloatingTextObject: {fileID: 974391699}
   StreakText: {fileID: 1913444202}
@@ -4609,7 +4625,7 @@ MonoBehaviour:
   LongerStreakPerLevel: 0.05
   StreakFreezeSeconds: 15
   StreakFreezeCooldown: 45
-  _settingsVersion: 1
+  _settingsVersion: 2
   StreakSecondsPerKey: 1
   StreakMaxSeconds: 4
   ShowStreakTimerBar: 1
@@ -35239,6 +35255,7 @@ MonoBehaviour:
   SpotAreaColor: {r: 0.3, g: 0.85, b: 1, a: 0.18}
   CarryAtOnce: 3
   CarryRadius: 3
+  KillsOnlyForOpenUpgrades: 1
 --- !u!1 &1281739011 stripped
 GameObject:
   m_CorrespondingSourceObject: {fileID: 840004606781820054, guid: c0c163fa09183774bb6e521643d00399, type: 3}
@@ -44181,6 +44198,9 @@ MonoBehaviour:
   GasSize: 3
   InfectedSeconds: 1.5
   Pigeons: 1
+  CooldownFromPigeons: 2
+  WaitWhileScreensOpen: 1
+  PigeonCooldownSeconds: 3
   PlacementBattery: 0.15
   LureSize: 5
   LureStepSeconds: 0.3
@@ -44240,6 +44260,8 @@ MonoBehaviour:
   LostColor: {r: 1, g: 0.3, b: 0.25, a: 1}
   KillParticles: {r: 0.85, g: 0.05, b: 0.08, a: 1}
   PoisonParticles: {r: 0.35, g: 1, b: 0.2, a: 1}
+  PigeonKillAnimations: 1
+  PigeonKillSpeed: 1.3
   ParticleCount: 10
   ExplosionSound: {fileID: 8300000, guid: 45f16d72466910c45b7edcce21e49ec8, type: 3}
   RunOverSound: {fileID: 8300000, guid: 0ff1a4e6f51c23e4393cddc37cbcb902, type: 3}
@@ -46826,6 +46848,7 @@ MonoBehaviour:
   CaptchasOn: 1
   MinSeconds: 20
   MaxSeconds: 80
+  CountProtestTime: 1
   FitAboveKeyboard: 1
   KeepPigeonClear: 1
   MinWindowHeight: 560
