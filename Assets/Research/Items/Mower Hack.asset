@@ -21,7 +21,7 @@ MonoBehaviour:
   PaidWithKills: 1
   KillsNeeded: 5
   Prerequisites:
-  - {fileID: 11400000, guid: eedb4ec4bc8bb9f44aa7b5929aebd81c, type: 2}
+  - {fileID: 11400000, guid: ec9d2aa93272e2f4487c0fd83827423a, type: 2}
   Branch: 11
   Effect: 17
   Level: 1
