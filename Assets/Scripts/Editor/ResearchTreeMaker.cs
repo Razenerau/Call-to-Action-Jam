@@ -1141,10 +1141,15 @@ public static class ResearchTreeMaker
             moved++;
         }
         if (moved > 0) made.Add($"{moved} research boxes moved to their place on the rings");
-        if (boxes == 0 && moved == 0) return;
-        Undo.RecordObject(screen.Content, "Add research boxes");
+        // The Content's size and place are always worked out again, even when no box was added or moved (an older
+        // tree kept 80 px too much on the right, which put the ladder off center).
+        Vector2 size = screen.Content.sizeDelta, at = screen.Content.anchoredPosition;
+        Undo.RecordObject(screen.Content, "Lay out research tree");
         LayOutContent(screen.Content);
+        bool resized = screen.Content.sizeDelta != size || screen.Content.anchoredPosition != at;
+        if (boxes == 0 && moved == 0 && !resized) return;
         EditorSceneManager.MarkSceneDirty(screen.gameObject.scene);
+        if (resized && boxes == 0 && moved == 0) made.Add("the research tree centered");
         if (boxes > 0) made.Add($"{boxes} research boxes");
     }
 
