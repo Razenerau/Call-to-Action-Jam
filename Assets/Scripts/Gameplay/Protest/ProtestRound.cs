@@ -205,9 +205,9 @@ public class ProtestRound : MonoBehaviour
     public float LureStepSeconds = 0.3f;
     [Tooltip("Seconds a luring pigeon stays on the ground.")]
     public float LureSeconds = 4f;
-    [Tooltip("On: a pigeon on an empty square pulls one protester next to it onto that square: the one above it " +
-             "first, then left, below, right, then the corners (upper left, lower left, lower right, upper right). " +
-             "Nobody next to it: nothing happens. Off: the old lure (everyone in Lure Size walks toward it).")]
+    [Tooltip("On: besides luring everyone in Lure Size toward it, a pigeon on an empty square pulls one protester next " +
+             "to it straight onto that square: the one above it first, then left, below, right, then the corners (upper " +
+             "left, lower left, lower right, upper right). Off: only the lure.")]
     public bool PullOneNeighbor = true;
     [Tooltip("Seconds the pulled protester takes to step onto the pigeon's square.")]
     public float PullSeconds = 0.3f;
@@ -1840,8 +1840,11 @@ public class ProtestRound : MonoBehaviour
             SetOff(piece);
             if (piece == _tutorialCar) EndTutorialHand();
         }
-        else if (PullOneNeighbor) PullNeighbor(c);
-        else StartLure(c);
+        else
+        {
+            StartLure(c);
+            if (PullOneNeighbor) PullNeighbor(c);
+        }
         return true;
     }
 
@@ -1875,11 +1878,10 @@ public class ProtestRound : MonoBehaviour
         _lures.Add(lure);
     }
 
-    // A pigeon on an empty square: one protester next to it (above, left, below, right, then the corners) steps onto it.
+    // A luring pigeon on an empty square: one protester next to it (above, left, below, right, then the corners)
+    // also steps straight onto its square.
     private void PullNeighbor(Vector2Int c)
     {
-        RectTransform bird = PlaceholderShapes.BuildPigeon(_fxLayer, "Luring Pigeon", _cell * 0.6f, Pos(c) + new Vector2(0f, _cell * 0.8f));
-        bird.DOAnchorPos(Pos(c), 0.15f).SetEase(Ease.OutQuad).SetLink(bird.gameObject);
         Person pulled = null;
         foreach (Vector2Int s in PullOrder)
         {
@@ -1888,16 +1890,15 @@ public class ProtestRound : MonoBehaviour
             Person p = _people[n.x, n.y];
             if (p != null && !p.Dead && p != _dragged) { pulled = p; break; }
         }
-        float stay = 0.3f;
-        if (pulled != null)
+        if (pulled == null) return;
+        int group = _group;
+        float seconds = Mathf.Max(0.05f, PullSeconds);
+        DOVirtual.DelayedCall(0.12f, () =>
         {
-            float seconds = Mathf.Max(0.05f, PullSeconds);
-            DOVirtual.DelayedCall(0.12f, () => { if (!pulled.Dead && _people[c.x, c.y] == null && _pieces[c.x, c.y] == null) MovePerson(pulled, c, seconds); })
-                .SetLink(bird.gameObject);
-            stay += seconds;
-        }
-        bird.DOAnchorPos(Pos(c) + new Vector2(_cell, _cell * 1.5f), 0.35f).SetDelay(stay).SetEase(Ease.InQuad).SetLink(bird.gameObject)
-            .OnComplete(() => Destroy(bird.gameObject));
+            if (_group != group || _state != State.Playing || pulled.Dead || pulled == _dragged) return;
+            if (_people[c.x, c.y] != null || _pieces[c.x, c.y] != null) return;
+            MovePerson(pulled, c, seconds);
+        });
     }
 
     private void FlyAway(Lure l)
@@ -2513,8 +2514,8 @@ public class ProtestRound : MonoBehaviour
         int battery = Mathf.RoundToInt(BatteryPerPlacement * 100f);
         if (_helpKeeps != null)
             _helpKeeps.text = PullOneNeighbor
-                ? "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground pulls a protester next " +
-                  "to it onto that square."
+                ? "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground lures the protesters " +
+                  "around it and pulls one next to it onto its square."
                 : "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground lures " +
                   "the protesters around it.";
         if (_helpUses != null)
