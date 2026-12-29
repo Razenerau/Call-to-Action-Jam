@@ -197,7 +197,7 @@ public class ResearchCompleteWindow : MonoBehaviour
         PickOwed = item.Id;
         if (_title != null) _title.text = TitleText;
         if (_name != null) _name.text = item.Title;
-        if (_description != null) _description.text = item.Description;
+        if (_description != null) _description.text = item.ShownDescription;
         if (_icon != null)
         {
             _icon.sprite = item.Illustration;

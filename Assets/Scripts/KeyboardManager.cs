@@ -113,6 +113,11 @@ public class KeyboardManager : MonoBehaviour
     public TextMeshProUGUI StreakText;
     public Color StreakColor = new Color(0.22f, 1f, 0f, 1f);
     public Color StreakLostColor = new Color(1f, 0.25f, 0.25f, 1f);
+    [Tooltip("Once the streak passes the best streak from before it started, the streak letters glow in a moving " +
+             "rainbow (Streak Text Effects > Rainbow), only when that best was at least Rainbow Best At Least.")]
+    public bool RainbowAfterBestStreak = true;
+    public int RainbowBestAtLeast = 10;
+    private int _bestBeforeStreak = int.MaxValue;   // the best streak when this streak started
     [Tooltip("Correct-key sound pitch at streak 0 and at the max tier (100).")]
     public float MinCorrectPitch = 1f;
     public float MaxCorrectPitch = 2f;
@@ -121,7 +126,7 @@ public class KeyboardManager : MonoBehaviour
     [Tooltip("The laptop wallpaper changing with each streak tier, the white flash between tiers and the frame bursts.")]
     public bool StreakBackgroundEffectsOn = true;
     public StreakBackground.Settings StreakBackgroundEffects = new StreakBackground.Settings();
-    [Tooltip("The streak label's wave and its tier-up copies.")]
+    [Tooltip("The streak label's wave, its tier-up copies and its rainbow after a new best streak.")]
     public StreakTextFx.Settings StreakTextEffects = new StreakTextFx.Settings();
     private readonly TypingStreak _streak = new TypingStreak();
     private StreakTextFx _streakFx;
@@ -443,6 +448,7 @@ public class KeyboardManager : MonoBehaviour
         else _sameInRow = 0;
         _lastRight = TargetLetter;
         bool tierUp = _streak.RegisterCorrect();
+        if (_streak.Count <= 1 || _bestBeforeStreak == int.MaxValue) _bestBeforeStreak = GameStats.BestStreak;   // a new streak
         // The statistics: the streak, how fast, and everything multiplying this key's data.
         GameStats.CorrectKey(_streak.Count, _streak.Multiplier * doubleLetter * Boosts.Data, held);
         if (CanFreeze && !_streak.Frozen && _streak.Count > 0 && _streak.TimeFraction >= 0.999f && Time.time >= _freezeReadyAt)
@@ -1105,7 +1111,11 @@ public class KeyboardManager : MonoBehaviour
         StreakText.transform.DOKill(true);
         StreakText.alpha = 1f;
         StreakText.color = StreakColor;
-        if (_streakFx != null) _streakFx.SetStreak(_streak.Count);
+        if (_streakFx != null)
+        {
+            _streakFx.SetStreak(_streak.Count);
+            _streakFx.Rainbow = RainbowAfterBestStreak && _streak.Count > _bestBeforeStreak && _bestBeforeStreak >= RainbowBestAtLeast;
+        }
 
         if (_streak.Count == 0)
         {
@@ -1130,7 +1140,11 @@ public class KeyboardManager : MonoBehaviour
 
         StreakText.DOKill(true);
         StreakText.transform.DOKill(true);
-        if (_streakFx != null) _streakFx.SetStreak(0);
+        if (_streakFx != null)
+        {
+            _streakFx.SetStreak(0);
+            _streakFx.Rainbow = false;
+        }
         StreakText.text = "Streak lost!";
         StreakText.color = StreakLostColor;
         StreakText.alpha = 1f;

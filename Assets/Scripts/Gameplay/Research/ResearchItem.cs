@@ -81,5 +81,17 @@ public class ResearchItem : ScriptableObject
     // Saved by this name, so keep it when renaming the title.
     public string Id => name;
 
+    // The text shown in the game: for Wide Lure, any "7x7 square instead of 5x5" shows the real lure sizes
+    // (Protest Round > Wide Lure Size and Lure Size).
+    public string ShownDescription
+    {
+        get
+        {
+            if (Effect != ResearchEffect.ProtestLure || string.IsNullOrEmpty(Description)) return Description;
+            return System.Text.RegularExpressions.Regex.Replace(Description, @"\d+x\d+ square instead of \d+x\d+",
+                $"{ProtestRound.WideLureSquare}x{ProtestRound.WideLureSquare} square instead of {ProtestRound.LureSquare}x{ProtestRound.LureSquare}");
+        }
+    }
+
     public BigDouble DataNeeded => (BigDouble)DataAmount * BigDouble.Pow(1024, (long)Unit);
 }

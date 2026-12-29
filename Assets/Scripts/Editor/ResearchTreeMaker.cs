@@ -106,7 +106,7 @@ public static class ResearchTreeMaker
         Row.Bought("Water Pressure I", 8, ResearchEffect.ProtestHydrant, 1, 12, "Hydrant Hack", "Hydrant water reaches 3 squares to each side instead of 2.", null, 3),
 
         // Ring 4: the trash can.
-        Row.Bought("Wide Lure", 7, ResearchEffect.ProtestLure, 1, 14, "Water Pressure I", "A pigeon on the ground lures protesters from a 7x7 square instead of 5x5.", "Fast Pigeons", 4),
+        Row.Bought("Wide Lure", 7, ResearchEffect.ProtestLure, 1, 14, "Water Pressure I", "A pigeon on the ground lures protesters from a 5x5 square instead of 3x3.", "Fast Pigeons", 4),
         Row.Bought("Trash Can Hack", 10, ResearchEffect.ProtestTrashcans, 1, 16, "Wide Lure", "Trash cans come to protests. A pigeon in a trash can lets out toxic gas in a 3x3 square; the poisoned pass it on.", "Trash Can", 4),
         Row.Bought("Water Pressure II", 8, ResearchEffect.ProtestHydrant, 2, 18, "Trash Can Hack", "Hydrant water reaches 4 squares to each side.", null, 4),
 

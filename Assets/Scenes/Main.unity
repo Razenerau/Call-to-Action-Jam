@@ -4592,6 +4592,8 @@ MonoBehaviour:
   StreakText: {fileID: 1913444202}
   StreakColor: {r: 1, g: 1, b: 1, a: 1}
   StreakLostColor: {r: 1, g: 0.25, b: 0.25, a: 1}
+  RainbowAfterBestStreak: 1
+  RainbowBestAtLeast: 10
   MinCorrectPitch: 1
   MaxCorrectPitch: 2
   StreakBackground: {fileID: 1509946727}
@@ -4625,6 +4627,13 @@ MonoBehaviour:
     FifthTierBurstScale: 1.9
     MaxTierBurstScale: 2.6
     BurstStartAlpha: 0.6
+    RainbowSpeed: 0.5
+    RainbowLetterSpread: 0.07
+    RainbowSaturation: 0.75
+    RainbowBrightness: 1
+    GlowSize: 0.45
+    GlowSoftness: 0.8
+    GlowAlpha: 0.8
   LongerStreakPerLevel: 0.05
   StreakFreezeSeconds: 15
   StreakFreezeCooldown: 45
@@ -37194,6 +37203,81 @@ RectTransform:
   m_CorrespondingSourceObject: {fileID: 2181074488726604274, guid: fea4a5b4343c7a74995e6f043dd2308f, type: 3}
   m_PrefabInstance: {fileID: 1344485637}
   m_PrefabAsset: {fileID: 0}
+--- !u!1 &1347257971
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1347257972}
+  - component: {fileID: 1347257974}
+  - component: {fileID: 1347257973}
+  m_Layer: 0
+  m_Name: Tap Cursor
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 0
+--- !u!224 &1347257972
+RectTransform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1347257971}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0, y: 0, z: 0}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 1955891302}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+  m_AnchorMin: {x: 0.5, y: 0.5}
+  m_AnchorMax: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: 250, y: -15}
+  m_SizeDelta: {x: 130, y: 130}
+  m_Pivot: {x: 0.41, y: 0.91}
+--- !u!114 &1347257973
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1347257971}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: fe87c0e1cc204ed48ad3b37840f39efc, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  m_Material: {fileID: 0}
+  m_Color: {r: 1, g: 1, b: 1, a: 1}
+  m_RaycastTarget: 0
+  m_RaycastPadding: {x: 0, y: 0, z: 0, w: 0}
+  m_Maskable: 1
+  m_OnCullStateChanged:
+    m_PersistentCalls:
+      m_Calls: []
+  m_Sprite: {fileID: 21300000, guid: f796f21bfa1518344a4f032acb4918ec, type: 3}
+  m_Type: 0
+  m_PreserveAspect: 1
+  m_FillCenter: 1
+  m_FillMethod: 4
+  m_FillAmount: 1
+  m_FillClockwise: 1
+  m_FillOrigin: 0
+  m_UseSpriteMesh: 0
+  m_PixelsPerUnitMultiplier: 1
+--- !u!222 &1347257974
+CanvasRenderer:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1347257971}
+  m_CullTransparentMesh: 1
 --- !u!1 &1359936715
 GameObject:
   m_ObjectHideFlags: 0
@@ -44223,6 +44307,18 @@ MonoBehaviour:
   MinSecondsBetweenRounds: 45
   MaxSecondsBetweenRounds: 90
   WarningSeconds: 3
+  TapToStartProtest: 1
+  WaitingStealPerSecond: 0.002
+  WaitingMostStolen: 0.25
+  TapPanelText: 'PROTEST IN {area}! -{stolen}
+
+    <size=75%>TAP TO STOP THEM</size>'
+  TapPanelPulse: 0.04
+  TapPanelPulseSpeed: 1.2
+  TapCursorOnFirstProtest: 1
+  TapCursorSprite: {fileID: 21300000, guid: f796f21bfa1518344a4f032acb4918ec, type: 3}
+  TapCursorSeconds: 1.1
+  TapCursorFrom: {x: 50, y: -60}
   BatterySeconds: 30
   SecondsPerBiggerBattery: 5
   SoonerPerDronesLevel: 0.1
@@ -44282,11 +44378,15 @@ MonoBehaviour:
   PigeonCooldownSeconds: 3
   PlacementBattery: 0.15
   LureSize: 3
+  WideLureSize: 5
   LureStepSeconds: 0.3
   LureSeconds: 4
+  PullOneNeighbor: 1
+  PullSeconds: 0.3
   FirstRoundTutorial: 1
   CarTutorial: 1
   ExplainHighlights: 1
+  HighlightsHelpInCarTutorial: 1
   BatteryLevel: 0
   ExtraPigeonLevel: 0
   HydrantsUnlocked: 0
@@ -44348,6 +44448,7 @@ MonoBehaviour:
   SoundVolume: 1
   _warning: {fileID: 1955891302}
   _warningText: {fileID: 2058616687}
+  _tapCursor: {fileID: 1347257973}
   _screen: {fileID: 1887239638}
   _board: {fileID: 1255446503}
   _titleText: {fileID: 553734187}
@@ -44377,7 +44478,7 @@ MonoBehaviour:
   _tutorialHand: {fileID: 1814998031}
   _font: {fileID: 11400000, guid: 86cb7e0ba22dd1a4aa2f1e04ad01ede6, type: 2}
   _settingsVersion: 5
-  _lookVersion: 3
+  _lookVersion: 4
 --- !u!1 &1606861002
 GameObject:
   m_ObjectHideFlags: 0
@@ -46914,6 +47015,10 @@ MonoBehaviour:
   JoystickSize: 320
   JoystickDeadZone: 0.15
   JumpButtonWidth: 0.4
+  WinScreenContinueButton: 1
+  ContinueButtonColor: {r: 0.25, g: 0.75, b: 0.35, a: 1}
+  ContinueTextColor: {r: 0.05, g: 0.08, b: 0.05, a: 1}
+  ContinueButtonSize: {x: 360, y: 100}
   WinScreenSeconds: 2.2
   WinColor: {r: 0.22, g: 1, b: 0.08, a: 1}
   BestRunChanceTimes:
@@ -46972,6 +47077,7 @@ MonoBehaviour:
   - Name: COMMON
     Chance: 43
     Color: {r: 0.85, g: 0.85, b: 0.85, a: 1}
+    Rainbow: 0
     Multiplier: 1.5
     PercentOfCurrent:
     - 5
@@ -46980,6 +47086,7 @@ MonoBehaviour:
   - Name: RARE
     Chance: 35
     Color: {r: 0.3, g: 0.65, b: 1, a: 1}
+    Rainbow: 0
     Multiplier: 2
     PercentOfCurrent: []
     PercentOfTotal:
@@ -46988,13 +47095,15 @@ MonoBehaviour:
   - Name: SPLENDID
     Chance: 15
     Color: {r: 0.75, g: 0.35, b: 1, a: 1}
+    Rainbow: 0
     Multiplier: 2.5
     PercentOfCurrent: []
     PercentOfTotal:
     - 30
   - Name: SPLENDIFEROUS
     Chance: 5
-    Color: {r: 1, g: 0.6, b: 0.1, a: 1}
+    Color: {r: 1, g: 0.2, b: 0.75, a: 1}
+    Rainbow: 0
     Multiplier: 3
     PercentOfCurrent: []
     PercentOfTotal:
@@ -47002,10 +47111,16 @@ MonoBehaviour:
   - Name: QUIRKY
     Chance: 2
     Color: {r: 1, g: 0.2, b: 0.75, a: 1}
+    Rainbow: 1
     Multiplier: 5
     PercentOfCurrent: []
     PercentOfTotal:
     - 100
+  RarityRainbowSpeed: 0.6
+  RarityRainbowSaturation: 0.7
+  RarityRainbowBrightness: 1
+  ShowBonusAmount: 1
+  _raritiesVersion: 1
   RouletteSeconds: 5
   RouletteTiles: 45
   RouletteTileSize: 150
@@ -53085,13 +53200,14 @@ RectTransform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 2058616686}
+  - {fileID: 1347257972}
   m_Father: {fileID: 1597972167}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
   m_AnchorMin: {x: 0.5, y: 1}
   m_AnchorMax: {x: 0.5, y: 1}
-  m_AnchoredPosition: {x: 0, y: -300}
-  m_SizeDelta: {x: 940, y: 200}
-  m_Pivot: {x: 0.5, y: 0.5}
+  m_AnchoredPosition: {x: 0, y: -362.22845}
+  m_SizeDelta: {x: 760, y: 116}
+  m_Pivot: {x: 0.5, y: 0}
 --- !u!114 &1955891303
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -55851,7 +55967,7 @@ MonoBehaviour:
   m_fontSizeBase: 48
   m_fontWeight: 400
   m_enableAutoSizing: 1
-  m_fontSizeMin: 22
+  m_fontSizeMin: 18
   m_fontSizeMax: 48
   m_fontStyle: 1
   m_HorizontalAlignment: 2
@@ -55883,7 +55999,7 @@ MonoBehaviour:
   m_VertexBufferAutoSizeReduction: 0
   m_useMaxVisibleDescender: 1
   m_pageToDisplay: 1
-  m_margin: {x: 36, y: 14, z: 36, w: 14}
+  m_margin: {x: 28, y: 8, z: 28, w: 8}
   m_isUsingLegacyAnimationComponent: 0
   m_isVolumetricText: 0
   m_hasFontAssetChanged: 0

@@ -406,7 +406,7 @@ public class ResearchScreen : MonoBehaviour
             string data = !revealed ? "" : item.PaidWithKills
                 ? $"\nCosts {item.KillsNeeded} protesters killed (you have {tree.KillsToSpend})"
                 : $"\nData to mine: {Adding.FormatBytes(item.DataNeeded, false)}";
-            InfoText.text = (revealed ? item.Description : "Research what comes before it to find out.") + data + bonus + needs;
+            InfoText.text = (revealed ? item.ShownDescription : "Research what comes before it to find out.") + data + bonus + needs;
         }
         if (InfoButton != null && item.Effect == ResearchEffect.GameTakeover && tree.IsDone(item))
         {
