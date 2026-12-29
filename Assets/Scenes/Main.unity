@@ -4407,9 +4407,9 @@ MonoBehaviour:
   PrestigeColors:
   - {r: 0.3, g: 0.65, b: 1, a: 1}
   - {r: 0.75, g: 0.35, b: 1, a: 1}
-  - {r: 1, g: 0.6, b: 0.1, a: 1}
   - {r: 1, g: 0.2, b: 0.75, a: 1}
-  _prestigeLookVersion: 1
+  - {r: 1, g: 0.6, b: 0.1, a: 1}
+  _prestigeLookVersion: 2
   RainbowAfterLastColor: 1
   RainbowSaturation: 0.8
   RainbowBrightness: 0.4
@@ -4419,7 +4419,10 @@ MonoBehaviour:
   PrestigeInset: 6
   BoldIncreaseNumber: 1
   IncreaseNumberSize: 1.2
-  IncreaseNumberColor: {r: 0.05, g: 0.5, b: 0.1, a: 1}
+  IncreaseNumberColor: {r: 0.4, g: 1, b: 0.3, a: 1}
+  DescriptionOutlineWidth: 0.2
+  DescriptionOutlineColor: {r: 0.05, g: 0.05, b: 0.05, a: 1}
+  IncreaseNumberByContrast: 0
   IncreaseNumberColors:
   - {r: 0, g: 0.3, b: 0.05, a: 1}
   - {r: 0.32, g: 0, b: 0.08, a: 1}
@@ -4626,11 +4629,11 @@ MonoBehaviour:
   StreakFreezeSeconds: 15
   StreakFreezeCooldown: 45
   _settingsVersion: 2
-  StreakSecondsPerKey: 1
-  StreakMaxSeconds: 4
+  StreakSecondsPerKey: 1.6
+  StreakMaxSeconds: 6
   ShowStreakTimerBar: 1
   TierDownSound: {fileID: 8300000, guid: f8edb8917c8a89c4fb62132f28bbcb6f, type: 3}
-  SlowDownTierDownSound: 0
+  SlowDownTierDownSound: 1
   TierDownVolume: 1
   _streakTimerBar: {fileID: 1038746557}
   StreakTimerAroundDisplay: 1
@@ -13268,7 +13271,7 @@ MonoBehaviour:
   m_MinValue: 0
   m_MaxValue: 1
   m_WholeNumbers: 0
-  m_Value: 1
+  m_Value: 0.75
   m_OnValueChanged:
     m_PersistentCalls:
       m_Calls: []
@@ -46905,6 +46908,8 @@ MonoBehaviour:
   ControlPressed: {r: 0.22, g: 1, b: 0.08, a: 0.45}
   ArrowKeySize: 190
   ArrowKeyGap: 18
+  BlockDropRotateIcon: 1
+  RotateIconShare: 0.6
   JumpButtonShare: {x: 0.9, y: 0.8}
   JoystickSize: 320
   JoystickDeadZone: 0.15
