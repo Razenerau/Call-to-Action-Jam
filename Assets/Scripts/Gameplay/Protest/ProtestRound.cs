@@ -1060,6 +1060,8 @@ public class ProtestRound : MonoBehaviour
             {
                 _lowBatteryWarned = true;
                 if (BatteryWarningSound != null) SoundManager.PlayClip(BatteryWarningSound, SoundVolume, 1f, WarningChannel);
+
+                // Start red flashing screen
             }
         }
         else
