@@ -201,6 +201,11 @@ public class ProtestRound : MonoBehaviour
     [Tooltip("A pigeon on the ground lures the protesters in this square around it (5: 5x5), before upgrades. " +
              "Nobody dies from it.")]
     public int LureSize = 5;
+    [Tooltip("The lure square with Wide Lure (Research tab), or Lure Level 1 below (5: 5x5).")]
+    public int WideLureSize = 5;
+    // The lure square's size now, and with Wide Lure (the Research tab's text shows them).
+    public static int LureSquare => Instance != null ? Instance.LureReachFor(false) * 2 + 1 : 3;
+    public static int WideLureSquare => Instance != null ? Instance.LureReachFor(true) * 2 + 1 : 5;
     [Tooltip("Seconds between two steps of a lured protester.")]
     public float LureStepSeconds = 0.3f;
     [Tooltip("Seconds a luring pigeon stays on the ground.")]
@@ -229,7 +234,7 @@ public class ProtestRound : MonoBehaviour
     [Range(0, 3)] public int ExtraPigeonLevel;
     [Tooltip("1: unlocked for testing, as if bought in the Research tab (Hydrant Hack, Car Hack...).")]
     [Range(0, 1)] public int HydrantsUnlocked, CarsUnlocked, TrashcansUnlocked, MowersUnlocked, OilTrucksUnlocked;
-    [Tooltip("Level 1: pigeons lure in a 7x7 square.")]
+    [Tooltip("Level 1: pigeons lure in the Wide Lure Size square.")]
     [Range(0, 1)] public int LureLevel;
     [Tooltip("Level 1: oil trucks explode in a 5x5 square.")]
     [Range(0, 1)] public int ExplosionLevel;
@@ -414,7 +419,8 @@ public class ProtestRound : MonoBehaviour
         _ => true
     };
     private float BatteryPerPlacement => Battery >= 11 ? 0f : Mathf.Max(0f, PlacementBattery - 0.01f * Battery);
-    private int LureReach => Mathf.Max(1, (LureSize + (Upgrade(LureLevel, ResearchEffect.ProtestLure, 1) > 0 ? 2 : 0)) / 2);
+    private int LureReach => LureReachFor(Upgrade(LureLevel, ResearchEffect.ProtestLure, 1) > 0);
+    private int LureReachFor(bool wide) => Mathf.Max(1, (wide ? Mathf.Max(LureSize, WideLureSize) : LureSize) / 2);
     private int ExplosionReach => Mathf.Max(0, (ExplosionSize + (Upgrade(ExplosionLevel, ResearchEffect.ProtestExplosion, 1) > 0 ? 2 : 0)) / 2);
     private int GasReach => Mathf.Max(0, (GasSize + (Upgrade(GasLevel, ResearchEffect.ProtestGas, 1) > 0 ? 2 : 0)) / 2);
     private int WaterRange
