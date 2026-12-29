@@ -88,6 +88,21 @@ public class SoundManager : MonoBehaviour
         source.PlayOneShot(clip, Mathf.Clamp01(volume) * EffectsVolume);
     }
 
+    // Plays a clip on a channel from its start and returns the AudioSource, so something on screen can follow where
+    // the sound is (AudioSource.time; PlayOneShot doesn't tell). Null when it can't play.
+    public static AudioSource PlayFollowed(AudioClip clip, float volume, string channel)
+    {
+        if (clip == null || Instance == null) return null;
+        if (!Instance._channels.TryGetValue(channel, out AudioSource source) || source == null)
+            Instance._channels[channel] = source = Instance.AddExtraSource();
+        source.Stop();
+        source.clip = clip;
+        source.pitch = 1f;
+        source.volume = Instance.AudioSource.volume * Mathf.Clamp01(volume) * EffectsVolume;
+        source.Play();
+        return source;
+    }
+
     // Stops what a channel is playing (the battery warning when a protest round ends).
     public static void StopChannel(string channel)
     {

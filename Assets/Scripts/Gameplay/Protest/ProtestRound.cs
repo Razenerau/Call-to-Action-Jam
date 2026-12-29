@@ -319,6 +319,19 @@ public class ProtestRound : MonoBehaviour
     public AudioClip BatteryWarningSound;
     public float SoundVolume = 1f;
 
+    [Header("Low battery flash")]
+    [Tooltip("The protest screen flashes red with every beep of the Battery Warning Sound, until the sound stops.")]
+    public bool RedFlash = true;
+    [Tooltip("Color of the flash. Its alpha is how strong it gets (0.35: the board stays easy to see).")]
+    public Color RedFlashColor = new Color(1f, 0.05f, 0.05f, 0.35f);
+    [Tooltip("Seconds a flash takes to appear, and to fade once its beep is over.")]
+    public float RedFlashIn = 0.05f, RedFlashOut = 0.2f;
+    [Tooltip("When each beep starts (X) and ends (Y), in seconds into the Battery Warning Sound. Measured from the " +
+             "sound by itself when another one is put in, at most 3 a second (faster red flashing can be dangerous for " +
+             "players with photosensitive epilepsy).")]
+    public Vector2[] WarningBeeps = new Vector2[0];
+    [SerializeField, HideInInspector] private AudioClip _beepsFrom;
+
     [Header("Scene parts (made by AI Takeover > Place script-made objects in the scene)")]
     [SerializeField] private RectTransform _warning;
     [SerializeField] private TextMeshProUGUI _warningText;
@@ -350,6 +363,7 @@ public class ProtestRound : MonoBehaviour
     [SerializeField] private TextMeshProUGUI _helpBattery;
     [SerializeField] private Button _helpOk;
     [SerializeField] private RectTransform _tutorialHand;
+    [SerializeField] private Image _redFlash;
     [SerializeField, HideInInspector] private TMP_FontAsset _font;
 
 #if UNITY_EDITOR
@@ -373,6 +387,43 @@ public class ProtestRound : MonoBehaviour
         }
         changed |= UpgradeSettings();
         if (changed) SoundManager.MarkChanged(this);
+        if (BatteryWarningSound != _beepsFrom) UnityEditor.EditorApplication.delayCall += MeasureBeeps;
+    }
+
+    // Finds the beeps in the warning sound: the stretches at least half as loud as its loudest moment.
+    private void MeasureBeeps()
+    {
+        if (this == null || Application.isPlaying || BatteryWarningSound == _beepsFrom) return;
+        var beeps = new List<Vector2>();
+        AudioClip clip = BatteryWarningSound;
+        if (clip != null)
+        {
+            var data = new float[clip.samples * clip.channels];
+            if (!clip.LoadAudioData() || !clip.GetData(data, 0)) return;
+            const float step = 0.01f;
+            int size = Mathf.Max(1, Mathf.RoundToInt(clip.frequency * step)) * clip.channels;
+            var loud = new float[data.Length / size];
+            float loudest = 0f;
+            for (int i = 0; i < loud.Length; i++)
+            {
+                float sum = 0f;
+                for (int j = 0; j < size; j++) sum += data[i * size + j] * data[i * size + j];
+                loud[i] = Mathf.Sqrt(sum / size);
+                loudest = Mathf.Max(loudest, loud[i]);
+            }
+            for (int i = 0; i < loud.Length; i++)
+            {
+                if (loudest <= 0f || loud[i] < loudest * 0.5f) continue;
+                float from = i * step, to = from + step;
+                int last = beeps.Count - 1;
+                // A short dip is still the same beep, and a new flash waits at least a third of a second.
+                if (last >= 0 && (from - beeps[last].y < 0.1f || from - beeps[last].x < 1f / 3f)) beeps[last] = new Vector2(beeps[last].x, to);
+                else beeps.Add(new Vector2(from, to));
+            }
+        }
+        WarningBeeps = beeps.ToArray();
+        _beepsFrom = clip;
+        SoundManager.MarkChanged(this);
     }
 #endif
 
@@ -648,6 +699,7 @@ public class ProtestRound : MonoBehaviour
             case State.Playing:
             case State.Ending: TickRound(dt); break;
         }
+        TickRedFlash();
     }
 
     private void ReadSave()
@@ -1059,7 +1111,10 @@ public class ProtestRound : MonoBehaviour
             if (!_lowBatteryWarned && _fullBattery > 0f && _battery / _fullBattery <= LowBattery && _state == State.Playing)
             {
                 _lowBatteryWarned = true;
-                if (BatteryWarningSound != null) SoundManager.PlayClip(BatteryWarningSound, SoundVolume, 1f, WarningChannel);
+                AudioSource warning = SoundManager.PlayFollowed(BatteryWarningSound, SoundVolume, WarningChannel);
+
+                // Start red flashing screen
+                StartRedFlash(warning);
             }
         }
         else
@@ -1138,6 +1193,42 @@ public class ProtestRound : MonoBehaviour
     }
 
     private const string WarningChannel = "Battery Warning";
+
+    // The red flashing screen: it follows where the warning sound is, so every flash is on a beep. It stops when
+    // the sound does (at its end, or with the round).
+    private AudioSource _flashWith;
+
+    private void StartRedFlash(AudioSource sound)
+    {
+        _flashWith = RedFlash ? sound : null;
+        if (_redFlash != null) _redFlash.transform.SetAsLastSibling();   // over the board; taps go through it
+    }
+
+    private void TickRedFlash()
+    {
+        if (_state != State.Playing && _state != State.Ending) _flashWith = null;
+        if (_redFlash == null) return;
+        float strength = _flashWith != null && _flashWith.isPlaying ? FlashAt(_flashWith.time) : 0f;
+        if (_redFlash.gameObject.activeSelf != strength > 0f) _redFlash.gameObject.SetActive(strength > 0f);
+        if (strength <= 0f) return;
+        Color c = RedFlashColor;
+        c.a *= strength;
+        _redFlash.color = c;
+    }
+
+    // How strong the flash is (0 to 1) at this second of the warning sound.
+    private float FlashAt(float time)
+    {
+        float most = 0f;
+        foreach (Vector2 beep in WarningBeeps)
+        {
+            if (time < beep.x || time > beep.y + RedFlashOut) continue;
+            float up = RedFlashIn > 0f ? Mathf.Clamp01((time - beep.x) / RedFlashIn) : 1f;
+            float down = time <= beep.y || RedFlashOut <= 0f ? 1f : 1f - (time - beep.y) / RedFlashOut;
+            most = Mathf.Max(most, up * down);
+        }
+        return most;
+    }
 
     private void ShowResults()
     {
@@ -2652,6 +2743,15 @@ public class ProtestRound : MonoBehaviour
             PlaceholderShapes.BuildPigeon(_tutorialHand, "Pigeon", 90f, Vector2.zero);
             foreach (Graphic g in _tutorialHand.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
             _tutorialHand.gameObject.SetActive(false);
+        }
+        if (_redFlash == null)
+        {
+            made = true;
+            // The low battery flash: over the whole protest screen, off until the battery gets low.
+            _redFlash = PlaceholderShapes.AddImage(_screen, "Red Flash", PlaceholderShapes.Square, RedFlashColor, Vector2.zero, Vector2.zero);
+            _redFlash.raycastTarget = false;
+            Stretch(_redFlash.rectTransform);
+            _redFlash.gameObject.SetActive(false);
         }
         if (_tapCursor == null && _warning != null)
         {
