@@ -37,7 +37,14 @@ public partial class CaptchaManager
     [Range(0.2f, 0.6f)] public float JumpButtonWidth = 0.4f;
 
     [Header("Win screen (before the roulette)")]
-    [Tooltip("Seconds it shows before the roulette starts by itself (a tap starts it sooner).")]
+    [Tooltip("On: the win screen stays until the player presses CONTINUE. Off: it closes by itself after Win Screen " +
+             "Seconds (a tap anywhere closes it sooner).")]
+    public bool WinScreenContinueButton = true;
+    public Color ContinueButtonColor = new Color(0.25f, 0.75f, 0.35f, 1f);
+    public Color ContinueTextColor = new Color(0.05f, 0.08f, 0.05f, 1f);
+    [Tooltip("Size of the CONTINUE button (canvas units).")]
+    public Vector2 ContinueButtonSize = new Vector2(360f, 100f);
+    [Tooltip("Seconds it shows before the roulette starts by itself (a tap starts it sooner), with no CONTINUE button.")]
     public float WinScreenSeconds = 2.2f;
     public Color WinColor = new Color(0.22f, 1f, 0.08f, 1f);
     [Tooltip("The better the run (lives kept), the rarer the bonus: with a perfect run each rarity's chance (in the " +
@@ -368,7 +375,8 @@ public partial class CaptchaManager
         Image panel = PlaceholderShapes.AddImage(_board, "Win", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.001f), Vector2.zero, Vector2.zero);
         Stretch(panel.rectTransform);
         panel.raycastTarget = true;
-        panel.gameObject.AddComponent<ProtestPointer>().Click = _ => { if (_stage == Stage.Won) StartRoulette(); };
+        if (!WinScreenContinueButton)
+            panel.gameObject.AddComponent<ProtestPointer>().Click = _ => { if (_stage == Stage.Won) StartRoulette(); };
         RectTransform p = panel.rectTransform;
         float h = p.rect.height > 1f ? p.rect.height : 600f;
 
@@ -408,11 +416,35 @@ public partial class CaptchaManager
         line.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.2f);
         line.color = new Color(0.85f, 0.85f, 0.9f, 1f);
 
-        TextMeshProUGUI tap = MakeText(p, "Tap", "TAP TO SPIN FOR YOUR BONUS", 24f, TextAlignmentOptions.Center);
-        tap.rectTransform.sizeDelta = new Vector2(800f, 40f);
-        tap.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.38f);
-        tap.color = WinColor;
-        tap.DOFade(0.3f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetLink(tap.gameObject);
+        if (WinScreenContinueButton)
+        {
+            // CONTINUE: the player goes on to the roulette when ready.
+            Vector2 buttonSize = new Vector2(Mathf.Max(120f, ContinueButtonSize.x), Mathf.Clamp(ContinueButtonSize.y, 50f, Mathf.Max(50f, h * 0.2f)));
+            Image button = PlaceholderShapes.AddImage(p, "Continue", PlaceholderShapes.RoundedSquare, ContinueButtonColor, buttonSize,
+                new Vector2(0f, -h * 0.5f + buttonSize.y / 2f + 12f));
+            if (button.sprite != null && button.sprite.border != Vector4.zero) button.type = Image.Type.Sliced;
+            button.raycastTarget = true;
+            Button press = button.gameObject.AddComponent<Button>();
+            press.onClick.AddListener(() => { if (_stage == Stage.Won) StartRoulette(); });
+            TextMeshProUGUI label = MakeText(button.rectTransform, "Text", "CONTINUE", 40f, TextAlignmentOptions.Center);
+            label.color = ContinueTextColor;
+            label.fontStyle = FontStyles.Bold;
+            label.enableAutoSizing = true;
+            label.fontSizeMin = 18f;
+            label.fontSizeMax = 40f;
+            Stretch(label.rectTransform);
+            button.rectTransform.localScale = Vector3.zero;
+            button.rectTransform.DOScale(1f, 0.3f).SetDelay(0.6f).SetEase(Ease.OutBack).SetLink(button.gameObject);
+            line.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.19f);
+        }
+        else
+        {
+            TextMeshProUGUI tap = MakeText(p, "Tap", "TAP TO SPIN FOR YOUR BONUS", 24f, TextAlignmentOptions.Center);
+            tap.rectTransform.sizeDelta = new Vector2(800f, 40f);
+            tap.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.38f);
+            tap.color = WinColor;
+            tap.DOFade(0.3f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetLink(tap.gameObject);
+        }
 
         for (int i = 0; i < 3; i++) Burst(p, new Vector2(Random.Range(-300f, 300f), h * Random.Range(0.1f, 0.35f)), WinColor, 90f);
         SoundManager.PlaySound(SoundType.UPGRADE);
@@ -420,6 +452,7 @@ public partial class CaptchaManager
 
     private void WinUpdate(float dt)
     {
+        if (WinScreenContinueButton) return;   // waits for CONTINUE
         _winLeft -= dt;
         if (_winLeft <= 0f) StartRoulette();
     }

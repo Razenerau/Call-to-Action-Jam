@@ -109,9 +109,34 @@ public partial class CaptchaManager : MonoBehaviour
         new Rarity { Name = "COMMON", Chance = 43f, Color = new Color(0.85f, 0.85f, 0.85f), Multiplier = 1.5f, PercentOfCurrent = new[] { 5f, 10f }, PercentOfTotal = new float[0] },
         new Rarity { Name = "RARE", Chance = 35f, Color = new Color(0.3f, 0.65f, 1f), Multiplier = 2f, PercentOfCurrent = new float[0], PercentOfTotal = new[] { 15f, 20f } },
         new Rarity { Name = "SPLENDID", Chance = 15f, Color = new Color(0.75f, 0.35f, 1f), Multiplier = 2.5f, PercentOfCurrent = new float[0], PercentOfTotal = new[] { 30f } },
-        new Rarity { Name = "SPLENDIFEROUS", Chance = 5f, Color = new Color(1f, 0.6f, 0.1f), Multiplier = 3f, PercentOfCurrent = new float[0], PercentOfTotal = new[] { 50f } },
-        new Rarity { Name = "QUIRKY", Chance = 2f, Color = new Color(1f, 0.2f, 0.75f), Multiplier = 5f, PercentOfCurrent = new float[0], PercentOfTotal = new[] { 100f } },
+        new Rarity { Name = "SPLENDIFEROUS", Chance = 5f, Color = new Color(1f, 0.2f, 0.75f), Multiplier = 3f, PercentOfCurrent = new float[0], PercentOfTotal = new[] { 50f } },
+        new Rarity { Name = "QUIRKY", Chance = 2f, Color = new Color(1f, 0.2f, 0.75f), Rainbow = true, Multiplier = 5f, PercentOfCurrent = new float[0], PercentOfTotal = new[] { 100f } },
     };
+    [Tooltip("How a rainbow rarity (Rainbow on) moves: rainbows per second, and its saturation and brightness.")]
+    public float RarityRainbowSpeed = 0.6f;
+    [Range(0f, 1f)] public float RarityRainbowSaturation = 0.7f, RarityRainbowBrightness = 1f;
+    [Tooltip("Under a bonus that gives a share of the data (+50% of total data), the amount it adds.")]
+    public bool ShowBonusAmount = true;
+    [SerializeField, HideInInspector] private int _raritiesVersion;
+
+    // v1: SPLENDIFEROUS is pink instead of orange, and QUIRKY a moving rainbow (only where they had the old colors).
+    private bool UpgradeRarities()
+    {
+        if (_raritiesVersion >= 1) return false;
+        _raritiesVersion = 1;
+        if (Rarities == null) return true;
+        foreach (Rarity r in Rarities)
+        {
+            if (r == null) continue;
+            bool orange = Mathf.Abs(r.Color.r - 1f) + Mathf.Abs(r.Color.g - 0.6f) + Mathf.Abs(r.Color.b - 0.1f) < 0.02f;
+            if (r.Name == "SPLENDIFEROUS" && orange) r.Color = new Color(1f, 0.2f, 0.75f, r.Color.a);
+            if (r.Name == "QUIRKY") r.Rainbow = true;
+        }
+        return true;
+    }
+
+    public void RainbowOn(Graphic g) =>
+        RainbowGraphic.Add(g, RarityRainbowSpeed, RarityRainbowSaturation, RarityRainbowBrightness);
 
     [Serializable]
     public class Rarity
@@ -120,6 +145,8 @@ public partial class CaptchaManager : MonoBehaviour
         [Tooltip("Chance in percent (they don't have to add up to 100).")]
         public float Chance;
         public Color Color = Color.white;
+        [Tooltip("A moving rainbow instead of the color (the color still counts where one color is needed).")]
+        public bool Rainbow;
         [Tooltip("Data multiplier bonus of this rarity (0: none).")]
         public float Multiplier;
         [Tooltip("Bonuses that give this percent of the data the player has now.")]
@@ -154,6 +181,7 @@ public partial class CaptchaManager : MonoBehaviour
         changed |= SoundManager.FillClip(ref EatSound, "Assets/SFX/Captchas/Snake Eat.mp3");
         changed |= SoundManager.FillClip(ref DeathSound, "Assets/SFX/Typing/WRONG KEY.mp3");
         changed |= SoundManager.FillClip(ref RouletteTickSound, "Assets/SFX/Typing/Keyboard Tap.mp3");
+        changed |= UpgradeRarities();
         if (changed) SoundManager.MarkChanged(this);
     }
 #endif
@@ -396,6 +424,7 @@ public partial class CaptchaManager : MonoBehaviour
     private void Awake()
     {
         if (Instance == null || Instance == this) Instance = this;
+        UpgradeRarities();
         // Each line stays one line (the text gets smaller instead).
         if (_info != null) _info.enableWordWrapping = false;
         if (_title != null) _title.enableWordWrapping = false;
@@ -974,6 +1003,7 @@ public partial class CaptchaManager : MonoBehaviour
 
     private Bonus _pick;
     private bool _hasPick;
+    private BigDouble _pickGift;   // the data the won bonus adds (a share of the data), worked out when it's shown
 
     // A rarity by its chance, then one of its bonuses (each as likely as the others). False when there's none.
     private bool PickBonus(out Bonus bonus)
@@ -1006,12 +1036,26 @@ public partial class CaptchaManager : MonoBehaviour
         return options;
     }
 
-    private string Describe(Bonus b) =>
-        b.Kind == 0 ? $"{b.Rarity.Name}!\nAll data x{b.Value:0.#} for {MultiplierSeconds:0} s"
-                    : $"{b.Rarity.Name}!\n+{b.Value:0}% of {(b.Kind == 1 ? "your" : "total")} data";
+    private string Describe(Bonus b, BigDouble gift = default)
+    {
+        if (b.Kind == 0) return $"{b.Rarity.Name}!\nAll data x{b.Value:0.#} for {MultiplierSeconds:0} s";
+        string text = $"{b.Rarity.Name}!\n+{b.Value:0}% of {(b.Kind == 1 ? "your" : "total")} data";
+        if (ShowBonusAmount && gift > 0) text += $"\n<size=80%>+{Adding.FormatBytes(gift)} added</size>";
+        return text;
+    }
 
-    // Gives the bonus (on ACCEPT): a multiplier starts now, a share of the data is added now.
-    private void ApplyBonus(Bonus b)
+    // The data a share bonus adds: its percent of the data the player has (kind 1) or of all data mined (kind 2).
+    private static BigDouble GiftOf(Bonus b)
+    {
+        GameManager game = GameManager.instance;
+        if (game == null || b.Kind == 0) return 0;
+        BigDouble basis = b.Kind == 1 ? game.CurrentResourceCount : game.TotalResourceCount;
+        return basis * (b.Value / 100.0);
+    }
+
+    // Gives the bonus (on ACCEPT): a multiplier starts now, a share of the data is added now (the amount shown,
+    // when one was shown).
+    private void ApplyBonus(Bonus b, BigDouble shown = default)
     {
         GameStats.Bonus($"{b.Rarity.Name}: " + (b.Kind == 0 ? $"data x{b.Value:0.#}" : $"+{b.Value:0}% of {(b.Kind == 1 ? "current" : "total")} data"), b.Value);
         if (b.Kind == 0)
@@ -1021,8 +1065,7 @@ public partial class CaptchaManager : MonoBehaviour
         }
         GameManager game = GameManager.instance;
         if (game == null) return;
-        BigDouble basis = b.Kind == 1 ? game.CurrentResourceCount : game.TotalResourceCount;
-        BigDouble gift = basis * (b.Value / 100.0);
+        BigDouble gift = shown > 0 ? shown : GiftOf(b);
         game.CurrentResourceCount += gift;
         game.TotalResourceCount += gift;
         game.RefreshResourceTexts();
@@ -1045,10 +1088,11 @@ public partial class CaptchaManager : MonoBehaviour
         if (!_hasPick || _roulette == null || _rouletteStrip == null)
         {
             // No roulette: the bonus (if there is one) is given straight away.
-            if (_hasPick) ApplyBonus(_pick);
+            BigDouble gift = _hasPick ? GiftOf(_pick) : 0;
+            if (_hasPick) ApplyBonus(_pick, gift);
             _hasPick = false;
             SoundManager.PlaySound(SoundType.UPGRADE);
-            ShowEnd(_pick.Rarity != null ? Describe(_pick).Replace("\n", " ") : "Solved!", _pick.Rarity != null ? _pick.Rarity.Color : Color.white, 3f);
+            ShowEnd(_pick.Rarity != null ? Describe(_pick, gift).Replace("\n", " ") : "Solved!", _pick.Rarity != null ? _pick.Rarity.Color : Color.white, 3f);
             return;
         }
         _stage = Stage.Roulette;
@@ -1058,6 +1102,7 @@ public partial class CaptchaManager : MonoBehaviour
         if (_close != null) _close.gameObject.SetActive(false);
         if (_accept != null) _accept.gameObject.SetActive(false);
         if (_rouletteResult != null) _rouletteResult.text = "";
+        RainbowGraphic.Remove(_rouletteResult);
         UpdateInfo();
 
         // The strip: random bonuses (by their chances), with the won one near the end.
@@ -1106,6 +1151,16 @@ public partial class CaptchaManager : MonoBehaviour
         kind.enableWordWrapping = false;
         kind.rectTransform.sizeDelta = new Vector2(size - 10f, size * 0.14f);
         kind.rectTransform.anchoredPosition = new Vector2(0f, -size * 0.3f);
+        if (b.Rarity.Rainbow)
+        {
+            // The rainbow rarity: its band, icon and value move through the rainbow.
+            RainbowOn(band);
+            RainbowOn(value);
+            Transform icon = rt.Find("Icon");
+            if (icon != null)
+                foreach (Image part in icon.GetComponentsInChildren<Image>(true))
+                    if (part.color != new Color(0.16f, 0.16f, 0.2f, 1f)) RainbowOn(part);
+        }
         return rt;
     }
 
@@ -1188,11 +1243,19 @@ public partial class CaptchaManager : MonoBehaviour
             frame.rectTransform.anchoredPosition = _winnerTile.anchoredPosition;
             frame.transform.SetSiblingIndex(_winnerTile.GetSiblingIndex());
             _winnerTile.SetAsLastSibling();
+            if (_pick.Rarity.Rainbow) RainbowOn(frame);
         }
+        _pickGift = GiftOf(_pick);
         if (_rouletteResult != null)
         {
-            _rouletteResult.text = Describe(_pick);
+            _rouletteResult.text = Describe(_pick, _pickGift);
             _rouletteResult.color = _pick.Rarity.Color;
+            if (_pick.Rarity.Rainbow) RainbowOn(_rouletteResult);
+            else RainbowGraphic.Remove(_rouletteResult);
+            // Three lines with the amount: the text shrinks to fit.
+            _rouletteResult.enableAutoSizing = true;
+            _rouletteResult.fontSizeMax = Mathf.Max(_rouletteResult.fontSizeMax, _rouletteResult.fontSize);
+            _rouletteResult.fontSizeMin = Mathf.Min(_rouletteResult.fontSizeMin, 18f);
         }
         if (_accept != null) _accept.gameObject.SetActive(true);
     }
@@ -1200,8 +1263,9 @@ public partial class CaptchaManager : MonoBehaviour
     private void OnAccept()
     {
         if (!IsOpen || _stage != Stage.Result) return;
-        if (_hasPick) ApplyBonus(_pick);
+        if (_hasPick) ApplyBonus(_pick, _pickGift);
         _hasPick = false;
+        _pickGift = 0;
         SoundManager.PlaySound(SoundType.CORRECT);
         if (_close != null) _close.gameObject.SetActive(true);
         Close();

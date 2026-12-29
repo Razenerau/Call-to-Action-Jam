@@ -39,6 +39,15 @@ public class StreakTextFx : MonoBehaviour
         [Tooltip("How big copies grow at the last tier.")]
         public float MaxTierBurstScale = 2.6f;
         [Range(0f, 1f)] public float BurstStartAlpha = 0.6f;
+
+        [Header("Rainbow (after beating the best streak)")]
+        [Tooltip("Rainbows per second moving across the letters, and how much of the rainbow one letter covers.")]
+        public float RainbowSpeed = 0.5f;
+        public float RainbowLetterSpread = 0.07f;
+        [Range(0f, 1f)] public float RainbowSaturation = 0.75f, RainbowBrightness = 1f;
+        [Tooltip("A soft rainbow glow behind the letters (0: none): how far it spreads and how soft it is.")]
+        [Range(0f, 1f)] public float GlowSize = 0.45f, GlowSoftness = 0.8f;
+        [Range(0f, 1f)] public float GlowAlpha = 0.8f;
     }
 
     public Settings Config = new Settings();
@@ -57,6 +66,19 @@ public class StreakTextFx : MonoBehaviour
     private TMP_Text _text;
     private float _waviness;
     private bool _waving;
+    private bool _rainbow, _glowing;
+
+    // The streak beat the best one: the letters glow in a moving rainbow.
+    public bool Rainbow
+    {
+        get => _rainbow;
+        set
+        {
+            if (_rainbow == value) return;
+            _rainbow = value;
+            if (!value) StopGlow();
+        }
+    }
     private Vector3 _baseScale;
 
     private void Awake()
@@ -73,12 +95,13 @@ public class StreakTextFx : MonoBehaviour
 
     private void LateUpdate()
     {
-        if (_waviness <= 0.001f)
+        bool wave = _waviness > 0.001f;
+        if (!wave && !_rainbow)
         {
             if (_waving)
             {
                 _waving = false;
-                _text.ForceMeshUpdate(); // put the letters back in line
+                _text.ForceMeshUpdate(); // put the letters back in line, in their own color
             }
             return;
         }
@@ -88,23 +111,65 @@ public class StreakTextFx : MonoBehaviour
         TMP_TextInfo info = _text.textInfo;
         float height = MaxWaveHeight * _waviness * _text.fontSize;
         float time = Time.time * WaveSpeed;
+        float hue = Time.unscaledTime * Config.RainbowSpeed;
 
         for (int c = 0; c < info.characterCount; c++)
         {
             TMP_CharacterInfo ch = info.characterInfo[c];
             if (!ch.isVisible) continue;
-
-            float phase = time - c * WaveSpacing;
-            Vector3 offset = new Vector3(Mathf.Cos(phase) * height * 0.25f, Mathf.Sin(phase) * height, 0f);
-
-            Vector3[] vertices = info.meshInfo[ch.materialReferenceIndex].vertices;
             int v = ch.vertexIndex;
-            vertices[v] += offset;
-            vertices[v + 1] += offset;
-            vertices[v + 2] += offset;
-            vertices[v + 3] += offset;
+
+            if (wave)
+            {
+                float phase = time - c * WaveSpacing;
+                Vector3 offset = new Vector3(Mathf.Cos(phase) * height * 0.25f, Mathf.Sin(phase) * height, 0f);
+                Vector3[] vertices = info.meshInfo[ch.materialReferenceIndex].vertices;
+                vertices[v] += offset;
+                vertices[v + 1] += offset;
+                vertices[v + 2] += offset;
+                vertices[v + 3] += offset;
+            }
+            if (_rainbow)
+            {
+                Color32[] colors = info.meshInfo[ch.materialReferenceIndex].colors32;
+                byte a = colors[v].a;
+                Color32 left = RainbowAt(hue - c * Config.RainbowLetterSpread), right = RainbowAt(hue - (c + 0.7f) * Config.RainbowLetterSpread);
+                left.a = right.a = a;
+                colors[v] = colors[v + 1] = left;
+                colors[v + 2] = colors[v + 3] = right;
+            }
         }
-        _text.UpdateVertexData(TMP_VertexDataUpdateFlags.Vertices);
+        _text.UpdateVertexData(_rainbow ? TMP_VertexDataUpdateFlags.Vertices | TMP_VertexDataUpdateFlags.Colors32 : TMP_VertexDataUpdateFlags.Vertices);
+        if (_rainbow) Glow(RainbowAt(hue + 0.5f));
+    }
+
+    private Color RainbowAt(float hue) => Color.HSVToRGB(Mathf.Repeat(hue, 1f), Config.RainbowSaturation, Config.RainbowBrightness);
+
+    // A soft glow behind the letters (the font's underlay), in a color moving through the rainbow.
+    private void Glow(Color color)
+    {
+        if (Config.GlowSize <= 0f || Config.GlowAlpha <= 0f) { StopGlow(); return; }
+        Material m = _text.fontMaterial;   // this label's own copy
+        if (m == null || !m.HasProperty(ShaderUtilities.ID_UnderlayColor)) return;
+        if (!_glowing)
+        {
+            _glowing = true;
+            m.EnableKeyword(ShaderUtilities.Keyword_Underlay);
+            m.SetFloat(ShaderUtilities.ID_UnderlayOffsetX, 0f);
+            m.SetFloat(ShaderUtilities.ID_UnderlayOffsetY, 0f);
+        }
+        m.SetFloat(ShaderUtilities.ID_UnderlayDilate, Config.GlowSize);
+        m.SetFloat(ShaderUtilities.ID_UnderlaySoftness, Config.GlowSoftness);
+        color.a = Config.GlowAlpha;
+        m.SetColor(ShaderUtilities.ID_UnderlayColor, color);
+    }
+
+    private void StopGlow()
+    {
+        if (!_glowing || _text == null) return;
+        _glowing = false;
+        Material m = _text.fontMaterial;
+        if (m != null) m.DisableKeyword(ShaderUtilities.Keyword_Underlay);
     }
 
     // tier: 0 for the first tier (streak 10) up to the last tier.
@@ -191,5 +256,6 @@ public class StreakTextFx : MonoBehaviour
     private void OnDisable()
     {
         StopAllCoroutines();
+        StopGlow();
     }
 }

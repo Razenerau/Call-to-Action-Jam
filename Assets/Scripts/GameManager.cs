@@ -943,7 +943,7 @@ public class GameManager : MonoBehaviour {
 
     [Header("Upgrade prestige")]
     [Tooltip("On: the Upgrade Panel takes the roulette's rarity colors in order, as the roulette after a captcha has " +
-             "them (Captcha Manager > Rarities): gray (the panel as it is) > blue > purple > orange > pink. Off: the " +
+             "them (Captcha Manager > Rarities): gray (the panel as it is) > blue > purple > pink > rainbow. Off: the " +
              "Prestige Colors below.")]
     public bool PrestigeColorsFromRoulette = true;
     [Tooltip("The Upgrade Panel's color after each prestige (level 100, 200, 300...; see Prestige Every on the " +
@@ -968,7 +968,12 @@ public class GameManager : MonoBehaviour {
     {
         if (!RainbowAfterLastColor || tier < 1) return false;
         if (PrestigeColorsFromRoulette && CaptchaManager.Instance != null && CaptchaManager.Instance.Rarities != null)
-            return tier >= CaptchaManager.Instance.Rarities.Length;
+        {
+            CaptchaManager.Rarity[] rarities = CaptchaManager.Instance.Rarities;
+            // A rainbow rarity (QUIRKY) is the rainbow here too: gray > blue > purple > pink > rainbow.
+            if (tier < rarities.Length && rarities[tier] != null && rarities[tier].Rainbow) return true;
+            return tier >= rarities.Length;
+        }
         return tier > (PrestigeColors != null ? PrestigeColors.Length : 0);
     }
 

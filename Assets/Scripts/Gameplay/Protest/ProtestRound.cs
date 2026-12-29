@@ -37,7 +37,11 @@ public class ProtestRound : MonoBehaviour
     public static bool CoversClicker => Instance != null && Instance._state >= State.Playing;
 
     // A round is coming (warning), going on, or showing its results.
-    public static bool Busy => Instance != null && Instance._state != State.Idle;
+    // A round, its results, or (with Tap To Start Protest off) the countdown before it. A protest waiting for its
+    // panel to be tapped isn't busy: the clicker, captchas and research go on while it steals.
+    public static bool Busy => Instance != null && Instance._state != State.Idle && (Instance._state != State.Warning || !Instance.TapToStartProtest);
+    // A protest is waiting above the streak for the player to tap it.
+    public static bool WaitingForTap => Instance != null && Instance._state == State.Warning && Instance.TapToStartProtest;
 
     public static int RoundsPlayed => Instance != null ? Instance._roundsPlayed : 0;
     // Rounds that cleared their area in this run (since the game or the last prestige started).
@@ -53,8 +57,32 @@ public class ProtestRound : MonoBehaviour
     public float FirstRoundDelay = 5f;
     [Tooltip("Seconds of game time between two rounds (a random time between the two).")]
     public float MinSecondsBetweenRounds = 45f, MaxSecondsBetweenRounds = 90f;
-    [Tooltip("Seconds the warning shows over the clicker before the round opens by itself.")]
+    [Tooltip("Seconds the warning shows over the clicker before the round opens by itself (only with Tap To Start " +
+             "Protest off).")]
     public float WarningSeconds = 3f;
+
+    [Header("Protest panel (tap to start)")]
+    [Tooltip("On: a protest doesn't open by itself. Its panel (Protest Warning) shows above the streak with the data it " +
+             "is stealing, and the round starts when the player taps it. Off: the old warning that counts down and opens " +
+             "the round.")]
+    public bool TapToStartProtest = true;
+    [Tooltip("Share of the player's data the waiting protest steals per second until its panel is tapped (0.002: " +
+             "0.2%, the same as one protester in a round). The protesters carry it into the round, so taking them gets " +
+             "it back. It stops while a captcha, the Research tab or an upgrade screen is open.")]
+    public float WaitingStealPerSecond = 0.002f;
+    [Tooltip("A waiting protest never steals more than this share of the data the player had when it broke out " +
+             "(0.25: 25%).")]
+    [Range(0f, 1f)] public float WaitingMostStolen = 0.25f;
+    [Tooltip("The panel's text: {area} is the area's name, {stolen} the data stolen so far.")]
+    [TextArea(2, 4)] public string TapPanelText = "PROTEST IN {area}! -{stolen}\n<size=75%>TAP TO STOP THEM</size>";
+    [Tooltip("How much the panel grows and shrinks to ask for a tap (0.04: 4%), and pulses per second.")]
+    public float TapPanelPulse = 0.04f, TapPanelPulseSpeed = 1.2f;
+    [Tooltip("The first protest: a cursor (Tap Cursor, inside Protest Warning) taps the panel over and over.")]
+    public bool TapCursorOnFirstProtest = true;
+    public Sprite TapCursorSprite;
+    [Tooltip("Seconds of one tap of the cursor, and how far (canvas units) it comes from before tapping.")]
+    public float TapCursorSeconds = 1.1f;
+    public Vector2 TapCursorFrom = new Vector2(50f, -60f);
     [Tooltip("Seconds of battery: the round ends when it's empty.")]
     public float BatterySeconds = 30f;
     [Tooltip("Seconds of battery each Bigger Battery level (Research tab) adds.")]
@@ -177,14 +205,22 @@ public class ProtestRound : MonoBehaviour
     public float LureStepSeconds = 0.3f;
     [Tooltip("Seconds a luring pigeon stays on the ground.")]
     public float LureSeconds = 4f;
+    [Tooltip("On: a pigeon on an empty square pulls one protester next to it onto that square: the one above it " +
+             "first, then left, below, right, then the corners (upper left, lower left, lower right, upper right). " +
+             "Nobody next to it: nothing happens. Off: the old lure (everyone in Lure Size walks toward it).")]
+    public bool PullOneNeighbor = true;
+    [Tooltip("Seconds the pulled protester takes to step onto the pigeon's square.")]
+    public float PullSeconds = 0.3f;
     [Tooltip("The very first round is the same small board every time: 3 protesters, and a hand showing how to drag the " +
              "pigeon onto one of them.")]
     public bool FirstRoundTutorial = true;
     [Tooltip("The first round after cars are unlocked (Car Hack) is a small street with a car and 3 protesters in front " +
              "of it, and a hand showing how to drag the pigeon onto the car.")]
     public bool CarTutorial = true;
-    [Tooltip("The first round starts with a panel explaining the yellow and red highlights.")]
+    [Tooltip("A panel explaining the yellow and red highlights at the start of a round: the car tutorial's round " +
+             "(Highlights Help In Car Tutorial on) or the very first round (off).")]
     public bool ExplainHighlights = true;
+    public bool HighlightsHelpInCarTutorial = true;
 
     [Header("Upgrades: extra levels for testing (the Research tab sells them for protesters killed)")]
     [Tooltip("Each level: placements use 1% less battery. Level 11: no battery at all.")]
@@ -281,6 +317,7 @@ public class ProtestRound : MonoBehaviour
     [Header("Scene parts (made by AI Takeover > Place script-made objects in the scene)")]
     [SerializeField] private RectTransform _warning;
     [SerializeField] private TextMeshProUGUI _warningText;
+    [SerializeField] private Image _tapCursor;
     [SerializeField] private RectTransform _screen;
     [SerializeField] private RectTransform _board;
     [SerializeField] private TextMeshProUGUI _titleText;
@@ -323,6 +360,11 @@ public class ProtestRound : MonoBehaviour
         {
             BloodSplash = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/PreFabs/Blood.prefab");
             changed |= BloodSplash != null;
+        }
+        if (TapCursorSprite == null)
+        {
+            TapCursorSprite = UnityEditor.AssetDatabase.LoadAssetAtPath<Sprite>("Assets/Sprites/windows-cursor-logo-svg-vector.png");
+            changed |= TapCursorSprite != null;
         }
         changed |= UpgradeSettings();
         if (changed) SoundManager.MarkChanged(this);
@@ -429,6 +471,15 @@ public class ProtestRound : MonoBehaviour
     }
 
     private static readonly Vector2Int[] Sides = { Vector2Int.right, Vector2Int.up, Vector2Int.left, Vector2Int.down };
+    // Who a pigeon on an empty square pulls in: above, left, below, right, then the corners counterclockwise.
+    private static readonly Vector2Int[] PullOrder =
+    {
+        new Vector2Int(0, 1), new Vector2Int(-1, 0), new Vector2Int(0, -1), new Vector2Int(1, 0),
+        new Vector2Int(-1, 1), new Vector2Int(-1, -1), new Vector2Int(1, -1), new Vector2Int(1, 1),
+    };
+    private BigDouble _waitStolen, _waitCap;   // stolen by the protest waiting for a tap, and the most it may take
+    private bool _cursorHomeSaved;
+    private Vector2 _cursorHome;
 
     private State _state;
     private int Columns = 8, Rows = 12;   // the board now (Board Sizes)
@@ -550,6 +601,17 @@ public class ProtestRound : MonoBehaviour
         {
             _seeMap.onClick.RemoveListener(SeeMap);
             _seeMap.onClick.AddListener(SeeMap);
+        }
+        if (_warning != null)
+        {
+            if (_warning.TryGetComponent(out Image panel)) panel.raycastTarget = true;
+            Pointer(_warning.gameObject).Click = _ => OnPanelTap();
+        }
+        if (_tapCursor != null)
+        {
+            _tapCursor.raycastTarget = false;
+            if (_tapCursor.sprite == null && TapCursorSprite != null) _tapCursor.sprite = TapCursorSprite;
+            _tapCursor.gameObject.SetActive(false);
         }
         LookAlikeButtons();
         if (_helpOk != null)
@@ -725,14 +787,21 @@ public class ProtestRound : MonoBehaviour
         _districtName = city.Model.Districts[district].Name;
         _warningLeft = Mathf.Max(0f, WarningSeconds);
         _state = State.Warning;
+        _waitStolen = 0;
+        _waitCap = GameManager.instance != null ? GameManager.instance.CurrentResourceCount * WaitingMostStolen : 0;
         if (_warning != null)
         {
             _warning.gameObject.SetActive(true);
             _warning.SetAsLastSibling();
             DOTween.Kill(_warning);
             _warning.localScale = Vector3.one * 0.6f;
-            _warning.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetTarget(_warning);
+            Tween grow = _warning.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetTarget(_warning);
+            // Waiting for a tap: the panel pulses.
+            if (TapToStartProtest && TapPanelPulse > 0f && TapPanelPulseSpeed > 0f)
+                grow.OnComplete(() => _warning.DOScale(1f + TapPanelPulse, 0.5f / TapPanelPulseSpeed).SetEase(Ease.InOutSine)
+                                                .SetLoops(-1, LoopType.Yoyo).SetTarget(_warning));
         }
+        ShowTapCursor(TapToStartProtest && TapCursorOnFirstProtest && _roundsPlayed == 0);
         UpdateWarning();
         return true;
     }
@@ -747,14 +816,77 @@ public class ProtestRound : MonoBehaviour
             if (!hide) _warning.SetAsLastSibling();
         }
         if (hide) return;
+        if (TapToStartProtest)
+        {
+            StealWhileWaiting(dt);
+            UpdateWarning();
+            return;
+        }
         _warningLeft -= dt;
         UpdateWarning();
         if (_warningLeft <= 0f) BeginRound();
     }
 
+    // The protest steals while it waits for a tap (not while a captcha or a screen is up, or the game is paused).
+    private void StealWhileWaiting(float dt)
+    {
+        GameManager game = GameManager.instance;
+        if (game == null || WaitingStealPerSecond <= 0f || !SceneTimer.timerIsRunning || !CanStartNow()) return;
+        BigDouble take = game.CurrentResourceCount * (WaitingStealPerSecond * dt);
+        if (WaitingMostStolen < 1f && _waitStolen + take > _waitCap) take = _waitCap - _waitStolen;
+        if (take <= 0) return;
+        game.CurrentResourceCount -= take;
+        game.RefreshResourceUI();
+        _waitStolen += take;
+        GameStats.DataStolen(take.ToDouble());
+    }
+
+    // The panel was tapped: the round starts (not over a captcha, a research pick or an open screen).
+    private void OnPanelTap()
+    {
+        if (_state != State.Warning || !TapToStartProtest || ScreenOpen || !CanStartNow()) return;
+        BeginRound();
+    }
+
+    // The first protest: a cursor taps the panel over and over.
+    private void ShowTapCursor(bool show)
+    {
+        if (_tapCursor == null) return;
+        RectTransform rt = _tapCursor.rectTransform;
+        DOTween.Kill(rt);
+        _tapCursor.gameObject.SetActive(show);
+        if (!_cursorHomeSaved)
+        {
+            _cursorHomeSaved = true;
+            _cursorHome = rt.anchoredPosition;
+        }
+        rt.anchoredPosition = _cursorHome;
+        rt.localScale = Vector3.one;
+        if (!show) return;
+        if (_tapCursor.sprite == null && TapCursorSprite != null) _tapCursor.sprite = TapCursorSprite;
+        rt.SetAsLastSibling();
+        float t = Mathf.Max(0.4f, TapCursorSeconds);
+        DOTween.Sequence()
+            .AppendCallback(() => { rt.anchoredPosition = _cursorHome + TapCursorFrom; rt.localScale = Vector3.one; })
+            .Append(rt.DOAnchorPos(_cursorHome, t * 0.4f).SetEase(Ease.OutQuad))
+            .Append(rt.DOScale(0.82f, t * 0.1f))
+            .Append(rt.DOScale(1f, t * 0.15f))
+            .AppendInterval(t * 0.35f)
+            .SetLoops(-1)
+            .SetTarget(rt)
+            .SetLink(rt.gameObject);
+    }
+
     private void UpdateWarning()
     {
         if (_warningText == null) return;
+        if (TapToStartProtest)
+        {
+            string stolen = Adding.FormatBytes(_waitStolen > 0 ? _waitStolen : 0);
+            _warningText.text = (TapPanelText ?? "").Replace("\\n", "\n")
+                .Replace("{area}", (_districtName ?? "").ToUpperInvariant()).Replace("{stolen}", stolen);
+            return;
+        }
         int seconds = Mathf.Max(1, Mathf.CeilToInt(_warningLeft));
         _warningText.text = $"PROTEST IN {_districtName.ToUpperInvariant()}!\n<size=70%>Get your pigeons ready: {seconds}</size>";
     }
@@ -775,7 +907,7 @@ public class ProtestRound : MonoBehaviour
     public string DevState => _state switch
     {
         State.Idle => _wait >= 0f ? $"Next in {Mathf.CeilToInt(_wait)} s ({_roundsPlayed} played)" : $"Waiting for protests ({_roundsPlayed} played)",
-        State.Warning => "Warning",
+        State.Warning => TapToStartProtest ? $"Waiting for a tap, {Adding.FormatBytes(_waitStolen)} stolen" : "Warning",
         State.Results => "Results",
         _ => $"{_killed}/{_total} taken, battery {Mathf.CeilToInt(_battery)} s"
     };
@@ -786,7 +918,13 @@ public class ProtestRound : MonoBehaviour
 
     private void BeginRound()
     {
-        if (_warning != null) _warning.gameObject.SetActive(false);
+        ShowTapCursor(false);
+        if (_warning != null)
+        {
+            DOTween.Kill(_warning);
+            _warning.localScale = Vector3.one;
+            _warning.gameObject.SetActive(false);
+        }
         CityManager city = CityManager.Instance;
         if (city != null && city.View != null && city.View.IsOpen) city.View.Close();
         if (GameManager.instance != null) GameManager.instance.CloseUpgradeScreens();
@@ -819,6 +957,18 @@ public class ProtestRound : MonoBehaviour
         _group = 1000000 + _roundsPlayed;
 
         BuildBoard();
+        // What the protest stole while it waited: the protesters carry it, and it counts as stolen this round.
+        if (_waitStolen > 0)
+        {
+            int alive = Alive;
+            if (alive > 0)
+            {
+                BigDouble each = _waitStolen * (1.0 / alive);
+                foreach (Person p in _allPeople) if (!p.Dead) p.Stolen += each;
+            }
+            _stolen += _waitStolen;
+            _waitStolen = 0;
+        }
         _needed = NeededToClear();
         _goodSquareTimer = 0f;
         LayOutNextToBoard();
@@ -836,7 +986,8 @@ public class ProtestRound : MonoBehaviour
         // The first round: what the highlights mean, then (the tutorial) how to put a pigeon into the car.
         _helpShowing = false;
         if (_help != null) _help.gameObject.SetActive(false);
-        if (ExplainHighlights && _roundsPlayed == 0) ShowHelp();
+        bool explain = ExplainHighlights && (HighlightsHelpInCarTutorial ? _tutorial == Tutorial.Car : _roundsPlayed == 0);
+        if (explain) ShowHelp();
         else StartTutorialHand();
     }
 
@@ -1689,6 +1840,7 @@ public class ProtestRound : MonoBehaviour
             SetOff(piece);
             if (piece == _tutorialCar) EndTutorialHand();
         }
+        else if (PullOneNeighbor) PullNeighbor(c);
         else StartLure(c);
         return true;
     }
@@ -1721,6 +1873,31 @@ public class ProtestRound : MonoBehaviour
                 lure.Tiles.Add(tile.gameObject);
             }
         _lures.Add(lure);
+    }
+
+    // A pigeon on an empty square: one protester next to it (above, left, below, right, then the corners) steps onto it.
+    private void PullNeighbor(Vector2Int c)
+    {
+        RectTransform bird = PlaceholderShapes.BuildPigeon(_fxLayer, "Luring Pigeon", _cell * 0.6f, Pos(c) + new Vector2(0f, _cell * 0.8f));
+        bird.DOAnchorPos(Pos(c), 0.15f).SetEase(Ease.OutQuad).SetLink(bird.gameObject);
+        Person pulled = null;
+        foreach (Vector2Int s in PullOrder)
+        {
+            Vector2Int n = c + s;
+            if (!Inside(n)) continue;
+            Person p = _people[n.x, n.y];
+            if (p != null && !p.Dead && p != _dragged) { pulled = p; break; }
+        }
+        float stay = 0.3f;
+        if (pulled != null)
+        {
+            float seconds = Mathf.Max(0.05f, PullSeconds);
+            DOVirtual.DelayedCall(0.12f, () => { if (!pulled.Dead && _people[c.x, c.y] == null && _pieces[c.x, c.y] == null) MovePerson(pulled, c, seconds); })
+                .SetLink(bird.gameObject);
+            stay += seconds;
+        }
+        bird.DOAnchorPos(Pos(c) + new Vector2(_cell, _cell * 1.5f), 0.35f).SetDelay(stay).SetEase(Ease.InQuad).SetLink(bird.gameObject)
+            .OnComplete(() => Destroy(bird.gameObject));
     }
 
     private void FlyAway(Lure l)
@@ -2335,8 +2512,11 @@ public class ProtestRound : MonoBehaviour
         _helpShowing = true;
         int battery = Mathf.RoundToInt(BatteryPerPlacement * 100f);
         if (_helpKeeps != null)
-            _helpKeeps.text = "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground lures " +
-                              "the protesters around it.";
+            _helpKeeps.text = PullOneNeighbor
+                ? "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground pulls a protester next " +
+                  "to it onto that square."
+                : "<b>Yellow:</b> reuse the drone after a cooldown. Placing drone on the ground lures " +
+                  "the protesters around it.";
         if (_helpUses != null)
             _helpUses.text = "<b>Red:</b> the drone is used up until the next protest."; // Put it into a car, lawn mower, oil " +
                              //"truck, hydrant or trash can (unlocked in the Research tab) to set it off.";
@@ -2466,6 +2646,20 @@ public class ProtestRound : MonoBehaviour
             foreach (Graphic g in _tutorialHand.GetComponentsInChildren<Graphic>(true)) g.raycastTarget = false;
             _tutorialHand.gameObject.SetActive(false);
         }
+        if (_tapCursor == null && _warning != null)
+        {
+            made = true;
+            // The first protest's cursor: its fingertip (the pivot) on the panel's lower right.
+            _tapCursor = PlaceholderShapes.AddImage(_warning, "Tap Cursor", TapCursorSprite != null ? TapCursorSprite : PlaceholderShapes.Circle,
+                Color.white, new Vector2(130f, 130f), Vector2.zero);
+            _tapCursor.raycastTarget = false;
+            _tapCursor.preserveAspect = true;
+            RectTransform rt = _tapCursor.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.41f, 0.91f);
+            rt.anchoredPosition = new Vector2(250f, -15f);
+            _tapCursor.gameObject.SetActive(false);
+        }
         made |= FixLooks();
         return made;
     }
@@ -2473,15 +2667,37 @@ public class ProtestRound : MonoBehaviour
     // Fixes to how the screen looks, for a Protest Round saved in the scene before them: round corners that don't
     // stretch, and texts that shrink to fit on one line instead of wrapping. True when anything changed.
     [SerializeField, HideInInspector] private int _lookVersion;
-    private const int LookVersion = 3;
+    private const int LookVersion = 4;
     private bool FixLooks()
     {
         if (_lookVersion >= LookVersion) return false;
         if (_lookVersion < 1) FixLooks1();
         if (_lookVersion < 2) FixLooks2();
         if (_lookVersion < 3 && _titleText != null) _titleText.fontSizeMin = Mathf.Min(_titleText.fontSizeMin, 16f);   // long area names
+        if (_lookVersion < 4) PlaceWarningAboveStreak();
         _lookVersion = LookVersion;
         return true;
+    }
+
+    // The protest panel waits for a tap now: a smaller panel just above the streak panel (Canvas > Streak).
+    private void PlaceWarningAboveStreak()
+    {
+        if (_warning == null) return;
+        KeyboardManager keys = KeyboardManager.Instance != null ? KeyboardManager.Instance : FindObjectOfType<KeyboardManager>(true);
+        var streak = keys != null && keys.StreakText != null ? keys.StreakText.rectTransform.parent as RectTransform : null;
+        // The streak panel's top edge, measured from the top of the screen (both are top-anchored on the full canvas).
+        float top = -370f;
+        if (streak != null && streak.anchorMin.y > 0.999f && streak.anchorMax.y > 0.999f)
+            top = streak.anchoredPosition.y + streak.sizeDelta.y * (1f - streak.pivot.y);
+        _warning.anchorMin = _warning.anchorMax = new Vector2(0.5f, 1f);
+        _warning.pivot = new Vector2(0.5f, 0f);
+        _warning.sizeDelta = new Vector2(760f, 116f);
+        _warning.anchoredPosition = new Vector2(0f, top + 8f);
+        if (_warningText != null)
+        {
+            _warningText.margin = new Vector4(28f, 8f, 28f, 8f);
+            _warningText.fontSizeMin = Mathf.Min(_warningText.fontSizeMin, 18f);
+        }
     }
 
     private void FixLooks1()
