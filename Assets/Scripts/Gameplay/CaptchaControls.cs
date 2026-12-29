@@ -42,8 +42,17 @@ public partial class CaptchaManager
     public bool WinScreenContinueButton = true;
     public Color ContinueButtonColor = new Color(0.25f, 0.75f, 0.35f, 1f);
     public Color ContinueTextColor = new Color(0.05f, 0.08f, 0.05f, 1f);
-    [Tooltip("Size of the CONTINUE button (canvas units).")]
+    [Tooltip("Size of the CONTINUE button when the win screen is made (then it's the one in the scene: Captcha " +
+             "Window > Win Screen > Continue).")]
     public Vector2 ContinueButtonSize = new Vector2(360f, 100f);
+    [Tooltip("A star for a life not kept. A star kept keeps its color from the scene.")]
+    public Color WinStarOffColor = new Color(0.3f, 0.3f, 0.32f, 1f);
+
+    [Header("Win screen (parts in the scene: Captcha Window > Win Screen)")]
+    [SerializeField] private RectTransform _winScreen;
+    [SerializeField] private TextMeshProUGUI _winTitle, _winHuman, _winOdds, _winTap;
+    [SerializeField] private Image[] _winStars;
+    [SerializeField] private Button _winContinue;
     [Tooltip("Seconds it shows before the roulette starts by itself (a tap starts it sooner), with no CONTINUE button.")]
     public float WinScreenSeconds = 2.2f;
     public Color WinColor = new Color(0.22f, 1f, 0.08f, 1f);
@@ -362,6 +371,9 @@ public partial class CaptchaManager
         return all > 0f ? rare / all * 100f : 0f;
     }
 
+    // The win screen (Captcha Window > Win Screen in the scene): CAPTCHA SOLVED!, the stars for the lives kept, the
+    // odds, and CONTINUE. Only the stars lit and the odds change with each captcha; where, how big and what color
+    // everything is stays as set in the scene.
     private void ShowWin()
     {
         _stage = Stage.Won;
@@ -371,83 +383,166 @@ public partial class CaptchaManager
         if (_close != null) _close.gameObject.SetActive(false);
         _winLeft = Mathf.Max(0.3f, WinScreenSeconds);
         UpdateInfo();
+        if (_winScreen == null) AddMissingParts();
+        if (_winScreen == null) { StartRoulette(); return; }
+        SaveWinLooks();
 
-        Image panel = PlaceholderShapes.AddImage(_board, "Win", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.001f), Vector2.zero, Vector2.zero);
-        Stretch(panel.rectTransform);
-        panel.raycastTarget = true;
-        if (!WinScreenContinueButton)
-            panel.gameObject.AddComponent<ProtestPointer>().Click = _ => { if (_stage == Stage.Won) StartRoulette(); };
-        RectTransform p = panel.rectTransform;
-        float h = p.rect.height > 1f ? p.rect.height : 600f;
-
-        TextMeshProUGUI big = MakeText(p, "Solved", "CAPTCHA SOLVED!", 72f, TextAlignmentOptions.Center);
-        big.color = WinColor;
-        big.fontStyle = FontStyles.Bold;
-        big.enableWordWrapping = false;
-        big.rectTransform.sizeDelta = new Vector2(800f, 100f);
-        big.rectTransform.anchoredPosition = new Vector2(0f, h * 0.28f);
-        big.rectTransform.localScale = Vector3.one * 0.3f;
-        big.rectTransform.DOScale(1f, 0.35f).SetEase(Ease.OutBack).SetLink(big.gameObject);
-
-        TextMeshProUGUI human = MakeText(p, "Human", "You're human. Probably.", 30f, TextAlignmentOptions.Center);
-        human.rectTransform.sizeDelta = new Vector2(800f, 50f);
-        human.rectTransform.anchoredPosition = new Vector2(0f, h * 0.17f);
+        _winScreen.gameObject.SetActive(true);
+        _winScreen.SetAsLastSibling();
+        if (_winTitle != null)
+        {
+            RectTransform title = _winTitle.rectTransform;
+            DOTween.Kill(title);
+            title.localScale = _winTitleScale * 0.3f;
+            title.DOScale(_winTitleScale, 0.35f).SetEase(Ease.OutBack).SetTarget(title).SetLink(title.gameObject);
+        }
 
         // Stars for the lives kept, popping in one after the other.
+        if (_winStars != null)
+            for (int i = 0; i < _winStars.Length; i++)
+            {
+                Image s = _winStars[i];
+                if (s == null) continue;
+                bool on = i < _stars;
+                Color lit = i < _winStarColors.Length ? _winStarColors[i] : s.color;
+                s.color = on ? lit : WinStarOffColor;
+                RectTransform rt = s.rectTransform;
+                Vector3 scale = i < _winStarScales.Length ? _winStarScales[i] : Vector3.one;
+                DOTween.Kill(rt);
+                rt.localScale = Vector3.zero;
+                rt.DOScale(scale, 0.3f).SetDelay(0.25f + i * 0.18f).SetEase(Ease.OutBack).SetTarget(rt).SetLink(rt.gameObject);
+                var parent = rt.parent as RectTransform;
+                if (on && parent != null)
+                    DOVirtual.DelayedCall(0.3f + i * 0.18f, () => { if (s != null) Burst(parent, rt.anchoredPosition, lit, Mathf.Max(60f, rt.rect.width)); })
+                        .SetLink(s.gameObject);
+            }
+
+        if (_winOdds != null)
+        {
+            string odds = _stars >= 3 ? "Perfect! Much better odds of a rare bonus." :
+                          _stars == 2 ? "Better odds of a rare bonus." :
+                          StartLives > 1 ? "Keep more lives next time for rarer bonuses." : "Be quicker next time for rarer bonuses.";
+            _winOdds.text = $"{odds}\n<size=80%>Rare or better: {RareOrBetter():0}%</size>";
+        }
+
+        if (_winContinue != null)
+        {
+            _winContinue.gameObject.SetActive(WinScreenContinueButton);
+            if (WinScreenContinueButton)
+            {
+                var rt = (RectTransform)_winContinue.transform;
+                DOTween.Kill(rt);
+                rt.localScale = Vector3.zero;
+                rt.DOScale(_winContinueScale, 0.3f).SetDelay(0.6f).SetEase(Ease.OutBack).SetTarget(rt).SetLink(rt.gameObject);
+            }
+        }
+        if (_winTap != null)
+        {
+            _winTap.gameObject.SetActive(!WinScreenContinueButton);
+            DOTween.Kill(_winTap);
+            _winTap.alpha = 1f;
+            if (!WinScreenContinueButton) _winTap.DOFade(0.3f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetTarget(_winTap).SetLink(_winTap.gameObject);
+        }
+        if (_winScreen.TryGetComponent(out Image back)) back.raycastTarget = true;   // the board under it doesn't get the taps
+
+        float h = _winScreen.rect.height > 1f ? _winScreen.rect.height : 600f;
+        for (int i = 0; i < 3; i++) Burst(_winScreen, new Vector2(Random.Range(-300f, 300f), h * Random.Range(0.1f, 0.35f)), WinColor, 90f);
+        SoundManager.PlaySound(SoundType.UPGRADE);
+    }
+
+    // The scene's own sizes and star colors, kept the first time the screen shows (the pop-in animations start from them).
+    private bool _winLooksSaved;
+    private Vector3 _winTitleScale = Vector3.one, _winContinueScale = Vector3.one;
+    private Color[] _winStarColors = new Color[0];
+    private Vector3[] _winStarScales = new Vector3[0];
+
+    private void SaveWinLooks()
+    {
+        if (_winLooksSaved) return;
+        _winLooksSaved = true;
+        if (_winTitle != null) _winTitleScale = _winTitle.rectTransform.localScale;
+        if (_winContinue != null) _winContinueScale = _winContinue.transform.localScale;
+        int count = _winStars != null ? _winStars.Length : 0;
+        _winStarColors = new Color[count];
+        _winStarScales = new Vector3[count];
+        for (int i = 0; i < count; i++)
+        {
+            _winStarColors[i] = _winStars[i] != null ? _winStars[i].color : Color.white;
+            _winStarScales[i] = _winStars[i] != null ? _winStars[i].rectTransform.localScale : Vector3.one;
+        }
+    }
+
+    private void HideWinScreen()
+    {
+        if (_winScreen != null) _winScreen.gameObject.SetActive(false);
+    }
+
+    private void OnWinContinue()
+    {
+        if (_stage == Stage.Won) StartRoulette();
+    }
+
+    // Makes the win screen in the scene (Captcha Window > Win Screen), hidden, where it isn't yet. Running it again
+    // leaves one that's there alone. True when it made it.
+    private bool AddWinScreen()
+    {
+        if (_winScreen != null || _window == null || _board == null) return false;
+        Image back = PlaceholderShapes.AddImage(_window, "Win Screen", PlaceholderShapes.Square, new Color(0f, 0f, 0f, 0.001f), Vector2.zero, Vector2.zero);
+        back.raycastTarget = true;
+        _winScreen = back.rectTransform;
+        _winScreen.anchorMin = _board.anchorMin;
+        _winScreen.anchorMax = _board.anchorMax;
+        _winScreen.offsetMin = _board.offsetMin;
+        _winScreen.offsetMax = _board.offsetMax;
+        _winScreen.SetSiblingIndex(_board.GetSiblingIndex() + 1);
+
+        TextMeshProUGUI Line(string name, string text, float size, float heightShare, Vector2 box)
+        {
+            TextMeshProUGUI t = MakeText(_winScreen, name, text, size, TextAlignmentOptions.Center);
+            RectTransform rt = t.rectTransform;
+            rt.anchorMin = rt.anchorMax = new Vector2(0.5f, heightShare);
+            rt.sizeDelta = box;
+            rt.anchoredPosition = Vector2.zero;
+            return t;
+        }
+        _winTitle = Line("Solved", "CAPTCHA SOLVED!", 72f, 0.78f, new Vector2(800f, 100f));
+        _winTitle.color = WinColor;
+        _winTitle.fontStyle = FontStyles.Bold;
+        _winTitle.enableWordWrapping = false;
+        _winHuman = Line("Human", "You're human. Probably.", 30f, 0.67f, new Vector2(800f, 50f));
+
+        RectTransform stars = NewRect(_winScreen, "Stars");
+        stars.anchorMin = stars.anchorMax = new Vector2(0.5f, 0.5f);
+        stars.sizeDelta = new Vector2(420f, 130f);
         Sprite star = PlaceholderShapes.PixelArt("Captcha Star", StarArt);
-        float size = Mathf.Min(120f, h * 0.18f);
+        _winStars = new Image[3];
         for (int i = 0; i < 3; i++)
         {
-            bool on = i < _stars;
-            Image s = PlaceholderShapes.AddImage(p, "Star " + (i + 1), star, on ? new Color(1f, 0.85f, 0.2f, 1f) : new Color(0.3f, 0.3f, 0.32f, 1f),
-                Vector2.one * size, new Vector2((i - 1) * size * 1.25f, 0f));
-            s.raycastTarget = false;
-            s.rectTransform.localScale = Vector3.zero;
-            s.rectTransform.DOScale(1f, 0.3f).SetDelay(0.25f + i * 0.18f).SetEase(Ease.OutBack).SetLink(s.gameObject);
-            if (on) DOVirtual.DelayedCall(0.3f + i * 0.18f, () => { if (s != null) Burst(p, s.rectTransform.anchoredPosition, new Color(1f, 0.85f, 0.2f, 1f), size); })
-                .SetLink(s.gameObject);
+            _winStars[i] = PlaceholderShapes.AddImage(stars, "Star " + (i + 1), star, new Color(1f, 0.85f, 0.2f, 1f), Vector2.one * 110f, new Vector2((i - 1) * 140f, 0f));
+            _winStars[i].raycastTarget = false;
         }
 
-        string odds = _stars >= 3 ? "Perfect! Much better odds of a rare bonus." :
-                      _stars == 2 ? "Better odds of a rare bonus." :
-                      StartLives > 1 ? "Keep more lives next time for rarer bonuses." : "Be quicker next time for rarer bonuses.";
-        TextMeshProUGUI line = MakeText(p, "Odds", $"{odds}\n<size=80%>Rare or better: {RareOrBetter():0}%</size>", 28f, TextAlignmentOptions.Center);
-        line.rectTransform.sizeDelta = new Vector2(820f, 100f);
-        line.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.2f);
-        line.color = new Color(0.85f, 0.85f, 0.9f, 1f);
+        _winOdds = Line("Odds", "Better odds of a rare bonus.\n<size=80%>Rare or better: 50%</size>", 28f, 0.31f, new Vector2(820f, 100f));
+        _winOdds.color = new Color(0.85f, 0.85f, 0.9f, 1f);
+        _winTap = Line("Tap", "TAP TO SPIN FOR YOUR BONUS", 24f, 0.12f, new Vector2(800f, 40f));
+        _winTap.color = WinColor;
+        _winTap.gameObject.SetActive(false);
 
-        if (WinScreenContinueButton)
-        {
-            // CONTINUE: the player goes on to the roulette when ready.
-            Vector2 buttonSize = new Vector2(Mathf.Max(120f, ContinueButtonSize.x), Mathf.Clamp(ContinueButtonSize.y, 50f, Mathf.Max(50f, h * 0.2f)));
-            Image button = PlaceholderShapes.AddImage(p, "Continue", PlaceholderShapes.RoundedSquare, ContinueButtonColor, buttonSize,
-                new Vector2(0f, -h * 0.5f + buttonSize.y / 2f + 12f));
-            if (button.sprite != null && button.sprite.border != Vector4.zero) button.type = Image.Type.Sliced;
-            button.raycastTarget = true;
-            Button press = button.gameObject.AddComponent<Button>();
-            press.onClick.AddListener(() => { if (_stage == Stage.Won) StartRoulette(); });
-            TextMeshProUGUI label = MakeText(button.rectTransform, "Text", "CONTINUE", 40f, TextAlignmentOptions.Center);
-            label.color = ContinueTextColor;
-            label.fontStyle = FontStyles.Bold;
-            label.enableAutoSizing = true;
-            label.fontSizeMin = 18f;
-            label.fontSizeMax = 40f;
-            Stretch(label.rectTransform);
-            button.rectTransform.localScale = Vector3.zero;
-            button.rectTransform.DOScale(1f, 0.3f).SetDelay(0.6f).SetEase(Ease.OutBack).SetLink(button.gameObject);
-            line.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.19f);
-        }
-        else
-        {
-            TextMeshProUGUI tap = MakeText(p, "Tap", "TAP TO SPIN FOR YOUR BONUS", 24f, TextAlignmentOptions.Center);
-            tap.rectTransform.sizeDelta = new Vector2(800f, 40f);
-            tap.rectTransform.anchoredPosition = new Vector2(0f, -h * 0.38f);
-            tap.color = WinColor;
-            tap.DOFade(0.3f, 0.5f).SetLoops(-1, LoopType.Yoyo).SetLink(tap.gameObject);
-        }
-
-        for (int i = 0; i < 3; i++) Burst(p, new Vector2(Random.Range(-300f, 300f), h * Random.Range(0.1f, 0.35f)), WinColor, 90f);
-        SoundManager.PlaySound(SoundType.UPGRADE);
+        Image button = PlaceholderShapes.AddImage(_winScreen, "Continue", PlaceholderShapes.RoundedSquare, ContinueButtonColor, ContinueButtonSize, Vector2.zero);
+        if (button.sprite != null && button.sprite.border != Vector4.zero) button.type = Image.Type.Sliced;
+        button.raycastTarget = true;
+        RectTransform b = button.rectTransform;
+        b.anchorMin = b.anchorMax = new Vector2(0.5f, 0f);
+        b.pivot = new Vector2(0.5f, 0f);
+        b.anchoredPosition = new Vector2(0f, 12f);
+        _winContinue = button.gameObject.AddComponent<Button>();
+        TextMeshProUGUI label = MakeText(b, "Text", "CONTINUE", 40f, TextAlignmentOptions.Center);
+        label.color = ContinueTextColor;
+        label.fontStyle = FontStyles.Bold;
+        label.fontSizeMin = 18f;
+        Stretch(label.rectTransform);
+        _winScreen.gameObject.SetActive(false);
+        return true;
     }
 
     private void WinUpdate(float dt)

@@ -414,6 +414,7 @@ public partial class CaptchaManager : MonoBehaviour
             _accept.gameObject.SetActive(false);
             _roulette.gameObject.SetActive(false);
         }
+        made |= AddWinScreen();
         return made;
     }
 
@@ -434,6 +435,15 @@ public partial class CaptchaManager : MonoBehaviour
         if (_roulette != null) _roulette.gameObject.SetActive(false);
         if (_checkbox != null) _checkbox.onClick.AddListener(OnCheckbox);
         if (_accept != null) _accept.onClick.AddListener(OnAccept);
+        if (_winContinue != null) _winContinue.onClick.AddListener(OnWinContinue);
+        if (_winScreen != null)
+        {
+            // A tap anywhere on it goes on too, when there's no CONTINUE button.
+            ProtestPointer tap = _winScreen.GetComponent<ProtestPointer>();
+            if (tap == null) tap = _winScreen.gameObject.AddComponent<ProtestPointer>();
+            tap.Click = _ => { if (!WinScreenContinueButton) OnWinContinue(); };
+        }
+        HideWinScreen();
         if (_close != null) _close.onClick.AddListener(() => Finish(false));
         if (_window != null) _window.gameObject.SetActive(false);
         if (_bonusLabel != null) _bonusLabel.text = "";
@@ -731,6 +741,7 @@ public partial class CaptchaManager : MonoBehaviour
 
     private void Close()
     {
+        HideWinScreen();
         _game = Game.None;
         _ending = false;
         _hasPick = false;
@@ -1084,6 +1095,7 @@ public partial class CaptchaManager : MonoBehaviour
 
     private void StartRoulette()
     {
+        HideWinScreen();
         _hasPick = PickBonus(out _pick);
         if (!_hasPick || _roulette == null || _rouletteStrip == null)
         {
