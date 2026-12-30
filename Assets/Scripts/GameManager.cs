@@ -310,6 +310,7 @@ public class GameManager : MonoBehaviour {
 
     private void Update()
     {
+        UpdatePixelLook();
         SlideFooter();
         WidenFooterShades();
         FitUpgradeLists();
@@ -941,6 +942,15 @@ public class GameManager : MonoBehaviour {
     [Tooltip("Buy Max buys at most this many at once.")]
     public int MaxBuyAtOnce = 10000;
 
+    [Header("Pixel look (shows in a browser build, not in the editor)")]
+    [Tooltip("The whole game, every screen and window, is drawn with fewer, bigger pixels that the browser scales up " +
+             "sharp, for a chunky retro pixel look.")]
+    public bool PixelLookOn = true;
+    [Tooltip("How many of the layout's units (the 1080 x 1920 design the screens are made in) one pixel covers. " +
+             "2: 540 pixels across, small texts (upgrade descriptions, the leaderboard) still read well. 3 and up: " +
+             "chunkier, the smallest texts get hard to read. 1: no pixel look.")]
+    [Range(1f, 6f)] public float PixelSize = 2f;
+
     [Header("Upgrade prestige")]
     [Tooltip("On: the Upgrade Panel takes the roulette's rarity colors in order, as the roulette after a captcha has " +
              "them (Captcha Manager > Rarities): gray (the panel as it is) > blue > purple > pink > rainbow. Off: the " +
@@ -1074,6 +1084,18 @@ public class GameManager : MonoBehaviour {
         for (int i = 0; i < a.Length; i++)
             if (Mathf.Abs(a[i].r - b[i].r) + Mathf.Abs(a[i].g - b[i].g) + Mathf.Abs(a[i].b - b[i].b) + Mathf.Abs(a[i].a - b[i].a) > 0.01f) return false;
         return true;
+    }
+
+    // Sends the pixel look's settings to the page when they change (also while playing in a browser build).
+    private UnityEngine.UI.CanvasScaler _pixelScaler;
+    private void UpdatePixelLook()
+    {
+        if (_pixelScaler == null && MainGameCanvas != null)
+        {
+            Canvas canvas = MainGameCanvas.GetComponentInParent<Canvas>(true);
+            if (canvas != null) _pixelScaler = canvas.rootCanvas.GetComponent<UnityEngine.UI.CanvasScaler>();
+        }
+        PixelLook.Apply(PixelLookOn, PixelSize, _pixelScaler);
     }
 
 #if UNITY_EDITOR

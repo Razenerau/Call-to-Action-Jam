@@ -202,6 +202,7 @@ public class KeyboardManager : MonoBehaviour
     {
         get
         {
+            if (MobileKeyboard.Typing) return true;   // the phone's own keyboard is typing in a field
             var events = UnityEngine.EventSystems.EventSystem.current;
             GameObject selected = events != null ? events.currentSelectedGameObject : null;
             return selected != null && selected.TryGetComponent(out TMP_InputField field) && field.isFocused;
