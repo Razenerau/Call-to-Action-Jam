@@ -226,7 +226,7 @@ GameObject:
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
-  m_IsActive: 1
+  m_IsActive: 0
 --- !u!224 &5644953523364148415
 RectTransform:
   m_ObjectHideFlags: 0
@@ -349,7 +349,7 @@ MonoBehaviour:
   m_OnCullStateChanged:
     m_PersistentCalls:
       m_Calls: []
-  m_Sprite: {fileID: 21300000, guid: aa50822f1d3804548b41cb0b2dfcba86, type: 3}
+  m_Sprite: {fileID: 21300000, guid: 74c0ab8cc7cc10941becc12944039050, type: 3}
   m_Type: 0
   m_PreserveAspect: 0
   m_FillCenter: 1
@@ -1110,13 +1110,7 @@ MonoBehaviour:
   UpgradeCostText: {fileID: 7693518724168746482}
   UpgradeButtonLevelText: {fileID: 6389519707028689194}
   ResourceUpgrade: {fileID: 0}
-  CardPicture: {fileID: 0}
-  PrestigePanelArea:
-    serializedVersion: 2
-    x: 0.46218488
-    y: 0.11764706
-    width: 0.4789916
-    height: 0.74509805
+  CardPicture: {fileID: 5729388162336578782}
   PanelOwnColor: {r: 0.48235294, g: 0.5019608, b: 0.47058824, a: 1}
   DescriptionPanel: {fileID: 0}
 --- !u!1 &8002628796022312485

@@ -952,7 +952,57 @@ public class GameManager : MonoBehaviour {
     [Range(1f, 6f)] public float PixelSize = 2f;
 
     [Header("Upgrade prestige")]
-    [Tooltip("On: the Upgrade Panel takes the roulette's rarity colors in order, as the roulette after a captcha has " +
+    [Tooltip("The Upgrade Panel's picture at each prestige: the first before any prestige, the second from the first " +
+             "prestige (level 100; see Prestige Every on the upgrade), and so on. Past the last one, the last one " +
+             "stays. The pictures show in their own colors. Empty: one picture that changes color (Prestige Colors).")]
+    public PrestigeDesign[] PrestigeDesigns;
+
+    [System.Serializable]
+    public class PrestigeDesign
+    {
+        public string Name;
+        [Tooltip("The picture. More than one: an animation, played in this order over and over.")]
+        public Sprite[] Frames;
+        [Tooltip("Pictures per second, when there's more than one.")]
+        public float FramesPerSecond = 12f;
+        [Tooltip("A moving rainbow behind the picture, which shows through its transparent parts.")]
+        public bool RainbowBehind;
+        [Tooltip("The picture's color behind the description, and behind the title: each text keeps its own color, or " +
+                 "turns black or white where that reads better.")]
+        public Color DescriptionBack = Color.white, TitleBack = Color.white;
+        [Tooltip("Color of the confetti and the \"PRESTIGE\" text when an upgrade gets this picture.")]
+        public Color EffectColor = Color.white;
+    }
+
+    // The design at this prestige tier (0: before the first prestige), or null without any.
+    public PrestigeDesign DesignAt(int tier)
+    {
+        if (PrestigeDesigns == null || PrestigeDesigns.Length == 0) return null;
+        PrestigeDesign design = PrestigeDesigns[Mathf.Clamp(tier, 0, PrestigeDesigns.Length - 1)];
+        return design != null && design.Frames != null && design.Frames.Length > 0 && design.Frames[0] != null ? design : null;
+    }
+
+    [Tooltip("The rainbow behind a picture (Rainbow Behind): its saturation and brightness, how fast it moves " +
+             "(rainbows per second) and how many rainbows fit across the panel.")]
+    [Range(0f, 1f)] public float GlowSaturation = 0.85f, GlowBrightness = 1f;
+    public float GlowSpeed = 0.4f, GlowCopies = 1f;
+    private Texture2D _glow;
+    private float _glowS, _glowV;
+
+    public Texture2D GlowTexture
+    {
+        get
+        {
+            if (_glow == null) _glow = NewRainbowTexture("Prestige Glow");
+            else if (Mathf.Approximately(_glowS, GlowSaturation) && Mathf.Approximately(_glowV, GlowBrightness)) return _glow;
+            _glowS = GlowSaturation;
+            _glowV = GlowBrightness;
+            PaintRainbow(_glow, _glowS, _glowV);
+            return _glow;
+        }
+    }
+
+    [Tooltip("Only without Prestige Designs. On: the Upgrade Panel takes the roulette's rarity colors in order, as the roulette after a captcha has " +
              "them (Captcha Manager > Rarities): gray (the panel as it is) > blue > purple > pink > rainbow. Off: the " +
              "Prestige Colors below.")]
     public bool PrestigeColorsFromRoulette = true;
@@ -993,14 +1043,21 @@ public class GameManager : MonoBehaviour {
         get
         {
             if (_rainbow != null) return _rainbow;
-            const int width = 128;
-            _rainbow = new Texture2D(width, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = "Prestige Rainbow" };
-            var pixels = new Color[width];
-            for (int i = 0; i < width; i++) pixels[i] = RainbowAt(i / (float)width);
-            _rainbow.SetPixels(pixels);
-            _rainbow.Apply(false);
+            _rainbow = NewRainbowTexture("Prestige Rainbow");
+            PaintRainbow(_rainbow, RainbowSaturation, RainbowBrightness);
             return _rainbow;
         }
+    }
+
+    private static Texture2D NewRainbowTexture(string name) =>
+        new Texture2D(128, 1, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Repeat, filterMode = FilterMode.Bilinear, name = name };
+
+    private static void PaintRainbow(Texture2D texture, float saturation, float brightness)
+    {
+        var pixels = new Color[texture.width];
+        for (int i = 0; i < pixels.Length; i++) pixels[i] = Color.HSVToRGB(i / (float)pixels.Length, saturation, brightness);
+        texture.SetPixels(pixels);
+        texture.Apply(false);
     }
 
     public Color RainbowAt(float hue) => Color.HSVToRGB(Mathf.Repeat(hue, 1f), RainbowSaturation, RainbowBrightness);

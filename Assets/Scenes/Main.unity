@@ -4480,6 +4480,72 @@ MonoBehaviour:
   MaxBuyAtOnce: 10000
   PixelLookOn: 1
   PixelSize: 2
+  PrestigeDesigns:
+  - Name: Prestige 1
+    Frames:
+    - {fileID: 21300000, guid: 74c0ab8cc7cc10941becc12944039050, type: 3}
+    FramesPerSecond: 12
+    RainbowBehind: 0
+    DescriptionBack: {r: 0.48235294, g: 0.5019608, b: 0.47058824, a: 1}
+    TitleBack: {r: 0.41568628, g: 0.43529412, b: 0.40784314, a: 1}
+    EffectColor: {r: 0.74509805, g: 0.76862746, b: 0.7294118, a: 1}
+  - Name: Prestige 2
+    Frames:
+    - {fileID: 21300000, guid: 813b81bdf43ffe24280d986a0a36822e, type: 3}
+    FramesPerSecond: 12
+    RainbowBehind: 0
+    DescriptionBack: {r: 1, g: 1, b: 1, a: 1}
+    TitleBack: {r: 0.8392157, g: 0.8392157, b: 0.8392157, a: 1}
+    EffectColor: {r: 0.29803923, g: 0.6509804, b: 1, a: 1}
+  - Name: Prestige 3
+    Frames:
+    - {fileID: 21300000, guid: 3e8aaaf038f84b34296b2699aeb73158, type: 3}
+    FramesPerSecond: 12
+    RainbowBehind: 0
+    DescriptionBack: {r: 1, g: 1, b: 1, a: 1}
+    TitleBack: {r: 0.8392157, g: 0.8392157, b: 0.8392157, a: 1}
+    EffectColor: {r: 0.7490196, g: 0.34901962, b: 1, a: 1}
+  - Name: Prestige 4
+    Frames:
+    - {fileID: 21300000, guid: fb7fa2f0fcbd5dc47b9b8055d8bd15bd, type: 3}
+    FramesPerSecond: 12
+    RainbowBehind: 0
+    DescriptionBack: {r: 1, g: 1, b: 1, a: 1}
+    TitleBack: {r: 0.8392157, g: 0.8392157, b: 0.8392157, a: 1}
+    EffectColor: {r: 1, g: 0.2, b: 0.7490196, a: 1}
+  - Name: Prestige 5
+    Frames:
+    - {fileID: -498061030, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: 633647309, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -622557499, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -432240638, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -608467509, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: 867470531, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: 1877434153, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -123773314, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -64259280, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -1825803642, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -1983071921, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -553566893, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -1417208159, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    - {fileID: -2031640973, guid: 37a20e3768158b843b4b41329288c513, type: 3}
+    FramesPerSecond: 12
+    RainbowBehind: 0
+    DescriptionBack: {r: 0.9098039, g: 0.9098039, b: 0.9098039, a: 1}
+    TitleBack: {r: 0.23529412, g: 0.23529412, b: 0.23529412, a: 1}
+    EffectColor: {r: 1, g: 0.6, b: 0.101960786, a: 1}
+  - Name: Prestige 6
+    Frames:
+    - {fileID: 21300000, guid: 94f54f7f105a56d49b02cbbeffbcb767, type: 3}
+    FramesPerSecond: 12
+    RainbowBehind: 1
+    DescriptionBack: {r: 0.9098039, g: 0.9098039, b: 0.9098039, a: 1}
+    TitleBack: {r: 0.1882353, g: 0.1882353, b: 0.1882353, a: 1}
+    EffectColor: {r: 1, g: 1, b: 1, a: 1}
+  GlowSaturation: 0.85
+  GlowBrightness: 1
+  GlowSpeed: 0.4
+  GlowCopies: 1
   PrestigeColorsFromRoulette: 1
   PrestigeColors:
   - {r: 0.3, g: 0.65, b: 1, a: 1}
