@@ -259,6 +259,8 @@ public class KeyboardManager : MonoBehaviour
 
     // The streak right now (saved with the game).
     public int StreakCount => _streak.Count;
+    // The tier it has reached: 0 to 5, or -1 before the first (the music follows it).
+    public int StreakTier => _streak.TierIndex;
 
     // The timer settings and how many tiers the Typing Streak and Longer Streak research allow.
     private void ApplyStreakSettings()
