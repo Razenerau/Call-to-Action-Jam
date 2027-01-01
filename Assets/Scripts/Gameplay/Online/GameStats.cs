@@ -309,6 +309,20 @@ public static class GameStats
         PlayerPrefs.SetString(RecordsKey, JsonUtility.ToJson(_records));
     }
 
+    // The records as text, to go with the online save, and back (with the player they belong to).
+    public static string Export() => JsonUtility.ToJson(R);
+
+    public static void Import(string records, string playerId, string playerName)
+    {
+        try { _records = string.IsNullOrEmpty(records) ? null : JsonUtility.FromJson<Records>(records); }
+        catch (Exception) { _records = null; }
+        if (_records == null) _records = new Records();
+        PlayerPrefs.SetString(RecordsKey, JsonUtility.ToJson(_records));
+        if (!string.IsNullOrEmpty(playerId)) PlayerPrefs.SetString(PlayerKey, playerId);
+        PlayerPrefs.SetString(NameKey, playerName ?? "");
+        PlayerPrefs.Save();
+    }
+
     // Erase Progress: the records start over too (the leaderboard keeps the best ever sent).
     // The player id and username stay.
     public static void ResetProgress()

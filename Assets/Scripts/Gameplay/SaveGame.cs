@@ -148,9 +148,22 @@ public static class SaveGame
         _read = false;
     }
 
+    // The save as it's written ("" when there is none), for its online copy (OnlineSave).
+    public static string RawJson => PlayerPrefs.GetString(Key, "");
+
+    // Puts progress from online in place of this browser's. The old one is kept aside, in case it's ever needed.
+    public static void Replace(string json)
+    {
+        if (PlayerPrefs.HasKey(Key)) PlayerPrefs.SetString(Key + ".Replaced", PlayerPrefs.GetString(Key));
+        PlayerPrefs.SetString(Key, json);
+        PlayerPrefs.Save();
+        _read = false;
+    }
+
     public static void Delete()
     {
         PlayerPrefs.DeleteKey(Key);
+        OnlineSave.Forget();
         WelcomeBackBonus.Forget();
         PlayerPrefs.Save();
         _loaded = null;

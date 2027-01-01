@@ -407,6 +407,8 @@ public class DevPanel : MonoBehaviour
 
         Section("SAVE");
         Buttons("Saved progress", null, ("SAVE NOW", () => SaveGame.Save()), ("ERASE + RESTART", EraseAndRestart));
+        Buttons("Save code", () => OnlineSave.DevState, ("OFFER", () => { Close(); OnlineSave.DevAsk(false); }),
+            ("REMINDER", () => { Close(); OnlineSave.DevAsk(true); }));
     }
 
     private void SetPerSecond(BigDouble target)
