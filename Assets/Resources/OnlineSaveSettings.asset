@@ -13,9 +13,9 @@ MonoBehaviour:
   m_Name: OnlineSaveSettings
   m_EditorClassIdentifier: 
   OnlineSaves: 1
-  EmailRecovery: 1
-  ProjectUrl: 
-  PublishableKey: 
+  EmailRecovery: 0
+  ProjectUrl: https://ladshflvurlxqcxiqypa.supabase.co
+  PublishableKey: sb_publishable_0NwCODOV5XwseIncnryYYQ_db3JCGJS
   OfferAtTypingStreak: 2
   ReminderMinutes:
   - 10

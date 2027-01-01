@@ -8,8 +8,8 @@ public class OnlineSaveSettings : ScriptableObject
     [Tooltip("Save codes and email recovery. Untick it for a CrazyGames build (that site doesn't allow email logins): " +
              "nothing of it shows then, and the game only saves in the browser, as before.")]
     public bool OnlineSaves = true;
-    [Tooltip("The ADD EMAIL and USE MY EMAIL buttons. Untick it until the project can send emails to players (see Tools/OnlineSave/README.md).")]
-    public bool EmailRecovery = true;
+    [Tooltip("The ADD EMAIL and USE MY EMAIL buttons. Tick it once the project can send emails to players (see Tools/OnlineSave/README.md).")]
+    public bool EmailRecovery = false;
 
     [Header("The Supabase project")]
     [Tooltip("The Project URL, like https://abcdefgh.supabase.co")]

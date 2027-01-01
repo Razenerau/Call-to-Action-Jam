@@ -5,13 +5,16 @@ The code, or an email if they add one, brings their progress back in any browser
 
 ## Setting up the Supabase project
 
+Done for the "AI Takeover" project on 2027-01-01. Only needed again for a new project.
+
 1. Supabase > SQL Editor: paste `setup.sql` and run it. Running it again is safe and keeps every save.
 2. Supabase > Connect: copy the Project URL and the Publishable key (`sb_publishable_...`) into
-   `Assets/Resources/OnlineSaveSettings.asset` in Unity. Never use a secret key: everyone can read what's in a browser game.
+   `Assets/Resources/OnlineSaveSettings.asset` in Unity. `check.sql` tests the setup and keeps nothing. Never use a secret key: everyone can read what's in a browser game.
 
 ## Emails
 
-Supabase's own email service only sends to members of the project's team, 2 an hour. For real players:
+**Email Recovery** in OnlineSaveSettings is off until this is done. Supabase's own email service only sends to members of
+the project's team, 2 an hour, and on the free plan its texts can't be changed to show the code. To turn emails on:
 
 1. Make an account with an email service (Supabase lists Resend, Brevo, Postmark and others).
 2. Supabase > Authentication > Emails > SMTP Settings: fill in what that service gives you.
@@ -21,9 +24,8 @@ Supabase's own email service only sends to members of the project's team, 2 an h
        <p>Type this code in the game: <b>{{ .Token }}</b></p>
        <p>If you didn't ask for it, ignore this email.</p>
 
-4. The limit is then 30 emails an hour. Raise it under Authentication > Rate Limits if more players add an email.
-
-Until that's done, untick **Email Recovery** in OnlineSaveSettings before publishing. The save codes work without it.
+4. Tick **Email Recovery** in OnlineSaveSettings and make a new build.
+5. The limit is then 30 emails an hour. Raise it under Authentication > Rate Limits if more players add an email.
 
 ## CrazyGames
 
