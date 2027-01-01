@@ -403,6 +403,7 @@ public class DevPanel : MonoBehaviour
         Section("BOOSTS");
         Buttons("Start a boost", null, ("SPEED", () => Boosts.Activate(BoostType.Speed)), ("TAP KILL", () => Boosts.Activate(BoostType.TapToKill)),
             ("DATA x2", () => Boosts.Activate(BoostType.DataMultiplier)), ("KILL x3", () => Boosts.Activate(BoostType.KillMultiplier)));
+        Buttons("Welcome back bonus", null, ("START", WelcomeBackBonus.Give));
 
         Section("SAVE");
         Buttons("Saved progress", null, ("SAVE NOW", () => SaveGame.Save()), ("ERASE + RESTART", EraseAndRestart));

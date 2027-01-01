@@ -151,6 +151,7 @@ public static class SaveGame
     public static void Delete()
     {
         PlayerPrefs.DeleteKey(Key);
+        WelcomeBackBonus.Forget();
         PlayerPrefs.Save();
         _loaded = null;
         _read = true;
