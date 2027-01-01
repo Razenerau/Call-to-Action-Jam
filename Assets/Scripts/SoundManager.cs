@@ -17,15 +17,9 @@ public class SoundManager : MonoBehaviour
     public AudioSource AudioSource;
     //public AudioSource RocketAudioSource;
     [SerializeField] private AudioClip[] _soundList;
-    [Tooltip("The music of each screen. A slot left empty: the main melody goes on.")]
-    public MusicManager.Settings Music = new MusicManager.Settings();
     void Awake()
     {
-        if (Instance == null)
-        {
-            Instance = this;
-            MusicManager.Create(this);
-        }
+        if (Instance == null) { Instance = this; }
         else { Destroy(gameObject); }
     }
 

@@ -42,7 +42,7 @@ public static class Boosts
 
     public static float Speed => IsActive(BoostType.Speed) ? SpeedFactor : 1f;
     // Times the permanent bonus from the prestiges done (Takeover, see GamePrestige).
-    public static double Data => (IsActive(BoostType.DataMultiplier) ? DataFactor : 1.0) * Captcha * GamePrestige.DataBonus;
+    public static double Data => (IsActive(BoostType.DataMultiplier) ? DataFactor : 1.0) * AllData * GamePrestige.DataBonus;
     public static double Kill => IsActive(BoostType.KillMultiplier) ? KillFactor : 1.0;
 
     // A captcha's data multiplier: all data mined is multiplied by it for a while. A bigger one replaces it.
@@ -58,7 +58,10 @@ public static class Boosts
         _captchaEnds = Time.time + seconds;
     }
 
-    // New game or new scene: nothing carries over.
+    // The multipliers on all data mined, the data from kills included: a captcha's and the welcome back bonus.
+    public static double AllData => Captcha * WelcomeBackBonus.Factor;
+
+    // New game or new scene: nothing carries over (the welcome back bonus does, it's saved).
     public static void Clear()
     {
         for (int i = 0; i < Ends.Length; i++) Ends[i] = 0f;

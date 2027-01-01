@@ -93,7 +93,12 @@ public class GhostTownAmbience : MonoBehaviour
         bool want = Config.Enabled && InGhostTown && HasTracks();
         _mix = Mathf.MoveTowards(_mix, want ? 1f : 0f, dt / Mathf.Max(0.05f, Config.FadeSeconds));
 
-        FadeMusic(1f - _mix);
+        AudioSource music = FindMusic();
+        if (music != null)
+        {
+            if (_musicVolume < 0f) _musicVolume = music.volume;
+            music.volume = _musicVolume * (1f - _mix);
+        }
 
         if (_mix <= 0f)
         {
@@ -103,20 +108,6 @@ public class GhostTownAmbience : MonoBehaviour
         EnsureSources();
         UpdateBase(dt);
         UpdateLayers(dt);
-    }
-
-    private void FadeMusic(float level)
-    {
-        MusicManager manager = MusicManager.Instance;
-        if (manager != null && (Config.Music == null || Config.Music == manager.Main))
-        {
-            manager.Duck = level;   // whichever track is playing
-            return;
-        }
-        AudioSource music = FindMusic();
-        if (music == null) return;
-        if (_musicVolume < 0f) _musicVolume = music.volume;
-        music.volume = _musicVolume * level;
     }
 
     private bool HasTracks()
