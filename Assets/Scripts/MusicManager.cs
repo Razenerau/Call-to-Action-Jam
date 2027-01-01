@@ -52,7 +52,7 @@ public class MusicManager : MonoBehaviour
 
         [Header("Captchas (empty: the music goes on)")]
         public Track Snake = new Track();
-        public Track FlappyBird = new Track();
+        [FormerlySerializedAs("FlappyBird")] public Track CircuitFlapper = new Track();
         [Tooltip("Galaga.")]
         public Track BugSwarm = new Track();
         // Was Block Drop's slot: a track put there before is kept.
@@ -242,7 +242,7 @@ public class MusicManager : MonoBehaviour
         switch (game)
         {
             case 0: return Config.Snake;
-            case 1: return Config.FlappyBird;
+            case 1: return Config.CircuitFlapper;
             case 2: return Config.BrickBounce;
             case 3: return Config.RooftopPigeon;
             case 4: return Config.BugSwarm;

@@ -4,11 +4,12 @@ using BreakInfinity;
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
+using UnityEngine.Serialization;
 using UnityEngine.UI;
 using Random = UnityEngine.Random;
 
 // Captchas: while the player types in the clicker, every 20 to 80 seconds a captcha pops up over the laptop
-// screen. First it asks "I'm not a robot" (tap the box), then a small game opens (Snake or Flappy Bird), played
+// screen. First it asks "I'm not a robot" (tap the box), then a small game opens (Snake or Circuit Flapper), played
 // with controls that cover the in-game keyboard (pixel arrow keys, FLAP and DROP buttons; see CaptchaControls.cs). The
 // typing streak stands still while one is open. Winning shows a win screen (stars for the lives kept: the more,
 // the better the odds of a rare bonus), then spins a roulette of the bonuses (a data multiplier for a while, or a
@@ -42,9 +43,9 @@ public partial class CaptchaManager : MonoBehaviour
 
     [Header("Games")]
     public bool Snake = true;
-    public bool FlappyBird = true;
+    [FormerlySerializedAs("FlappyBird")] public bool CircuitFlapper = true;
     public int Lives = 3;
-    [Tooltip("Fruit (Snake), pipes (Flappy Bird), bricks (Brick Bounce), crumbs (Rooftop Pigeon) or bug pairs (Bug Swarm) " +
+    [Tooltip("Fruit (Snake), pipes (Circuit Flapper), bricks (Brick Bounce), crumbs (Rooftop Pigeon) or bug pairs (Bug Swarm) " +
              "to win the first time; one more after each win, one less after each loss (never under First Goal), up to " +
              "Max Goal. Server Stack has its own (Stack First Servers). The other games' settings are further down.")]
     public int FirstGoal = 3;
@@ -90,7 +91,7 @@ public partial class CaptchaManager : MonoBehaviour
     [Tooltip("Seconds between two steps of the snake.")]
     public float SnakeStepSeconds = 0.22f;
 
-    [Header("Flappy Bird (in board heights and widths)")]
+    [Header("Circuit Flapper (in board heights and widths)")]
     public float Gravity = 2.2f;
     public float FlapSpeed = 0.72f;
     public float PipeSpeed = 0.33f;
@@ -177,7 +178,7 @@ public partial class CaptchaManager : MonoBehaviour
 #if UNITY_EDITOR
     private void OnValidate()
     {
-        bool changed = SoundManager.FillClip(ref FlapSound, "Assets/SFX/Captchas/Flappy Bird Jump.mp3");
+        bool changed = SoundManager.FillClip(ref FlapSound, "Assets/SFX/Captchas/Circuit Flapper Jump.mp3");
         changed |= SoundManager.FillClip(ref EatSound, "Assets/SFX/Captchas/Snake Eat.mp3");
         changed |= SoundManager.FillClip(ref DeathSound, "Assets/SFX/Typing/WRONG KEY.mp3");
         changed |= SoundManager.FillClip(ref RouletteTickSound, "Assets/SFX/Typing/Keyboard Tap.mp3");
@@ -567,7 +568,7 @@ public partial class CaptchaManager : MonoBehaviour
         switch (_game)
         {
             case Game.Snake: return _harder ? "CAPTCHA: TWO SNAKES" : "CAPTCHA: SNAKE";
-            case Game.Flappy: return _harder ? "CAPTCHA: EGG BIRD" : "CAPTCHA: FLAPPY BIRD";
+            case Game.Flappy: return _harder ? "CAPTCHA: EGG BIRD" : "CAPTCHA: CIRCUIT FLAPPER";
             case Game.Bricks: return "CAPTCHA: BRICK BOUNCE";
             case Game.Pigeon: return "CAPTCHA: ROOFTOP PIGEON";
             case Game.Swarm: return "CAPTCHA: BUG SWARM";
@@ -581,7 +582,7 @@ public partial class CaptchaManager : MonoBehaviour
     {
         var on = new List<Game>();
         if (Snake) on.Add(Game.Snake);
-        if (FlappyBird) on.Add(Game.Flappy);
+        if (CircuitFlapper) on.Add(Game.Flappy);
         if (BrickBounce) on.Add(Game.Bricks);
         if (RooftopPigeon) on.Add(Game.Pigeon);
         if (BugSwarm) on.Add(Game.Swarm);
@@ -589,7 +590,7 @@ public partial class CaptchaManager : MonoBehaviour
         return on.Count == 0 ? Game.None : on[Random.Range(0, on.Count)];
     }
 
-    // Opens a captcha now (the developer panel can call it too): 0 Snake, 1 Flappy Bird, 2 Brick Bounce,
+    // Opens a captcha now (the developer panel can call it too): 0 Snake, 1 Circuit Flapper, 2 Brick Bounce,
     // 3 Rooftop Pigeon, 4 Bug Swarm, 5 Server Stack.
     public void Open(int game) => Open((Game)Mathf.Clamp(game + 1, (int)Game.Snake, (int)Game.Stack));
 
@@ -646,7 +647,7 @@ public partial class CaptchaManager : MonoBehaviour
     // Lives at the start of the game being played.
     private int StartLives => Mathf.Max(1, _game == Game.Stack ? StackLives : Lives);
 
-    // Steps above the first goal for the game being played (Snake, two snakes, Flappy Bird, the bird with eggs...).
+    // Steps above the first goal for the game being played (Snake, two snakes, Circuit Flapper, the bird with eggs...).
     private int Step
     {
         get
@@ -1495,7 +1496,7 @@ public partial class CaptchaManager : MonoBehaviour
 
     #endregion
 
-    #region Flappy Bird
+    #region Circuit Flapper
 
     private class Pipe
     {
@@ -1520,7 +1521,7 @@ public partial class CaptchaManager : MonoBehaviour
         _pipes.Clear();
         _bullets.Clear();
         Rect r = _board.rect;
-        Image edge = PlaceholderShapes.AddImage(_board, "Flappy Board", PlaceholderShapes.Square, EdgeColor, new Vector2(r.width + 6f, r.height + 6f), Vector2.zero);
+        Image edge = PlaceholderShapes.AddImage(_board, "Circuit Flapper Board", PlaceholderShapes.Square, EdgeColor, new Vector2(r.width + 6f, r.height + 6f), Vector2.zero);
         Image sky = PlaceholderShapes.AddImage(edge.rectTransform, "Inside", PlaceholderShapes.Square, BoardColor, r.size, Vector2.zero);
         _sky = sky.rectTransform;
         // A RectMask2D keeps pipes coming in from the right inside the board.

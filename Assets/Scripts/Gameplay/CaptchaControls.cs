@@ -9,7 +9,7 @@ using Random = UnityEngine.Random;
 
 // The captchas' on-screen controls, the screen shown after a win, and the little effects (pixel bursts, shakes).
 // The controls cover the in-game keyboard while a game is played: pixel arrow keys (Snake), a big FLAP button
-// (Flappy Bird), a DROP button (Server Stack). They're made while a game is played, with the colors and sizes set here in the Inspector.
+// (Circuit Flapper), a DROP button (Server Stack). They're made while a game is played, with the colors and sizes set here in the Inspector.
 public partial class CaptchaManager
 {
     [Header("On-screen controls (over the in-game keyboard while a game is played)")]
