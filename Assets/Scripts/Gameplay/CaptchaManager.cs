@@ -231,6 +231,9 @@ public partial class CaptchaManager : MonoBehaviour
     private bool _homeSaved;
 
     public bool IsOpen => _game != Game.None;
+    // The game that's open, numbered like Open(int), until its window closes (its music). -1: none, or it's still
+    // asking "I'm not a robot".
+    public int GamePlaying => IsOpen && _stage != Stage.Check ? (int)_game - 1 : -1;
 
     #region Making it
 
