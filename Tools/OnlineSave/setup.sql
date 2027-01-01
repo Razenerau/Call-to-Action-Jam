@@ -13,7 +13,7 @@ revoke all on schema game_private from public, anon, authenticated;
 
 create table if not exists game_private.saves (
   id          uuid primary key default gen_random_uuid(),
-  code        text not null unique,            -- as the player sees it: PIGEON-K4X7-M9QT
+  code        text not null unique,            -- as the player sees it: PIGEON7-CLOUD42-BAGEL9
   code_key    text not null unique,            -- the same without dashes, to look it up
   data        text not null check (octet_length(data) <= 60000),
   summary     text not null default '{}' check (octet_length(summary) <= 500),   -- what the game shows when asking which save to keep
@@ -83,35 +83,62 @@ begin
   end if;
 end $$;
 
--- What a player typed, made comparable: no dashes or spaces, and look-alikes in the last 8 characters fixed
--- (codes never use 0 1 2 5 6 8 or vowels).
+-- What a player typed, made comparable: no dashes or spaces, any case. Anything that isn't three words with their
+-- numbers becomes '', which no save has.
 create or replace function game_private.code_key(p_code text) returns text
 language sql immutable set search_path = '' as $$
-  select case when length(c) between 11 and 20
-    then left(c, length(c) - 8) || translate(right(c, 8), '12568I', 'LZSGBL') else '' end
-  from (select regexp_replace(upper(left(coalesce(p_code, ''), 60)), '[^A-Z0-9]', '', 'g') as c) t
+  select case when c ~ '^([A-Z]+[2-9]{1,2}){3}$' then c else '' end
+  from (select regexp_replace(upper(left(coalesce(p_code, ''), 80)), '[^A-Z0-9]', '', 'g') as c) t
 $$;
 
+-- A code: three different words, each with a number after it, like PIGEON7-CLOUD42-BAGEL9.
+-- The 304 words are 4 to 6 letters, easy to spell, and at least two letters apart from each other. The numbers use the
+-- digits 2 to 9 (no 0 or 1, which look like letters) and leave out 69 and 88: 70 of them.
+-- Together that's about 10 million million codes. Before changing the list, keep it at 300 words or more.
 create or replace function game_private.new_code() returns text
 language plpgsql volatile set search_path = '' as $$
 declare
-  words constant text[] := array[
-    'PIGEON','ROBOT','SERVER','PIXEL','DRONE','CLOUD','LASER','ROCKET','TURBO','COSMIC','NEON','MATRIX','BINARY','CIPHER','SIGNAL','VECTOR',
-    'QUANTUM','PHOTON','GALAXY','COMET','ORBIT','METEOR','SATURN','NEBULA','MAGNET','CIRCUIT','BATTERY','ANTENNA','CAPTCHA','KEYBOARD','MONITOR','ROUTER',
-    'FEATHER','BREADCRUMB','SIDEWALK','SUBWAY','BROOKLYN','QUEENS','HARLEM','ASTORIA','SKYLINE','TAXICAB','BAGEL','PRETZEL','WAFFLE','NOODLE','PICKLE','MUFFIN',
-    'TIGER','PANDA','FALCON','OTTER','WALRUS','BADGER','LIZARD','DOLPHIN','THUNDER','VOLCANO','GLACIER','CACTUS','MAPLE','AMBER','COBALT','VIOLET'];
-  letters constant text := 'BCDFGHJKLMNPQRSTVWXYZ3479';   -- 25: no vowels (no accidental words), no look-alikes
-  -- Two random uuids hold 244 truly random bits. The fixed bits are in bytes 6 and 8, which are skipped.
-  b bytea := uuid_send(gen_random_uuid()) || uuid_send(gen_random_uuid());
-  tail text := '';
+  words constant text[] := array(select w from regexp_split_to_table('
+    PIGEON CLOUD BAGEL ROBOT PIXEL LASER ROCKET COMET ORBIT MAGNET SUBWAY PANDA TIGER FALCON OTTER BADGER LIZARD
+    CACTUS MAPLE AMBER VIOLET WAFFLE NOODLE PICKLE MUFFIN SIGNAL GALAXY SATURN PLANET METEOR TUNNEL BRIDGE
+    CASTLE TEMPLE MARKET GARDEN FOREST RIVER ISLAND VALLEY MEADOW CANYON HARBOR WINTER SUMMER AUTUMN SUNSET
+    BREEZE SNOW STORM FROST FLAME SPARK GUITAR PIANO VIOLIN DRUM FLUTE BANJO MELODY OPERA BALLET PENCIL CRAYON
+    PAPER CANDLE MIRROR WINDOW PILLOW CARPET LADDER HAMMER BUCKET BASKET BOTTLE KETTLE TEAPOT SPOON FORK PLATE
+    NAPKIN JACKET MITTEN SANDAL HELMET SCARF BUTTON ZIPPER RIBBON APPLE ORANGE LEMON MANGO GRAPE OLIVE TOMATO
+    POTATO CARROT CELERY RADISH TURNIP GARLIC ONION PEPPER GINGER HONEY SUGAR BUTTER CHEESE YOGURT BREAD TOAST
+    PASTA PIZZA BURGER DONUT COOKIE WALNUT ALMOND CASHEW PEANUT SALAD SOUP COFFEE RABBIT PUPPY PONY ZEBRA CAMEL
+    KOALA WOMBAT WALRUS TOUCAN EAGLE HAWK SWAN TURTLE GECKO SALMON TUNA OYSTER BEETLE SPIDER MOTH WOLF MOOSE
+    BISON JAGUAR TULIP DAISY ORCHID LILY LOTUS CLOVER BAMBOO CEDAR ACORN PEBBLE RUBY TOPAZ OPAL PEARL CORAL
+    SILVER GOLD COPPER BRONZE IRON COBALT MARBLE LAGOON OCEAN BEACH DESK CHAIR TABLE SOFA CLOCK RADIO CAMERA
+    LAPTOP SCREEN ENGINE WHEEL PEDAL TRAIN TAXI TRUCK FERRY CANOE KAYAK GLIDER SOCCER TENNIS HOCKEY JUDO SKATE
+    PUZZLE DOMINO CHESS YOYO KITE TROPHY TICKET PILOT SAILOR FARMER BAKER ARTIST PIRATE NINJA DRAGON GOBLIN
+    CROWN SHIELD ARMOR BANNER ANCHOR SCHOOL MUSEUM HOTEL CINEMA TOWER PALACE CABIN IGLOO BARN RIDDLE SECRET
+    NOVEL COMIC MOVIE CIRCUS MAGIC PARADE PICNIC VECTOR MATRIX BINARY ROUTER SERVER NEBULA PHOTON PLASMA PRISM
+    ZIGZAG SPIRAL CIRCLE SQUARE ARROW SPONGE BRUSH COMB VELVET COTTON DENIM WOOL SILK THREAD NEEDLE FABRIC QUILT
+    CHALK STAMP PARCEL JIGSAW STAPLE RULER ERASER CAVE HILL JUNGLE TUNDRA DUNE REEF LAKE JELLY SYRUP FUDGE NACHO
+    SUSHI CURRY BASIL SESAME LENTIL BARLEY LIME KIWI SHADOW ECHO VOLUME CHORUS DISCO SALSA POLKA GADGET WIDGET
+    SWITCH PLUG FUSE GEAR BEACON ATTIC GARAGE
+  ', '\s+') w where w <> '');
+  numbers constant text[] := array(
+    select n::text from generate_series(2, 99) n where n::text ~ '^[2-9]+$' and n not in (69, 88) order by n);
+  b bytea;
+  picked text[];
+  code text;
   i integer;
-  at integer;
 begin
-  for i in 0..7 loop
-    at := case when i < 3 then i * 2 when i < 6 then 10 + (i - 3) * 2 else 16 + (i - 6) * 2 end;
-    tail := tail || substr(letters, 1 + (get_byte(b, at) * 256 + get_byte(b, at + 1)) % 25, 1);
+  loop
+    -- Bytes 0-5 and 10-15 of a random uuid are truly random (6 to 9 hold fixed bits): two bytes for each pick.
+    b := uuid_send(gen_random_uuid());
+    picked := '{}';
+    code := '';
+    for i in 0..2 loop
+      picked := picked || words[1 + (get_byte(b, i * 2) * 256 + get_byte(b, i * 2 + 1)) % cardinality(words)];
+      code := code || case when i > 0 then '-' else '' end || picked[i + 1]
+           || numbers[1 + (get_byte(b, 10 + i * 2) * 256 + get_byte(b, 11 + i * 2)) % cardinality(numbers)];
+    end loop;
+    exit when picked[1] <> picked[2] and picked[1] <> picked[3] and picked[2] <> picked[3];
   end loop;
-  return words[1 + get_byte(b, 28) % 64] || '-' || left(tail, 4) || '-' || right(tail, 4);
+  return code;
 end $$;
 
 -- ---------------------------------------------------------------- what the game can call

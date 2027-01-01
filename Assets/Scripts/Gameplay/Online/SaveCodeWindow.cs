@@ -258,8 +258,8 @@ public class SaveCodeWindow : MonoBehaviour
 
     private void AskCode()
     {
-        Page("ENTER YOUR SAVE CODE", "It looks like PIGEON-K4X7-M9QT.");
-        Input("Your code", "", TMP_InputField.ContentType.Standard, 40);
+        Page("ENTER YOUR SAVE CODE", "Three words, each with its number, like PIGEON7-CLOUD42-BAGEL9.");
+        Input("Your code", "", TMP_InputField.ContentType.Standard, 60);
         Action load = () =>
         {
             string code = _input.text.Trim();
@@ -553,7 +553,7 @@ public class SaveCodeWindow : MonoBehaviour
         Image codeBox = PlaceholderShapes.AddImage(w, "Code Box", PlaceholderShapes.Square, new Color(1f, 1f, 1f, 0.1f), Vector2.zero, Vector2.zero);
         Height(codeBox.gameObject, 130f);
         _codeBox = codeBox.gameObject;
-        _code = Text(codeBox.rectTransform, "Code", "PIGEON-K4X7-M9QT", 72f);
+        _code = Text(codeBox.rectTransform, "Code", "PIGEON7-CLOUD42-BAGEL9", 72f);
         Stretch(_code.rectTransform);
         _code.margin = new Vector4(16f, 8f, 16f, 8f);
         _code.enableWordWrapping = false;

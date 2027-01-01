@@ -1,6 +1,6 @@
 # Online save: save codes and email recovery
 
-Once Typing Streak II is researched, the game also saves online and gives the player a code such as `PIGEON-K4X7-M9QT`.
+Once Typing Streak II is researched, the game also saves online and gives the player a code such as `PIGEON7-CLOUD42-BAGEL9`.
 The code, or an email if they add one, brings their progress back in any browser. There are no passwords.
 
 ## Setting up the Supabase project

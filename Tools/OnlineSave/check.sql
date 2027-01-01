@@ -10,13 +10,14 @@ begin
   set local role anon;
   r := public.save_create('{"a":1}', '{}', 'A'); c := r ->> 'code';
   if not (r ->> 'ok')::boolean then bad := bad + 1; log := log || ' create'; end if;
+  if c !~ '^[A-Z]{4,6}[2-9]{1,2}-[A-Z]{4,6}[2-9]{1,2}-[A-Z]{4,6}[2-9]{1,2}$' then bad := bad + 1; log := log || ' code-format'; end if;
   r := public.save_put(c, 1, '{"a":2}', '{}', 'A');
   if (r ->> 'revision')::integer is distinct from 2 then bad := bad + 1; log := log || ' put'; end if;
   r := public.save_put(c, 1, '{"b":1}', '{}', 'B');
   if r ->> 'error' is distinct from 'newer' then bad := bad + 1; log := log || ' newer'; end if;
-  r := public.save_get(lower(replace(c, '-', '')));
+  r := public.save_get(lower(replace(c, '-', ' ')));
   if r ->> 'data' is distinct from '{"a":2}' then bad := bad + 1; log := log || ' get'; end if;
-  if public.save_get('PIGEON-BBBB-BBBB') ->> 'error' is distinct from 'not_found' then bad := bad + 1; log := log || ' wrong'; end if;
+  if public.save_get('PIGEON7-PIGEON7-PIGEON7') ->> 'error' is distinct from 'not_found' then bad := bad + 1; log := log || ' wrong'; end if;
   begin perform 1 from game_private.saves; bad := bad + 1; log := log || ' anon-can-read-table';
   exception when insufficient_privilege then null; end;
   begin perform public.save_list_mine(); bad := bad + 1; log := log || ' anon-can-list';

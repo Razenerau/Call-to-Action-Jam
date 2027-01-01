@@ -10,7 +10,7 @@ using UnityEngine.Networking;
 using UnityEngine.SceneManagement;
 
 // The online copy of the saved game. Once Typing Streak II is researched the progress also goes to the Supabase
-// database, under a short code such as PIGEON-K4X7-M9QT. The code (or an email, if the player adds one) brings it
+// database, under a short code such as PIGEON7-CLOUD42-BAGEL9. The code (or an email, if the player adds one) brings it
 // back in any browser. SaveCodeWindow shows all of it; the database is set up by Tools/OnlineSave/setup.sql.
 //
 // The save in the browser stays the one the game plays from. Everything here happens in the background: when the
@@ -558,7 +558,7 @@ public class OnlineSave : MonoBehaviour
     #region HTTP
 
     public static string Explain(string error) =>
-        error == "not_found" ? "No progress has that code. Check each letter."
+        error == "not_found" ? "No progress has that code. Check each word and number."
       : error == "slow_down" ? "Too many tries. Wait an hour and try again."
       : "Couldn't reach the online save. Try again later.";
 
