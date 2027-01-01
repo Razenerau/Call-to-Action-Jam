@@ -917,6 +917,10 @@ public partial class CaptchaManager : MonoBehaviour
         if (_bonusLabel == null) return;
         float left = Boosts.CaptchaRemaining;
         string text = left > 0f ? $"DATA x{Boosts.Captcha:0.#}  {Mathf.CeilToInt(left)}s" : "";
+        // The welcome back bonus lasts minutes, so it only shows over the clicker, not over the other screens.
+        int welcome = Mathf.CeilToInt(WelcomeBackBonus.Remaining);
+        if (welcome > 0 && StreakBackground.ClickerVisible && !ProtestRound.Busy)
+            text = $"WELCOME BACK! DATA x{WelcomeBackBonus.Factor:0.#}  {welcome / 60}:{welcome % 60:00}" + (text.Length > 0 ? "\n" + text : "");
         if (_bonusLabel.text != text) _bonusLabel.text = text;
         if (text.Length > 0) PlaceBonusLabel();
         if (_bonusBack == null) return;

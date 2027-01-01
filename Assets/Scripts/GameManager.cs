@@ -186,6 +186,12 @@ public class GameManager : MonoBehaviour {
     public float MaxHoursAway = 0f;
     [Tooltip("With the research tree: minutes away that count, for each Cloud Computing level (first: none researched).")]
     public float[] CloudComputingMinutes = { 0f, 30f, 60f, 120f };
+    [Tooltip("Coming back to the game at least this many hours after the last welcome back bonus gives a new one: all data " +
+             "times the multiplier for a few minutes. Only while Cloud Computing isn't researched.")]
+    public float WelcomeBackHours = 3f;
+    [Tooltip("How many minutes it lasts (real time, also while the game is paused or closed). 0 = no bonus.")]
+    public float WelcomeBackMinutes = 5f;
+    public float WelcomeBackMultiplier = 2f;
     // What the automations mined while the game was closed (shown in a "Welcome back" message).
     public double SecondsAway { get; private set; }
     public BigDouble EarnedWhileAway { get; private set; }
@@ -257,6 +263,7 @@ public class GameManager : MonoBehaviour {
             var runner = new GameObject("Save (runtime)").AddComponent<SaveGameRunner>();
             runner.transform.SetParent(RuntimeObjects.Root, false);
             runner.Interval = Mathf.Max(1f, AutosaveSeconds);
+            new GameObject("Welcome Back Bonus (runtime)").AddComponent<WelcomeBackBonus>().transform.SetParent(RuntimeObjects.Root, false);
         }
     }
 

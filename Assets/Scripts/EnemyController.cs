@@ -325,7 +325,7 @@ public class EnemyController : MonoBehaviour
     public BigDouble RewardKill(BigDouble stolen, double chainBonus = 1.0)
     {
         if (GameManager.instance == null) return 0;
-        BigDouble reward = (stolen * KillRefundMultiplier + GameManager.instance.CurrentResourcePerSecond * KillRewardSeconds) * Boosts.Kill * Boosts.Captcha * chainBonus;
+        BigDouble reward = (stolen * KillRefundMultiplier + GameManager.instance.CurrentResourcePerSecond * KillRewardSeconds) * Boosts.Kill * Boosts.AllData * chainBonus;
         if (reward > 0) GameManager.instance.RecoverStolenData(stolen, reward);
         return reward;
     }
