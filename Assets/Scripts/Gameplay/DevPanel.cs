@@ -398,7 +398,7 @@ public class DevPanel : MonoBehaviour
         Buttons("Open a captcha", null, ("SNAKE", () => { Close(); CaptchaManager.Instance?.Open(0); }),
             ("FLAPPY", () => { Close(); CaptchaManager.Instance?.Open(1); }), ("BRICKS", () => { Close(); CaptchaManager.Instance?.Open(2); }));
         Buttons("More captchas", null, ("PIGEON", () => { Close(); CaptchaManager.Instance?.Open(3); }),
-            ("BUGS", () => { Close(); CaptchaManager.Instance?.Open(4); }), ("BLOCKS", () => { Close(); CaptchaManager.Instance?.Open(5); }));
+            ("BUGS", () => { Close(); CaptchaManager.Instance?.Open(4); }), ("STACK", () => { Close(); CaptchaManager.Instance?.Open(5); }));
 
         Section("BOOSTS");
         Buttons("Start a boost", null, ("SPEED", () => Boosts.Activate(BoostType.Speed)), ("TAP KILL", () => Boosts.Activate(BoostType.TapToKill)),

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Serialization;
 
 // The music of each screen (see "Music / SFX" in the planner doc): typing, the upgrade screens and the city share
 // one track per streak tier; the Research tab, protests and each captcha game have their own. The tracks are
@@ -54,8 +55,8 @@ public class MusicManager : MonoBehaviour
         public Track FlappyBird = new Track();
         [Tooltip("Galaga.")]
         public Track BugSwarm = new Track();
-        [Tooltip("Tetris.")]
-        public Track BlockDrop = new Track();
+        // Was Block Drop's slot: a track put there before is kept.
+        [FormerlySerializedAs("BlockDrop")] public Track ServerStack = new Track();
         [Tooltip("The platformer.")]
         public Track RooftopPigeon = new Track();
         [Tooltip("Pong (breakout).")]
@@ -245,7 +246,7 @@ public class MusicManager : MonoBehaviour
             case 2: return Config.BrickBounce;
             case 3: return Config.RooftopPigeon;
             case 4: return Config.BugSwarm;
-            case 5: return Config.BlockDrop;
+            case 5: return Config.ServerStack;
         }
         return null;
     }

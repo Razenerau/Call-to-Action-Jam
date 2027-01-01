@@ -77,7 +77,7 @@ public partial class CaptchaManager
         ".....###..",
     };
 
-    private RectTransform _arena;      // the board's inside (masked), for the joystick games and Block Drop
+    private RectTransform _arena;      // the board's inside (masked), for the joystick games and Server Stack
     private TextMeshProUGUI _arenaHint;
 
     // The board with an edge, like the other games, its inside masked (things coming in stay inside).
@@ -122,7 +122,7 @@ public partial class CaptchaManager
         _shots.Clear();
         _sparks.Clear();
         ClearPigeon();
-        ClearBlocks();
+        ClearStack();
     }
 
     #region Brick Bounce

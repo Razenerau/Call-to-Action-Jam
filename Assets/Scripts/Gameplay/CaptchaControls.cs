@@ -9,7 +9,7 @@ using Random = UnityEngine.Random;
 
 // The captchas' on-screen controls, the screen shown after a win, and the little effects (pixel bursts, shakes).
 // The controls cover the in-game keyboard while a game is played: pixel arrow keys (Snake), a big FLAP button
-// (Flappy Bird). They're made while a game is played, with the colors and sizes set here in the Inspector.
+// (Flappy Bird), a DROP button (Server Stack). They're made while a game is played, with the colors and sizes set here in the Inspector.
 public partial class CaptchaManager
 {
     [Header("On-screen controls (over the in-game keyboard while a game is played)")]
@@ -22,11 +22,7 @@ public partial class CaptchaManager
     [Tooltip("Largest size of one arrow key (canvas units). They shrink to fit over the keyboard.")]
     public float ArrowKeySize = 190f;
     public float ArrowKeyGap = 18f;
-    [Tooltip("Block Drop: the up key shows a turning arrow instead of an up arrow (it turns the piece).")]
-    public bool BlockDropRotateIcon = true;
-    [Tooltip("Size of the turning arrow on Block Drop's up key, as a share of the key.")]
-    [Range(0.2f, 0.9f)] public float RotateIconShare = 0.6f;
-    [Tooltip("The FLAP button's share of the keyboard's width and height.")]
+    [Tooltip("The FLAP and DROP buttons' share of the keyboard's width and height.")]
     public Vector2 JumpButtonShare = new Vector2(0.9f, 0.8f);
 
     [Tooltip("Largest size of the joystick (canvas units). It shrinks to fit over the keyboard.")]
@@ -60,6 +56,9 @@ public partial class CaptchaManager
              "order of Rarities) is multiplied by this; with one life left the chances are the ones above. Runs in " +
              "between are in between.")]
     public float[] BestRunChanceTimes = { 0.55f, 1.25f, 2f, 3f, 4f };
+    [Tooltip("Games set to one life go by time instead: seconds for each step of the goal for a perfect run (twice " +
+             "this is the usual odds). Server Stack goes by the tower's width (see Perfect Run Width).")]
+    public float OneLifeSecondsPerGoal = 25f;
 
     [Header("Effects")]
     [Tooltip("Pixel bits in a burst (fruit eaten, an egg cracking, a life lost, the win screen).")]
@@ -93,25 +92,6 @@ public partial class CaptchaManager
         "....####....",
         "....####....",
         "............",
-    };
-
-    // A clockwise turning arrow (Block Drop's up key turns the piece).
-    private static readonly string[] RotateArt =
-    {
-        ".....####.....",
-        "...#######....",
-        "..#######.....",
-        ".#######......",
-        ".###.#........",
-        ".##...........",
-        "###...........",
-        "###........###",
-        ".##........##.",
-        ".###......###.",
-        ".####....####.",
-        "..##########..",
-        "...########...",
-        "......##......",
     };
 
     private static readonly string[] EggArt =
@@ -223,7 +203,7 @@ public partial class CaptchaManager
     }
 
     // Four pixel arrow keys (up above down, left and right beside it), over the keyboard.
-    private void ShowArrowPad(Action<Vector2Int> pressed, bool upTurns = false)
+    private void ShowArrowPad(Action<Vector2Int> pressed)
     {
         RectTransform panel = MakeControls();
         if (panel == null) return;
@@ -242,20 +222,13 @@ public partial class CaptchaManager
         {
             Vector2Int d = dir;
             RectTransform key = MakePadKey(panel, "Arrow " + d, Vector2.one * s, at, () => pressed(d));
-            if (upTurns && d == Vector2Int.up)
-            {
-                Image turn = PlaceholderShapes.AddImage(key, "Rotate", PlaceholderShapes.PixelArt("Captcha Rotate", RotateArt),
-                    ControlColor, Vector2.one * s * RotateIconShare, Vector2.zero);
-                turn.raycastTarget = false;
-                continue;
-            }
             Image a = PlaceholderShapes.AddImage(key, "Arrow", arrow, ControlColor, Vector2.one * s * 0.5f, Vector2.zero);
             a.raycastTarget = false;
             a.rectTransform.localEulerAngles = new Vector3(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg - 90f);
         }
     }
 
-    // One big button over the keyboard (FLAP).
+    // One big button over the keyboard (FLAP, DROP).
     private void ShowJumpButton(string label, Action down, Action up = null)
     {
         RectTransform panel = MakeControls();
@@ -336,14 +309,16 @@ public partial class CaptchaManager
     #region Win screen
 
     // How well the game went: the lives kept. It sets the bonus odds and the stars on the win screen.
-    // One-life games (Block Drop) go by time instead: within Par Seconds a goal step is perfect, twice that is the base.
+    // Server Stack goes by the tower's width that is left (times the share of lives kept, if it has more than one).
+    // Other games set to one life go by time: One Life Seconds Per Goal is perfect, twice that is the base.
     private void RatePerformance()
     {
         int lives = StartLives;
-        if (lives > 1) _performance = Mathf.Clamp01((_lives - 1f) / (lives - 1f));
+        if (_game == Game.Stack) _performance = Mathf.InverseLerp(Mathf.Min(WorstRunWidth, PerfectRunWidth - 0.01f), PerfectRunWidth, _widthKept) * _lives / lives;
+        else if (lives > 1) _performance = Mathf.Clamp01((_lives - 1f) / (lives - 1f));
         else
         {
-            float par = Mathf.Max(1f, BlocksParSecondsPerLine * Mathf.Max(1, _goal));
+            float par = Mathf.Max(1f, OneLifeSecondsPerGoal * Mathf.Max(1, _goal));
             _performance = Mathf.Clamp01((2f * par - _playTime) / par);
         }
         _stars = 1 + Mathf.RoundToInt(_performance * 2f);
@@ -421,6 +396,7 @@ public partial class CaptchaManager
         {
             string odds = _stars >= 3 ? "Perfect! Much better odds of a rare bonus." :
                           _stars == 2 ? "Better odds of a rare bonus." :
+                          _game == Game.Stack ? "Drop them straighter next time for rarer bonuses." :
                           StartLives > 1 ? "Keep more lives next time for rarer bonuses." : "Be quicker next time for rarer bonuses.";
             _winOdds.text = $"{odds}\n<size=80%>Rare or better: {RareOrBetter():0}%</size>";
         }

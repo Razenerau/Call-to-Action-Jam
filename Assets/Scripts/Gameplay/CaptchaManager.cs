@@ -9,7 +9,7 @@ using Random = UnityEngine.Random;
 
 // Captchas: while the player types in the clicker, every 20 to 80 seconds a captcha pops up over the laptop
 // screen. First it asks "I'm not a robot" (tap the box), then a small game opens (Snake or Flappy Bird), played
-// with controls that cover the in-game keyboard (pixel arrow keys, a FLAP button; see CaptchaControls.cs). The
+// with controls that cover the in-game keyboard (pixel arrow keys, FLAP and DROP buttons; see CaptchaControls.cs). The
 // typing streak stands still while one is open. Winning shows a win screen (stars for the lives kept: the more,
 // the better the odds of a rare bonus), then spins a roulette of the bonuses (a data multiplier for a while, or a
 // share of the data) that lands on a random one, which starts on ACCEPT; the next game of that kind is a little harder.
@@ -46,7 +46,7 @@ public partial class CaptchaManager : MonoBehaviour
     public int Lives = 3;
     [Tooltip("Fruit (Snake), pipes (Flappy Bird), bricks (Brick Bounce), crumbs (Rooftop Pigeon) or bug pairs (Bug Swarm) " +
              "to win the first time; one more after each win, one less after each loss (never under First Goal), up to " +
-             "Max Goal. Block Drop has its own (Blocks First Lines). The other games' settings are further down.")]
+             "Max Goal. Server Stack has its own (Stack First Servers). The other games' settings are further down.")]
     public int FirstGoal = 3;
     public int MaxGoal = 6;
     [Tooltip("This research turns on the bird with a gun. Its goal starts at First Goal again.")]
@@ -216,7 +216,7 @@ public partial class CaptchaManager : MonoBehaviour
     [SerializeField] private TextMeshProUGUI _rouletteResult;
     [SerializeField] private Button _accept;
 
-    private enum Game { None, Snake, Flappy, Bricks, Pigeon, Swarm, Blocks }
+    private enum Game { None, Snake, Flappy, Bricks, Pigeon, Swarm, Stack }
     private enum Stage { Check, Play, Won, Roulette, Result }
 
     private Game _game;
@@ -226,7 +226,7 @@ public partial class CaptchaManager : MonoBehaviour
     private bool _harder, _started, _ending;
     private int _lives, _goal;
     private float _nextAt = -1f, _endAt, _stepTimer;
-    private int _snakePlays, _snakeHardPlays, _flappyPlays, _flappyHardPlays, _bricksPlays, _pigeonPlays, _swarmPlays, _blocksPlays;
+    private int _snakePlays, _snakeHardPlays, _flappyPlays, _flappyHardPlays, _bricksPlays, _pigeonPlays, _swarmPlays, _stackPlays;
     private Vector2 _windowHome, _homeSize, _homePivot;
     private bool _homeSaved;
 
@@ -472,7 +472,7 @@ public partial class CaptchaManager : MonoBehaviour
             _bricksPlays = saved.BricksPlays;
             _pigeonPlays = saved.PigeonPlays;
             _swarmPlays = saved.SwarmPlays;
-            _blocksPlays = saved.BlocksPlays;
+            _stackPlays = saved.StackPlays;
         }
         // Older saves counted every game played, past Max Goal.
         int top = Mathf.Max(0, MaxGoal - FirstGoal);
@@ -483,7 +483,7 @@ public partial class CaptchaManager : MonoBehaviour
         _bricksPlays = Mathf.Clamp(_bricksPlays, 0, top);
         _pigeonPlays = Mathf.Clamp(_pigeonPlays, 0, top);
         _swarmPlays = Mathf.Clamp(_swarmPlays, 0, top);
-        _blocksPlays = Mathf.Clamp(_blocksPlays, 0, Mathf.Max(0, BlocksMaxLines - BlocksFirstLines));
+        _stackPlays = Mathf.Clamp(_stackPlays, 0, Mathf.Max(0, StackMaxServers - StackFirstServers));
     }
 
     public void Capture(SaveData data)
@@ -495,7 +495,7 @@ public partial class CaptchaManager : MonoBehaviour
         data.BricksPlays = _bricksPlays;
         data.PigeonPlays = _pigeonPlays;
         data.SwarmPlays = _swarmPlays;
-        data.BlocksPlays = _blocksPlays;
+        data.StackPlays = _stackPlays;
     }
 
     private static bool InClicker =>
@@ -558,7 +558,7 @@ public partial class CaptchaManager : MonoBehaviour
             case Game.Bricks: BricksUpdate(Time.deltaTime); break;
             case Game.Pigeon: PigeonUpdate(Time.deltaTime); break;
             case Game.Swarm: SwarmUpdate(Time.deltaTime); break;
-            case Game.Blocks: BlocksUpdate(Time.deltaTime); break;
+            case Game.Stack: StackUpdate(Time.deltaTime); break;
         }
     }
 
@@ -571,7 +571,7 @@ public partial class CaptchaManager : MonoBehaviour
             case Game.Bricks: return "CAPTCHA: BRICK BOUNCE";
             case Game.Pigeon: return "CAPTCHA: ROOFTOP PIGEON";
             case Game.Swarm: return "CAPTCHA: BUG SWARM";
-            case Game.Blocks: return "CAPTCHA: BLOCK DROP";
+            case Game.Stack: return "CAPTCHA: SERVER STACK";
         }
         return "CAPTCHA";
     }
@@ -585,13 +585,13 @@ public partial class CaptchaManager : MonoBehaviour
         if (BrickBounce) on.Add(Game.Bricks);
         if (RooftopPigeon) on.Add(Game.Pigeon);
         if (BugSwarm) on.Add(Game.Swarm);
-        if (BlockDrop) on.Add(Game.Blocks);
+        if (ServerStack) on.Add(Game.Stack);
         return on.Count == 0 ? Game.None : on[Random.Range(0, on.Count)];
     }
 
     // Opens a captcha now (the developer panel can call it too): 0 Snake, 1 Flappy Bird, 2 Brick Bounce,
-    // 3 Rooftop Pigeon, 4 Bug Swarm, 5 Block Drop.
-    public void Open(int game) => Open((Game)Mathf.Clamp(game + 1, (int)Game.Snake, (int)Game.Blocks));
+    // 3 Rooftop Pigeon, 4 Bug Swarm, 5 Server Stack.
+    public void Open(int game) => Open((Game)Mathf.Clamp(game + 1, (int)Game.Snake, (int)Game.Stack));
 
     private void Open(Game game)
     {
@@ -636,15 +636,15 @@ public partial class CaptchaManager : MonoBehaviour
         return false;
     }
 
-    // The first and the highest goal of the game being played (Block Drop has its own, in lines).
+    // The first and the highest goal of the game being played (Server Stack has its own, in servers).
     private void GoalRange(out int first, out int most)
     {
-        first = _game == Game.Blocks ? Mathf.Max(1, BlocksFirstLines) : Mathf.Max(1, FirstGoal);
-        most = Mathf.Max(first, _game == Game.Blocks ? BlocksMaxLines : MaxGoal);
+        first = _game == Game.Stack ? Mathf.Max(1, StackFirstServers) : Mathf.Max(1, FirstGoal);
+        most = Mathf.Max(first, _game == Game.Stack ? StackMaxServers : MaxGoal);
     }
 
     // Lives at the start of the game being played.
-    private int StartLives => Mathf.Max(1, _game == Game.Blocks ? BlocksLives : Lives);
+    private int StartLives => Mathf.Max(1, _game == Game.Stack ? StackLives : Lives);
 
     // Steps above the first goal for the game being played (Snake, two snakes, Flappy Bird, the bird with eggs...).
     private int Step
@@ -658,7 +658,7 @@ public partial class CaptchaManager : MonoBehaviour
                 case Game.Bricks: return _bricksPlays;
                 case Game.Pigeon: return _pigeonPlays;
                 case Game.Swarm: return _swarmPlays;
-                case Game.Blocks: return _blocksPlays;
+                case Game.Stack: return _stackPlays;
             }
             return 0;
         }
@@ -673,7 +673,7 @@ public partial class CaptchaManager : MonoBehaviour
                 case Game.Bricks: _bricksPlays = value; break;
                 case Game.Pigeon: _pigeonPlays = value; break;
                 case Game.Swarm: _swarmPlays = value; break;
-                case Game.Blocks: _blocksPlays = value; break;
+                case Game.Stack: _stackPlays = value; break;
             }
         }
     }
@@ -706,9 +706,9 @@ public partial class CaptchaManager : MonoBehaviour
                 SwarmStart();
                 ShowJoystick(null);
                 break;
-            case Game.Blocks:
-                BlocksStart();
-                ShowArrowPad(OnDirection, BlockDropRotateIcon);
+            case Game.Stack:
+                StackStart();
+                ShowJumpButton("DROP", StackDrop);
                 break;
         }
         UpdateInfo();
@@ -800,7 +800,6 @@ public partial class CaptchaManager : MonoBehaviour
         if (_game == Game.Snake) SnakeKey(letter);
         else if (_game == Game.Flappy) FlappyKey();
         else if (_game == Game.Pigeon && (letter == " " || letter == "W")) PigeonJump();
-        else if (_game == Game.Blocks) BlocksKey(letter);
         return true;
     }
 
@@ -809,7 +808,6 @@ public partial class CaptchaManager : MonoBehaviour
     {
         if (!IsOpen || _ending || !InClicker || _stage != Stage.Play) return;
         if (_game == Game.Snake) SnakeTurn(dir);
-        else if (_game == Game.Blocks) BlocksMove(dir);
         else if (_game == Game.Pigeon && dir == Vector2Int.up) PigeonJump();
     }
 
@@ -827,7 +825,8 @@ public partial class CaptchaManager : MonoBehaviour
             if (_info != null)
             {
                 _info.color = WinColor;
-                _info.text = StartLives > 1 ? $"LIVES KEPT {_lives}/{StartLives}" : $"TIME {_playTime:0} s";
+                _info.text = _game == Game.Stack ? $"TOWER WIDTH KEPT {_widthKept * 100f:0}%" :
+                    StartLives > 1 ? $"LIVES KEPT {_lives}/{StartLives}" : $"TIME {_playTime:0} s";
             }
             return;
         }
@@ -844,7 +843,7 @@ public partial class CaptchaManager : MonoBehaviour
         if (_game == Game.Bricks) _info.text = $"BRICKS {_bricksBroken}/{_goal}   {lives}";
         else if (_game == Game.Pigeon) _info.text = $"CRUMBS {_crumbsEaten}/{_goal}   {lives}";
         else if (_game == Game.Swarm) _info.text = $"BUGS {_bugsShot}/{SwarmGoal}   {lives}";
-        else if (_game == Game.Blocks) _info.text = $"LINES {_linesCleared}/{_goal}   {(StartLives > 1 ? lives : "ONE LIFE")}";
+        else if (_game == Game.Stack) _info.text = $"SERVERS {_stacked}/{_goal}   {(StartLives > 1 ? lives : "ONE LIFE")}";
         else if (_game == Game.Snake)
         {
             int eaten = int.MaxValue;
@@ -1749,7 +1748,7 @@ public partial class CaptchaManager : MonoBehaviour
             case Game.Bricks: BricksServe(); break;
             case Game.Pigeon: PigeonRespawn(); break;
             case Game.Swarm: SwarmRespawn(); break;
-            case Game.Blocks: BlocksReset(); break;
+            case Game.Stack: NextServer(); break;
         }
         UpdateInfo();
     }
