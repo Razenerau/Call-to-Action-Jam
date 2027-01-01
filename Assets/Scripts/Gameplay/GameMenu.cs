@@ -24,6 +24,8 @@ public class GameMenu : MonoBehaviour
     [SerializeField] private TextMeshProUGUI _effectsText;
     [SerializeField] private Button _leaderboardButton;
     [SerializeField] private LeaderboardWindow _leaderboard;
+    [SerializeField] private Button _saveCodeButton;
+    [SerializeField] private Image _menuDot, _saveCodeDot;
 
     [Tooltip("The game stands still while the menu is open (the streak, captchas, protests and income wait).")]
     public bool PauseWhileOpen = true;
@@ -138,6 +140,7 @@ public class GameMenu : MonoBehaviour
         _confirm.gameObject.SetActive(false);
         AddEffectsSlider();
         AddLeaderboard();
+        AddSaveCode();
         _panel.gameObject.SetActive(false);
     }
 
@@ -169,6 +172,51 @@ public class GameMenu : MonoBehaviour
             made = true;
         }
         return made;
+    }
+
+    // The SAVE CODE button at the bottom (the online save, see OnlineSave), and the dots on it and on MENU while the
+    // player hasn't put their code anywhere safe (added to menus made before it existed). True if anything was made.
+    public bool AddSaveCode()
+    {
+        if (_saveCodeButton != null || _leaderboardButton == null) return false;
+        if (_font == null && _volumeText != null) _font = _volumeText.font;
+        var above = (RectTransform)_leaderboardButton.transform;
+        var window = (RectTransform)above.parent;
+        float step = above.sizeDelta.y + 30f;
+        // The window grows by one button, and everything in it moves up half of that.
+        window.sizeDelta += new Vector2(0f, step);
+        foreach (Transform child in window)
+            if (child is RectTransform part) part.anchoredPosition += new Vector2(0f, step / 2f);
+        Transform edge = window.parent != null ? window.parent.Find(window.name + " Edge") : null;
+        if (edge is RectTransform e) e.sizeDelta = window.sizeDelta + new Vector2(12f, 12f);
+        _saveCodeButton = Place(MakeButton(window, "Save Code", "SAVE CODE", new Color(0.2f, 0.45f, 0.5f), above.sizeDelta, 40f),
+                                above.anchoredPosition - new Vector2(0f, step));
+        _saveCodeDot = Dot((RectTransform)_saveCodeButton.transform);
+        if (_menuButton != null) _menuDot = Dot((RectTransform)_menuButton.transform);
+        return true;
+    }
+
+    private static Image Dot(RectTransform button)
+    {
+        Image dot = PlaceholderShapes.AddImage(button, "Dot", PlaceholderShapes.Circle, new Color(1f, 0.82f, 0.15f), new Vector2(30f, 30f), Vector2.zero);
+        dot.rectTransform.anchorMin = dot.rectTransform.anchorMax = Vector2.one;
+        dot.rectTransform.anchoredPosition = new Vector2(-8f, -8f);
+        dot.raycastTarget = false;
+        return dot;
+    }
+
+    private void Update()
+    {
+        // The code comes with Typing Streak II: before that there's nothing to show.
+        Switch(_saveCodeButton, OnlineSave.Available && OnlineSave.Offered);
+        bool dot = OnlineSave.NeedsKeeping;
+        Switch(_saveCodeDot, dot);
+        Switch(_menuDot, dot);
+    }
+
+    private static void Switch(Component part, bool on)
+    {
+        if (part != null && part.gameObject.activeSelf != on) part.gameObject.SetActive(on);
     }
 
     // The sound effects slider, under the volume slider (added to menus made before it existed). True if made.
@@ -209,6 +257,8 @@ public class GameMenu : MonoBehaviour
         _wired = true;
         AddEffectsSlider();
         AddLeaderboard();
+        AddSaveCode();
+        if (_saveCodeButton != null) _saveCodeButton.onClick.AddListener(SaveCodeWindow.OpenFromMenu);
         if (_leaderboardButton != null && _leaderboard != null) _leaderboardButton.onClick.AddListener(_leaderboard.Open);
         if (_leaderboard != null) _leaderboard.gameObject.SetActive(false);
         if (_effects != null)

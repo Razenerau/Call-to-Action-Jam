@@ -23,6 +23,18 @@ public static class SceneObjectsPlacer
     {
         var keyboard = Object.FindObjectOfType<KeyboardManager>();
         CityManager city = FindCity();
+        if (keyboard == null && EditorSceneManager.GetActiveScene().name == "Title")
+        {
+            if (Object.FindObjectOfType<TitleSaveCode>(true) != null || TitleSaveCode.Create() == null)
+            {
+                Debug.Log("Everything is in the scene already.");
+                return;
+            }
+            UseShapeFiles();
+            EditorSceneManager.MarkSceneDirty(EditorSceneManager.GetActiveScene());
+            Debug.Log("The I HAVE A CODE button is in the scene. Save it to keep it.");
+            return;
+        }
         if (keyboard == null || city == null)
         {
             Debug.LogWarning("Open the Main scene first: it needs a KeyboardManager and a CityManager.");
@@ -55,6 +67,12 @@ public static class SceneObjectsPlacer
                 EditorUtility.SetDirty(menu);
                 made = true;
             }
+            if (menu != null && menu.AddSaveCode())
+            {
+                EditorUtility.SetDirty(menu);
+                made = true;
+            }
+            if (canvas != null) made |= SaveCodeWindow.PlaceInScene(canvas.rootCanvas);
         }
         if (game != null)
         {

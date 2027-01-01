@@ -7,11 +7,12 @@ using UnityEngine.EventSystems;
 // search) in a browser on a phone or tablet. Unity's TextMeshPro fields don't open it there by themselves, so when
 // one is tapped the page's hidden text box (BrowserBridge.jslib) takes the keyboard and sends what's typed back
 // here. Enter submits the field as it would on a computer; closing the keyboard or tapping elsewhere ends it.
-// On a computer, and in the editor, nothing changes. It sets itself up when the game starts.
+// On a computer only the fields given to UsePageBox do this (for pasting), and nothing changes in the editor. It sets
+// itself up when the game starts.
 public class MobileKeyboard : MonoBehaviour
 {
 #if UNITY_WEBGL && !UNITY_EDITOR
-    [DllImport("__Internal")] private static extern void MobileKeyboard_Open(string target, string text, int maxLength, int numeric);
+    [DllImport("__Internal")] private static extern void MobileKeyboard_Open(string target, string text, int maxLength, int keys);
     [DllImport("__Internal")] private static extern void MobileKeyboard_Close();
     [DllImport("__Internal")] private static extern int MobileKeyboard_IsTouchDevice();
 #endif
@@ -39,10 +40,26 @@ public class MobileKeyboard : MonoBehaviour
     private bool _captureBefore;
 #endif
 
+    // Fields that use the page's text box on a computer too, in the browser: the game itself can't paste there.
+    private static readonly System.Collections.Generic.List<TMP_InputField> _pageFields = new System.Collections.Generic.List<TMP_InputField>();
+    public static void UsePageBox(TMP_InputField field)
+    {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        _pageFields.RemoveAll(f => f == null);
+        _pageFields.Add(field);
+        Make();
+#endif
+    }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     private static void SetUp()
     {
-        if (_instance != null || !Needed) return;
+        if (Needed) Make();
+    }
+
+    private static void Make()
+    {
+        if (_instance != null) return;
         var go = new GameObject("Mobile Keyboard");
         DontDestroyOnLoad(go);
         _instance = go.AddComponent<MobileKeyboard>();
@@ -57,6 +74,7 @@ public class MobileKeyboard : MonoBehaviour
         if (_open != null && field != _open) Finish(false, true);
         if (field == null || field == _open || !field.isActiveAndEnabled || !field.interactable) return;
         if (!JustPressed(out Vector2 at) || !Over(field, at)) return;
+        if (!_pageFields.Contains(field) && !Needed) return;
         Open(field);
     }
 
@@ -88,13 +106,15 @@ public class MobileKeyboard : MonoBehaviour
         // The field shows what the phone's keyboard types; it doesn't take keys itself meanwhile.
         _wasReadOnly = field.readOnly;
         field.readOnly = true;
-        bool numeric = field.contentType == TMP_InputField.ContentType.IntegerNumber ||
-                       field.contentType == TMP_InputField.ContentType.DecimalNumber;
+        // Which keyboard the phone shows: 0 letters, 1 numbers, 2 email.
+        int keys = field.contentType == TMP_InputField.ContentType.IntegerNumber ||
+                   field.contentType == TMP_InputField.ContentType.DecimalNumber ? 1
+                 : field.contentType == TMP_InputField.ContentType.EmailAddress ? 2 : 0;
 #if UNITY_WEBGL && !UNITY_EDITOR
         // The page's text box gets the keys, not the game.
         _captureBefore = WebGLInput.captureAllKeyboardInput;
         WebGLInput.captureAllKeyboardInput = false;
-        MobileKeyboard_Open(gameObject.name, field.text ?? "", field.characterLimit, numeric ? 1 : 0);
+        MobileKeyboard_Open(gameObject.name, field.text ?? "", field.characterLimit, keys);
 #endif
     }
 
