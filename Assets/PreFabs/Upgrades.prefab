@@ -1377,6 +1377,8 @@ MonoBehaviour:
   UpgradeTitleText: {fileID: 7805788637199360213}
   UpgradeButtonText: {fileID: 2809634926700517821}
   UpgradeDescriptionText: {fileID: 8524546170805095336}
+  TotalText: {fileID: 8156363923611362168}
+  MilestoneText: {fileID: 5056020224011920895}
   UpgradeCostText: {fileID: 7693518724168746482}
   UpgradeButtonLevelText: {fileID: 6389519707028689194}
   ResourceUpgrade: {fileID: 0}

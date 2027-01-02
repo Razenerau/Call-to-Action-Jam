@@ -9,6 +9,8 @@ using UnityEngine;
 [CreateAssetMenu(menuName = "Resource Upgrade/Resource Per Second", fileName = "Resource Per Second")]
 public class ResourceUpgradePerSecondPerClick : ResourceUpgrade
 {
+    public override string PerWhat => "s";
+
     // Implementation of abstract method: Spawns a timer object and updates total passive income
     public override void ApplyUpgrade() => ApplyUpgrade(1);
 

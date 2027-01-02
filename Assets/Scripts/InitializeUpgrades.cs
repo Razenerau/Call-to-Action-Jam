@@ -27,7 +27,7 @@ public class InitializeUpgrades : MonoBehaviour
             buttonRef.ResourceUpgrade = upgrades[currentIndex];
             buttonRef.UpgradeTitleText.text = upgrades[currentIndex].Title;
             buttonRef.UpgradeButtonText.text = Adding.FormatBytes(upgrades[currentIndex].CurrentUpgradeCost, false); //upgrades[currentIndex].UpgradeButtonText;
-            buttonRef.UpgradeDescriptionText.text = upgrades[currentIndex].UpgradeButtonDescription + Adding.FormatBytes(upgrades[currentIndex].UpgradeAmount, false);
+            buttonRef.WriteAmounts();
             buttonRef.UpgradeCostText.text = "";//"Cost: " + Adding.FormatBytes(upgrades[currentIndex].CurrentUpgradeCost, false);
             if (buttonRef.UpgradeButtonLevelText != null) buttonRef.UpgradeButtonLevelText.text = "Lvl: 0";
 

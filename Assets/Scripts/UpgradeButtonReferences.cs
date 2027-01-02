@@ -14,11 +14,27 @@ public class UpgradeButtonReferences : MonoBehaviour
     public Button BuyMaxButton;
     public TextMeshProUGUI UpgradeTitleText;
     public TextMeshProUGUI UpgradeButtonText;
+    [Tooltip("What the next level adds (Add Amount).")]
     public TextMeshProUGUI UpgradeDescriptionText;
+    [Tooltip("Everything this upgrade gives, with its milestones (Added Total).")]
+    public TextMeshProUGUI TotalText;
+    [Tooltip("The level of the next milestone (2X At).")]
+    public TextMeshProUGUI MilestoneText;
     public TextMeshProUGUI UpgradeCostText;
     public TextMeshProUGUI UpgradeButtonLevelText;
     public ResourceUpgrade ResourceUpgrade;
-    
+
+    [Header("Texts")]
+    [Tooltip("{0}: the amount, {1}: click (or s for the upgrades that mine by themselves).")]
+    public string AddFormat = "Add +{0}/{1}";
+    public string TotalFormat = "Total: {0}/{1}";
+    [Tooltip("{0}: how much the milestone multiplies the total by, {1}: its level. How often they come and how much they " +
+             "give is on each upgrade (Milestones).")]
+    public string MilestoneFormat = "{0}x at {1}";
+
+    private int _shownLevel = -1;
+    private Color? _numberColor;       // once the panel's look is known
+    private Color _milestoneColor;
 
     private bool _waitingForPigeons;
     // The price text's own settings, put back once the pigeons are there.
@@ -39,7 +55,7 @@ public class UpgradeButtonReferences : MonoBehaviour
 
     // Prestige: at level 100 (200, 300...) the Upgrade Panel takes the tier's picture, or its color without Prestige
     // Designs (GameManager > Upgrade prestige),
-    // and its text says what a level adds now, with the number in bold, in a color picked by its measured contrast.
+    // and its texts keep a color that reads well on it, with the numbers in bold.
     private int _tier = -1;
     private Color _textColor, _cardColor;
     private RawImage _rainbow;
@@ -86,6 +102,7 @@ public class UpgradeButtonReferences : MonoBehaviour
         {
             _panelRead = true;
             _textColor = UpgradeDescriptionText != null ? UpgradeDescriptionText.color : Color.black;
+            _milestoneColor = MilestoneText != null ? MilestoneText.color : Color.black;
             _titleColor = UpgradeTitleText != null ? UpgradeTitleText.color : Color.white;
             _cardColor = card != null ? card.color : Color.white;
             if (card != null)
@@ -147,47 +164,57 @@ public class UpgradeButtonReferences : MonoBehaviour
             Color other = Contrast(Color.black, _design.TitleBack) > Contrast(Color.white, _design.TitleBack) ? Color.black : Color.white;
             UpgradeTitleText.color = LeastContrast(_titleColor, back) >= 4.5f ? _titleColor : other;
         }
-        if (UpgradeDescriptionText != null)
+        // The texts in their own color, or white if white reads better on this panel (on all of the rainbow).
+        Color text = LeastContrast(_textColor, panels) >= LeastContrast(Color.white, panels) ? _textColor : Color.white;
+        foreach (TextMeshProUGUI line in new[] { UpgradeDescriptionText, TotalText })
         {
-            // The text in its own color, or white if white reads better on this panel (on all of the rainbow).
-            Color text = LeastContrast(_textColor, panels) >= LeastContrast(Color.white, panels) ? _textColor : Color.white;
-            UpgradeDescriptionText.color = text;
-            UpgradeDescriptionText.richText = true;
-            if (game != null && game.DescriptionOutlineWidth > 0f)
-            {
-                UpgradeDescriptionText.outlineWidth = game.DescriptionOutlineWidth;
-                UpgradeDescriptionText.outlineColor = game.DescriptionOutlineColor;
-            }
-            UpgradeDescriptionText.text = game != null
-                ? Description(ResourceUpgrade, ResourceUpgrade.Level, NumberColor(game, panels, text))
-                : ResourceUpgrade.UpgradeButtonDescription + Adding.FormatBytes(ResourceUpgrade.AmountAtLevel(ResourceUpgrade.Level), false);
+            if (line == null) continue;
+            line.color = text;
+            line.richText = true;
+            if (game == null || game.DescriptionOutlineWidth <= 0f) continue;
+            line.outlineWidth = game.DescriptionOutlineWidth;
+            line.outlineColor = game.DescriptionOutlineColor;
         }
+        // The milestone keeps its own color unless it reads worse here than on the plain panel.
+        if (MilestoneText != null)
+            MilestoneText.color = LeastContrast(_milestoneColor, panels) >= Contrast(_milestoneColor, PanelOwnColor) * 0.9f ? _milestoneColor : text;
+        _numberColor = game != null ? NumberColor(game, panels, text) : (Color?)null;
+        WriteAmounts();
         if (reached && game != null) PrestigeReached(game, tier);
     }
 
-    // "Increase data per key by 1.2 KB", with the number in bold and its own color (GameManager > Upgrade prestige):
-    // the first of Increase Number Color and then Increase Number Colors that reaches Increase Number Min Contrast on
-    // this panel (or the one with the most contrast if none does).
-    public static string Description(ResourceUpgrade upgrade, int level, Color panel, Color text)
+    // "Add +8 Bytes/click", "Total: 300 Bytes/click" and "1.5x at 25", for the level now.
+    public void WriteAmounts()
     {
-        GameManager game = GameManager.instance;
-        if (game == null) return upgrade.UpgradeButtonDescription + Adding.FormatBytes(upgrade.AmountAtLevel(level), false);
-        return Description(upgrade, level, NumberColor(game, new List<Color> { panel }, text));
+        if (ResourceUpgrade == null) return;
+        _shownLevel = ResourceUpgrade.Level;
+        if (UpgradeDescriptionText != null)
+            UpgradeDescriptionText.text = string.Format(AddFormat, Number(ResourceUpgrade.AmountAtLevel(_shownLevel)), ResourceUpgrade.PerWhat);
+        if (TotalText != null)
+            TotalText.text = string.Format(TotalFormat, Number(ResourceUpgrade.TotalAt(_shownLevel)), ResourceUpgrade.PerWhat);
+        if (MilestoneText != null)
+        {
+            int next = ResourceUpgrade.NextMilestone;
+            MilestoneText.text = next > 0 ? string.Format(MilestoneFormat, ResourceUpgrade.MilestoneTimes.ToString("0.##"), next) : "";
+        }
     }
 
-    public static string Description(ResourceUpgrade upgrade, int level, Color c)
+    // An amount in bold and its own color (GameManager > Upgrade prestige): the first of Increase Number Color and then
+    // Increase Number Colors that reaches Increase Number Min Contrast on this panel (or the one with the most contrast
+    // if none does).
+    private string Number(BigDouble amount)
     {
-        string number = Adding.FormatBytes(upgrade.AmountAtLevel(level), false);
+        string number = amount == 0 ? "0 Bytes" : Adding.FormatBytesShort(amount);
         GameManager game = GameManager.instance;
-        if (game == null) return upgrade.UpgradeButtonDescription + number;
-        string start = $"<color=#{ColorUtility.ToHtmlStringRGB(c)}>", end = "</color>";
+        if (game == null || _numberColor == null) return number;
+        string start = $"<color=#{ColorUtility.ToHtmlStringRGB(_numberColor.Value)}>", end = "</color>";
         if (game.BoldIncreaseNumber) { start = "<b>" + start; end += "</b>"; }
         if (!Mathf.Approximately(game.IncreaseNumberSize, 1f))
         {
             start = $"<size={Mathf.RoundToInt(game.IncreaseNumberSize * 100f)}%>" + start;
             end += "</size>";
         }
-        return upgrade.UpgradeButtonDescription + start + number + end;
+        return start + number + end;
     }
 
     // The first color that reaches the contrast on this panel (on every color of the rainbow) and isn't the text's
@@ -433,6 +460,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     private void Update()
     {
         UpdatePrestige();
+        if (ResourceUpgrade != null && ResourceUpgrade.Level != _shownLevel) WriteAmounts();
         MoveRainbow();
         MoveDesign();
         // Automate upgrades that need more active pigeons say how many instead of their price.

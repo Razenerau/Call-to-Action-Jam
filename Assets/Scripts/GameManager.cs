@@ -216,6 +216,11 @@ public class GameManager : MonoBehaviour {
                 _timesBought[upgrade] = u.Bought;
                 upgrade.Level = u.Bought;
                 if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
+                // A save from before the milestones: what they give for the levels it has (once).
+                if (data.UpgradeMilestones || u.Bought <= 0) continue;
+                BigDouble milestones = upgrade.TotalAt(u.Bought) - upgrade.PlainTotalAt(u.Bought);
+                if (upgrade is ResourceUpgradePerSecondPerClick) perSecond += milestones;
+                else ResourcePerClickUpgrade += milestones;
             }
             RefreshUpgradeButtons();
 
@@ -1070,11 +1075,11 @@ public class GameManager : MonoBehaviour {
     public Color RainbowAt(float hue) => Color.HSVToRGB(Mathf.Repeat(hue, 1f), RainbowSaturation, RainbowBrightness);
     [Tooltip("No longer used: the prestige color now goes on the panel the upgrade is written on, not on the button.")]
     [HideInInspector] public float PrestigeInset = 6f;
-    [Tooltip("The number in \"Increase ... by 1.2 KB\" is bold.")]
+    [Tooltip("The numbers in \"Add +1.2 KB/click\" and \"Total: ...\" are bold.")]
     public bool BoldIncreaseNumber = true;
-    [Tooltip("Size of that number compared to the rest of the text (1.2: 20% bigger).")]
+    [Tooltip("Size of those numbers compared to the rest of the text (1.2: 20% bigger).")]
     public float IncreaseNumberSize = 1.2f;
-    [Tooltip("Color of that number: the same at every prestige (plain, colored and rainbow panels).")]
+    [Tooltip("Color of those numbers: the same at every prestige (plain, colored and rainbow panels).")]
     public Color IncreaseNumberColor = new Color(0.4f, 1f, 0.3f, 1f);
     [Tooltip("A dark outline around the upgrade's description text (0: none), so the number reads on every panel, " +
              "light gray or dark, in one color. On the black text it hardly shows.")]
