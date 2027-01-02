@@ -45,12 +45,12 @@ public partial class CaptchaManager : MonoBehaviour
     public bool Snake = true;
     [FormerlySerializedAs("FlappyBird")] public bool CircuitFlapper = true;
     public int Lives = 3;
-    [Tooltip("Fruit (Snake), pipes (Circuit Flapper), bricks (Brick Bounce), crumbs (Rooftop Pigeon) or bug pairs (Bug Swarm) " +
+    [Tooltip("Fruit (Snake), circuits (Circuit Flapper), bricks (Brick Bounce), crumbs (Rooftop Pigeon) or bug pairs (Bug Swarm) " +
              "to win the first time; one more after each win, one less after each loss (never under First Goal), up to " +
              "Max Goal. Server Stack has its own (Stack First Servers). The other games' settings are further down.")]
     public int FirstGoal = 3;
     public int MaxGoal = 6;
-    [Tooltip("This research turns on the bird with a gun. Its goal starts at First Goal again.")]
+    [Tooltip("This research turns on Circuit Crusher (the bird throws eggs at red walls). Its goal starts at First Goal again.")]
     public ResearchEffect HarderWith = ResearchEffect.TypingStreak;
     public int HarderAtLevel = 2;
     [Tooltip("Two snakes at once once any one of these is researched (Typing Streak level 4 is Typing Streak IV). " +
@@ -94,13 +94,27 @@ public partial class CaptchaManager : MonoBehaviour
     [Header("Circuit Flapper (in board heights and widths)")]
     public float Gravity = 2.2f;
     public float FlapSpeed = 0.72f;
-    public float PipeSpeed = 0.33f;
-    public float PipeGap = 0.34f;
-    public float PipeWidth = 0.13f;
-    public float PipeSpacing = 0.6f;
-    [Tooltip("Pipe spacing with the gun (farther apart, to have time to shoot).")]
-    public float GunPipeSpacing = 0.85f;
+    [FormerlySerializedAs("PipeSpeed")] public float CircuitSpeed = 0.33f;
+    [FormerlySerializedAs("PipeGap")] public float CircuitGap = 0.34f;
+    [FormerlySerializedAs("PipeWidth")] public float CircuitWidth = 0.13f;
+    [FormerlySerializedAs("PipeSpacing")] public float CircuitSpacing = 0.6f;
+    [Tooltip("Circuit spacing in Circuit Crusher (farther apart, to have time to throw eggs).")]
+    [FormerlySerializedAs("GunPipeSpacing")] public float CrusherSpacing = 0.85f;
     public float BulletSpeed = 1.3f;
+    [Tooltip("Chance that a circuit comes in at 45 degrees (half lean left, half lean right).")]
+    [Range(0f, 1f)] public float AngledChance = 0.2f;
+    [Tooltip("Angled circuits in one play at most.")]
+    public int MaxAngled = 2;
+    [Tooltip("Plays of this captcha (won or lost, either version) before any circuit comes in at an angle.")]
+    public int AngledAfterPlays = 2;
+
+    [Header("Circuit Crusher, once it was won at Max Goal (the goal starts over, red walls get lives)")]
+    [Tooltip("How likely a red wall is to have 1, 2, 3, 4 or 5 lives (they don't have to add up to 100).")]
+    public float[] WallLivesChances = { 5f, 20f, 50f, 20f, 5f };
+    [Tooltip("How fast these circuits move (slower than Circuit Speed, to have time for more eggs).")]
+    public float WallLivesSpeed = 0.26f;
+    [Tooltip("Extra space before a circuit for each life of its wall after the first.")]
+    public float SpacePerWallLife = 0.1f;
 
     [Header("Bonuses")]
     [Tooltip("How long a multiplier bonus multiplies all data mined.")]
@@ -198,7 +212,7 @@ public partial class CaptchaManager : MonoBehaviour
     public Color EdgeColor = new Color(1f, 1f, 1f, 0.8f);
     public Color PlayerColor = Color.white;
     public Color FruitColor = new Color(0.22f, 1f, 0.08f, 1f);
-    public Color PipeColor = new Color(0.22f, 1f, 0.08f, 1f);
+    [FormerlySerializedAs("PipeColor")] public Color CircuitColor = new Color(0.22f, 1f, 0.08f, 1f);
     public Color BarrierColor = new Color(1f, 0.15f, 0.2f, 1f);
 
     [Header("Parts (filled in when it's made)")]
@@ -228,6 +242,8 @@ public partial class CaptchaManager : MonoBehaviour
     private int _lives, _goal;
     private float _nextAt = -1f, _endAt, _stepTimer;
     private int _snakePlays, _snakeHardPlays, _flappyPlays, _flappyHardPlays, _bricksPlays, _pigeonPlays, _swarmPlays, _stackPlays;
+    private int _flappyGames;        // Circuit Flapper and Circuit Crusher played to the end
+    private bool _wallLives;         // Circuit Crusher was won at Max Goal: its goal started over and red walls have lives
     private Vector2 _windowHome, _homeSize, _homePivot;
     private bool _homeSaved;
 
@@ -470,6 +486,9 @@ public partial class CaptchaManager : MonoBehaviour
             _snakeHardPlays = saved.SnakeHardPlays;
             _flappyPlays = saved.FlappyPlays;
             _flappyHardPlays = saved.FlappyHardPlays;
+            _wallLives = saved.FlappyWallLives;
+            // Older saves didn't count the plays; each step took at least one.
+            _flappyGames = Mathf.Max(saved.FlappyGames, saved.FlappyPlays + saved.FlappyHardPlays);
             _bricksPlays = saved.BricksPlays;
             _pigeonPlays = saved.PigeonPlays;
             _swarmPlays = saved.SwarmPlays;
@@ -493,6 +512,8 @@ public partial class CaptchaManager : MonoBehaviour
         data.SnakeHardPlays = _snakeHardPlays;
         data.FlappyPlays = _flappyPlays;
         data.FlappyHardPlays = _flappyHardPlays;
+        data.FlappyWallLives = _wallLives;
+        data.FlappyGames = _flappyGames;
         data.BricksPlays = _bricksPlays;
         data.PigeonPlays = _pigeonPlays;
         data.SwarmPlays = _swarmPlays;
@@ -568,7 +589,7 @@ public partial class CaptchaManager : MonoBehaviour
         switch (_game)
         {
             case Game.Snake: return _harder ? "CAPTCHA: TWO SNAKES" : "CAPTCHA: SNAKE";
-            case Game.Flappy: return _harder ? "CAPTCHA: EGG BIRD" : "CAPTCHA: CIRCUIT FLAPPER";
+            case Game.Flappy: return _harder ? "CAPTCHA: CIRCUIT CRUSHER" : "CAPTCHA: CIRCUIT FLAPPER";
             case Game.Bricks: return "CAPTCHA: BRICK BOUNCE";
             case Game.Pigeon: return "CAPTCHA: ROOFTOP PIGEON";
             case Game.Swarm: return "CAPTCHA: BUG SWARM";
@@ -594,10 +615,21 @@ public partial class CaptchaManager : MonoBehaviour
     // 3 Rooftop Pigeon, 4 Bug Swarm, 5 Server Stack.
     public void Open(int game) => Open((Game)Mathf.Clamp(game + 1, (int)Game.Snake, (int)Game.Stack));
 
-    private void Open(Game game)
+    // For the developer panel: Circuit Crusher with lives on the red walls and angled circuits, without the research
+    // and the wins they take.
+    public void OpenCrusher()
     {
         if (IsOpen || _window == null) return;
-        _harder = game == Game.Snake ? TwoSnakes() : game == Game.Flappy && ResearchTree.Level(HarderWith) >= HarderAtLevel;
+        if (!_wallLives) _flappyHardPlays = 0;
+        _wallLives = true;
+        _flappyGames = Mathf.Max(_flappyGames, AngledAfterPlays);
+        Open(Game.Flappy, crusher: true);
+    }
+
+    private void Open(Game game, bool crusher = false)
+    {
+        if (IsOpen || _window == null) return;
+        _harder = game == Game.Snake ? TwoSnakes() : game == Game.Flappy && (crusher || ResearchTree.Level(HarderWith) >= HarderAtLevel);
         _game = game;
         // The goal goes up one after each win and down one after each loss (the saved "plays" are these steps).
         GoalRange(out int first, out int most);
@@ -647,7 +679,7 @@ public partial class CaptchaManager : MonoBehaviour
     // Lives at the start of the game being played.
     private int StartLives => Mathf.Max(1, _game == Game.Stack ? StackLives : Lives);
 
-    // Steps above the first goal for the game being played (Snake, two snakes, Circuit Flapper, the bird with eggs...).
+    // Steps above the first goal for the game being played (Snake, two snakes, Circuit Flapper, Circuit Crusher...).
     private int Step
     {
         get
@@ -677,6 +709,20 @@ public partial class CaptchaManager : MonoBehaviour
                 case Game.Stack: _stackPlays = value; break;
             }
         }
+    }
+
+    // One step harder after a win. Circuit Crusher won at Max Goal starts over at First Goal, with lives on its red
+    // walls from then on (a loss never takes those away).
+    private void StepUp()
+    {
+        GoalRange(out int first, out int most);
+        if (_game == Game.Flappy && _harder && !_wallLives && Step >= most - first)
+        {
+            _wallLives = true;
+            Step = 0;
+            return;
+        }
+        Step = Step + 1;
     }
 
     private void StartGame()
@@ -772,13 +818,18 @@ public partial class CaptchaManager : MonoBehaviour
             if (_stage == Stage.Check || (!_started && _lives == StartLives)) { Close(); return; }   // closed before playing
             int before = Step;
             GameStats.Captcha(false, _game.ToString(), _lives);
-            if (outOfLives) Step = Step - 1;
+            if (outOfLives)
+            {
+                Step = Step - 1;
+                if (_game == Game.Flappy) _flappyGames++;
+            }
             HideControls();
             ShowEnd(Step < before ? "No bonus this time.\n<size=75%>The next one is a little easier.</size>" : "No bonus this time.", Color.white, 1.5f);
             return;
         }
         GameStats.Captcha(true, _game.ToString(), _lives);
-        Step = Step + 1;
+        StepUp();
+        if (_game == Game.Flappy) _flappyGames++;
         RatePerformance();
         ShowWin();
     }
@@ -853,7 +904,9 @@ public partial class CaptchaManager : MonoBehaviour
         }
         else
         {
-            _info.text = $"PIPES {_passed}/{_goal}   {lives}" + (_harder ? "\n<size=75%>Crack the red walls with eggs</size>" : "");
+            string tip = !_harder ? "" : _wallLives ? "\n<size=75%>The number on a red wall is how many eggs it takes</size>" :
+                "\n<size=75%>Crack the red walls with eggs</size>";
+            _info.text = $"CIRCUITS {_passed}/{_goal}   {lives}{tip}";
         }
     }
 
@@ -1496,242 +1549,6 @@ public partial class CaptchaManager : MonoBehaviour
 
     #endregion
 
-    #region Circuit Flapper
-
-    private class Pipe
-    {
-        public float X;          // left edge, in board widths
-        public float GapY;       // gap center, in board heights (0 bottom, 1 top)
-        public bool Passed, Blocked;
-        public Image Top, Bottom, Barrier;
-    }
-
-    private RectTransform _sky;
-    private Image _bird;
-    private TextMeshProUGUI _birdHint;
-    private float _birdY, _birdVy, _pipeTimer;
-    private int _passed, _spawned;
-    private readonly List<Pipe> _pipes = new List<Pipe>();
-    private readonly List<(Image image, Vector2 at)> _bullets = new List<(Image, Vector2)>();
-    private const float BirdX = 0.25f, BirdSize = 0.06f;
-
-    private void FlappyStart()
-    {
-        _passed = _spawned = 0;
-        _pipes.Clear();
-        _bullets.Clear();
-        Rect r = _board.rect;
-        Image edge = PlaceholderShapes.AddImage(_board, "Circuit Flapper Board", PlaceholderShapes.Square, EdgeColor, new Vector2(r.width + 6f, r.height + 6f), Vector2.zero);
-        Image sky = PlaceholderShapes.AddImage(edge.rectTransform, "Inside", PlaceholderShapes.Square, BoardColor, r.size, Vector2.zero);
-        _sky = sky.rectTransform;
-        // A RectMask2D keeps pipes coming in from the right inside the board.
-        _sky.gameObject.AddComponent<RectMask2D>();
-        float h = r.height;
-        _bird = PlaceholderShapes.AddImage(_sky, "Bird", PlaceholderShapes.Square, PlayerColor, new Vector2(BirdSize * h, BirdSize * h), Vector2.zero);
-        _bird.raycastTarget = false;
-        _birdHint = MakeHint(_sky, _harder ? "TAP FLAP\n<size=70%>it throws an egg too</size>" : "TAP FLAP");
-        FlappyReset();
-    }
-
-    private void FlappyReset()
-    {
-        _started = false;
-        _birdY = 0.5f;
-        _birdVy = 0f;
-        foreach (Pipe p in _pipes) { Destroy(p.Top.gameObject); Destroy(p.Bottom.gameObject); if (p.Barrier != null) Destroy(p.Barrier.gameObject); }
-        _pipes.Clear();
-        foreach (var (image, _) in _bullets) Destroy(image.gameObject);
-        _bullets.Clear();
-        _spawned = _passed;
-        _pipeTimer = 0f;
-        PlaceBird();
-    }
-
-    private void FlappyKey()
-    {
-        if (!_started)
-        {
-            _started = true;
-            UpdateInfo();
-        }
-        if (_birdHint != null) _birdHint.gameObject.SetActive(false);
-        _birdVy = FlapSpeed;
-        Play(FlapSound, SoundType.CORRECT);
-        if (_harder)
-        {
-            // An egg, thrown forward (it spins as it flies).
-            Rect r = _sky.rect;
-            Image egg = PlaceholderShapes.AddImage(_sky, "Egg", PlaceholderShapes.PixelArt("Captcha Egg", EggArt), EggColor,
-                new Vector2(r.height * 0.032f, r.height * 0.04f), Vector2.zero);
-            egg.raycastTarget = false;
-            egg.rectTransform.DOLocalRotate(new Vector3(0f, 0f, -360f), 0.5f, RotateMode.FastBeyond360).SetLoops(-1).SetLink(egg.gameObject);
-            _bullets.Add((egg, new Vector2(BirdX + BirdSize * r.height / r.width / 2f, _birdY)));
-        }
-        if (_bird != null)
-        {
-            DOTween.Kill(_bird.rectTransform);
-            _bird.rectTransform.localScale = Vector3.one;
-            _bird.rectTransform.DOPunchScale(new Vector3(0.25f, -0.2f, 0f), 0.2f, 6).SetTarget(_bird.rectTransform).SetLink(_bird.gameObject);
-        }
-    }
-
-    private void FlappyUpdate(float dt)
-    {
-        if (!_started) return;
-        Rect r = _sky.rect;
-        float aspect = r.height / Mathf.Max(1f, r.width);   // board heights to board widths
-        _birdVy -= Gravity * dt;
-        _birdY += _birdVy * dt;
-        PlaceBird();
-
-        // New pipes, until enough are on the way.
-        float spacing = _harder ? GunPipeSpacing : PipeSpacing;
-        _pipeTimer -= dt;
-        if (_spawned < _goal && _pipeTimer <= 0f)
-        {
-            _pipeTimer = spacing / Mathf.Max(0.01f, PipeSpeed);
-            SpawnPipe();
-        }
-
-        float birdHalfW = BirdSize * aspect / 2f, birdHalf = BirdSize / 2f;
-        for (int i = _pipes.Count - 1; i >= 0; i--)
-        {
-            Pipe p = _pipes[i];
-            p.X -= PipeSpeed * dt;
-            DrawPipe(p, r);
-            // Hitting a pipe, or the red wall in its gap.
-            bool overX = BirdX + birdHalfW > p.X && BirdX - birdHalfW < p.X + PipeWidth;
-            bool inGap = _birdY - birdHalf > p.GapY - PipeGap / 2f && _birdY + birdHalf < p.GapY + PipeGap / 2f;
-            float wallX = p.X + PipeWidth * 0.25f;
-            bool atWall = BirdX + birdHalfW > wallX && BirdX - birdHalfW < wallX + PipeWidth * 0.5f;
-            if (overX && (!inGap || p.Blocked && atWall))
-            {
-                HitEffect(_sky, _bird.rectTransform.anchoredPosition);
-                LoseLife();
-                return;
-            }
-            if (!p.Passed && p.X + PipeWidth < BirdX - birdHalfW)
-            {
-                p.Passed = true;
-                _passed++;
-                SoundManager.PlaySound(SoundType.CORRECT);
-                Burst(_sky, new Vector2((p.X + PipeWidth - 0.5f) * r.width, (p.GapY - 0.5f) * r.height), PipeColor, r.height * 0.12f);
-                UpdateInfo();
-                if (_passed >= _goal)
-                {
-                    Finish(true);
-                    return;
-                }
-            }
-            if (p.X + PipeWidth < -0.05f)
-            {
-                Destroy(p.Top.gameObject);
-                Destroy(p.Bottom.gameObject);
-                if (p.Barrier != null) Destroy(p.Barrier.gameObject);
-                _pipes.RemoveAt(i);
-            }
-        }
-
-        // Bullets fly forward; one hit breaks a red wall.
-        for (int i = _bullets.Count - 1; i >= 0; i--)
-        {
-            var (image, at) = _bullets[i];
-            at.x += BulletSpeed * dt;
-            bool gone = at.x > 1.05f;
-            foreach (Pipe p in _pipes)
-            {
-                if (at.x < p.X || at.x > p.X + PipeWidth) continue;
-                bool inGap = at.y > p.GapY - PipeGap / 2f && at.y < p.GapY + PipeGap / 2f;
-                if (!inGap) { gone = true; break; }   // it hit the pipe
-                if (p.Blocked && at.x >= p.X + PipeWidth * 0.25f)
-                {
-                    p.Blocked = false;
-                    if (p.Barrier != null)
-                    {
-                        Burst(_sky, p.Barrier.rectTransform.anchoredPosition, BarrierColor, r.height * 0.15f, EffectPixels + 6);
-                        p.Barrier.gameObject.SetActive(false);
-                    }
-                    SoundManager.PlaySound(SoundType.CORRECT, 1f, 1.5f);
-                    gone = true;
-                    break;
-                }
-            }
-            if (gone)
-            {
-                // The egg cracks: yolk and shell.
-                if (at.x <= 1.05f)
-                {
-                    Vector2 spot = new Vector2((at.x - 0.5f) * r.width, (at.y - 0.5f) * r.height);
-                    Burst(_sky, spot, YolkColor, r.height * 0.07f);
-                    Burst(_sky, spot, EggColor, r.height * 0.05f, Mathf.Max(3, EffectPixels / 2));
-                }
-                Destroy(image.gameObject);
-                _bullets.RemoveAt(i);
-                continue;
-            }
-            _bullets[i] = (image, at);
-            image.rectTransform.anchoredPosition = new Vector2((at.x - 0.5f) * r.width, (at.y - 0.5f) * r.height);
-        }
-
-        if (_birdY - birdHalf < 0f || _birdY + birdHalf > 1f)
-        {
-            HitEffect(_sky, _bird.rectTransform.anchoredPosition);
-            LoseLife();
-        }
-    }
-
-    private void SpawnPipe()
-    {
-        _spawned++;
-        float margin = PipeGap / 2f + 0.08f;
-        var p = new Pipe { X = 1.02f, GapY = Random.Range(margin, 1f - margin), Blocked = _harder };
-        p.Top = PlaceholderShapes.AddImage(_sky, "Pipe Top", PlaceholderShapes.Square, PipeColor, Vector2.zero, Vector2.zero);
-        p.Bottom = PlaceholderShapes.AddImage(_sky, "Pipe Bottom", PlaceholderShapes.Square, PipeColor, Vector2.zero, Vector2.zero);
-        p.Top.raycastTarget = p.Bottom.raycastTarget = false;
-        if (_harder)
-        {
-            p.Barrier = PlaceholderShapes.AddImage(_sky, "Red Wall", PlaceholderShapes.Square, BarrierColor, Vector2.zero, Vector2.zero);
-            p.Barrier.raycastTarget = false;
-        }
-        _pipes.Add(p);
-        _bird.transform.SetAsLastSibling();
-        DrawPipe(p, _sky.rect);
-    }
-
-    private void DrawPipe(Pipe p, Rect r)
-    {
-        float w = PipeWidth * r.width;
-        float cx = (p.X + PipeWidth / 2f - 0.5f) * r.width;
-        float gapTop = p.GapY + PipeGap / 2f, gapBottom = p.GapY - PipeGap / 2f;
-        p.Top.rectTransform.sizeDelta = new Vector2(w, (1f - gapTop) * r.height);
-        p.Top.rectTransform.anchoredPosition = new Vector2(cx, ((1f + gapTop) / 2f - 0.5f) * r.height);
-        p.Bottom.rectTransform.sizeDelta = new Vector2(w, gapBottom * r.height);
-        p.Bottom.rectTransform.anchoredPosition = new Vector2(cx, (gapBottom / 2f - 0.5f) * r.height);
-        if (p.Barrier != null)
-        {
-            p.Barrier.rectTransform.sizeDelta = new Vector2(w * 0.5f, PipeGap * r.height);
-            p.Barrier.rectTransform.anchoredPosition = new Vector2(cx, (p.GapY - 0.5f) * r.height);
-        }
-    }
-
-    private void PlaceBird()
-    {
-        if (_bird == null || _sky == null) return;
-        Rect r = _sky.rect;
-        _bird.rectTransform.anchoredPosition = new Vector2((BirdX - 0.5f) * r.width, (_birdY - 0.5f) * r.height);
-        if (_birdHint != null)
-        {
-            _birdHint.gameObject.SetActive(!_started);
-            _birdHint.transform.SetAsLastSibling();
-            // Over the bird, kept inside the board on the left.
-            float half = _birdHint.rectTransform.sizeDelta.x / 2f;
-            float x = Mathf.Max(-r.width / 2f + half * 0.5f, _bird.rectTransform.anchoredPosition.x);
-            _birdHint.rectTransform.anchoredPosition = new Vector2(x, _bird.rectTransform.anchoredPosition.y + BirdSize * r.height * 0.8f);
-        }
-    }
-
-    #endregion
-
     private void LoseLife()
     {
         _lives--;
@@ -1757,7 +1574,7 @@ public partial class CaptchaManager : MonoBehaviour
     private void ClearBoard()
     {
         _snakes.Clear();
-        _pipes.Clear();
+        _circuits.Clear();
         _bullets.Clear();
         _bird = null;
         _birdHint = null;
