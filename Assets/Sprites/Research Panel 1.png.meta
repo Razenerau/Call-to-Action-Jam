@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: b97ea1c6fabbf9b4bba47f4cae21c472
+guid: 436dbc627f4b85f4cb36f396768708a7
 TextureImporter:
   internalIDToNameTable: []
   externalObjects: {}
@@ -110,7 +110,7 @@ TextureImporter:
     serializedVersion: 2
     sprites:
     - serializedVersion: 2
-      name: Research Panel_0
+      name: Research Panel 1_0
       rect:
         serializedVersion: 2
         x: 8
@@ -124,8 +124,8 @@ TextureImporter:
       physicsShape: []
       tessellationDetail: 0
       bones: []
-      spriteID: 756da7464f2a7d04fbc36b73511f0399
-      internalID: -1898261079
+      spriteID: d6468078b30195344a815e9e192f7a2d
+      internalID: -1153658937
       vertices: []
       indices: 
       edges: []
@@ -141,7 +141,7 @@ TextureImporter:
     weights: []
     secondaryTextures: []
     nameFileIdTable:
-      Research Panel_0: -1898261079
+      Research Panel 1_0: -1153658937
   mipmapLimitGroupName: 
   pSDRemoveMatte: 0
   userData: 
