@@ -110,6 +110,22 @@ public class Adding : MonoBehaviour
         return $"{scaledValue:F2} {Suffixes[suffixIndex]}";
     }
 
+    // For the research menu, where long costs shrink the text: 64.00 KB is 64 KB, and 1.50 MB is 1.5 MB. Amounts that
+    // change all the time elsewhere keep both decimals, so their width stays steady.
+    public static string FormatBytesShort(BigDouble bytes, bool byteFraction = true) => DropZeros(FormatBytes(bytes, byteFraction));
+    public static string FormatBytesTitleShort(BigDouble bytes, bool byteFraction = true) => DropZeros(FormatBytesTitle(bytes, byteFraction));
+
+    // Takes the zeros off the end of the decimals of an amount like "64.00 KB".
+    private static string DropZeros(string amount)
+    {
+        int point = amount.IndexOfAny(new[] { '.', ',' }), unit = amount.IndexOf(' ');
+        if (point < 0 || unit < point) return amount;
+        int end = unit;
+        while (amount[end - 1] == '0') end--;
+        if (end - 1 == point) end = point;
+        return amount.Substring(0, end) + amount.Substring(unit);
+    }
+
     public static string FormatBytesTitle(BigDouble bytes, bool byteFraction = true)
     {
         if (bytes == 0) return "0 Bits";

@@ -66,7 +66,7 @@ public class ResearchBox : MonoBehaviour
             ProgressText.text = done ? "DONE" : !revealed ? "" :
                 Item.PaidWithKills ? $"{Mathf.Min(tree.KillsToSpend, Item.KillsNeeded)} / {Item.KillsNeeded} kills" :
                 Item.DataNeeded <= 0 ? "FREE" :
-                $"{Adding.FormatBytes(tree.Progress(Item))} / {Adding.FormatBytes(Item.DataNeeded, false)}";
+                $"{Adding.FormatBytesShort(tree.Progress(Item))} / {Adding.FormatBytesShort(Item.DataNeeded, false)}";
 
         int bonus = tree.BonusPigeons(Item);
         if (Bonus != null) Bonus.SetActive(bonus > 0 || Item.Pigeons > 0);
