@@ -216,7 +216,7 @@ public class GameManager : MonoBehaviour {
                 if (!saved.TryGetValue(id, out UpgradeSave u)) continue;
                 _timesBought[upgrade] = u.Bought;
                 upgrade.Level = u.Bought;
-                if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
+                upgrade.CurrentUpgradeCost = upgrade.PriceAt(u.Bought);   // by today's prices, not the saved one
             }
             RefreshUpgradeButtons();
 
@@ -932,10 +932,9 @@ public class GameManager : MonoBehaviour {
     public void DevGiveUpgrade(ResourceUpgrade upgrade, int count)
     {
         if (upgrade == null || count <= 0) return;
-        BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
         upgrade.ApplyUpgrade(count);
         _timesBought[upgrade] = TimesBought(upgrade) + count;
-        upgrade.CurrentUpgradeCost *= BigDouble.Pow(growth, count);
+        upgrade.CurrentUpgradeCost = upgrade.PriceAt(upgrade.Level);
         RefreshUpgradeButtons();
         RefreshResourceTexts();
         LastPurchase = new Purchase { Count = count, Cost = 0 };
@@ -962,6 +961,21 @@ public class GameManager : MonoBehaviour {
 
     [Tooltip("Buy Max buys at most this many at once.")]
     public int MaxBuyAtOnce = 10000;
+
+    [Header("Early upgrade prices")]
+    [Tooltip("On: the first levels of every upgrade are cheaper, because each one gives less than it did before the 1.5x " +
+             "milestones. Off: the upgrades' own prices from the start.")]
+    public bool CheaperEarlyLevels = true;
+    [Tooltip("The first level's share of its own price (0.1: a tenth). It rises a little each level. 0.1 gets to the first " +
+             "protest about as fast as before the milestones; higher is slower.")]
+    [Range(0.01f, 1f)] public float FirstLevelPriceShare = 0.1f;
+    [Tooltip("From this level on, upgrades cost their own price.")]
+    public int FullPriceLevel = 100;
+
+    // The share of its own price an upgrade costs at this level.
+    public double EarlyPriceShare(int level) =>
+        !CheaperEarlyLevels || level >= FullPriceLevel ? 1.0
+            : System.Math.Pow(Mathf.Clamp(FirstLevelPriceShare, 0.01f, 1f), 1.0 - level / (double)FullPriceLevel);
 
     [Header("Pixel look (shows in a browser build, not in the editor)")]
     [Tooltip("The whole game, every screen and window, is drawn with fewer, bigger pixels that the browser scales up " +
@@ -1226,7 +1240,6 @@ public class GameManager : MonoBehaviour {
     private int Buy(ResourceUpgrade upgrade, UpgradeButtonReferences buttonRef, int most)
     {
         // Count what fits first, using only numbers (each one costs more than the one before).
-        BigDouble growth = 1 + upgrade.CostIncreaseMultiplierPerPurchase;
         BigDouble cost = upgrade.CurrentUpgradeCost, total = 0, left = CurrentResourceCount;
         int count = 0;
         if (!upgrade.HasEnoughPigeons) return 0;
@@ -1234,8 +1247,8 @@ public class GameManager : MonoBehaviour {
         {
             left -= cost;
             total += cost;
-            cost *= growth;
             count++;
+            cost = upgrade.PriceAt(upgrade.Level + count);
         }
         if (count == 0) return 0;
 

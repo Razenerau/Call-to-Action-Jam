@@ -17,7 +17,7 @@ public class InitializeUpgrades : MonoBehaviour
             GameObject go = Instantiate(UIToSpawn, spawnParent);
 
             // Reset current cost back to initial starting cost
-            upgrades[currentIndex].CurrentUpgradeCost = upgrades[currentIndex].OrignalUpgradeCost;
+            upgrades[currentIndex].CurrentUpgradeCost = upgrades[currentIndex].PriceAt(0);
             // Upgrades are assets, so in the editor their level would carry over from the last Play: start at 0
             // (a saved game puts it back, see GameManager).
             upgrades[currentIndex].Level = 0;

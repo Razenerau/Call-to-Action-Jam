@@ -103,6 +103,16 @@ public abstract class ResourceUpgrade : ScriptableObject
         return adds;
     }
 
+    // The price of the next level from `level`: the original one, going up by the same share each level. The first levels
+    // are cheaper (GameManager > Early upgrade prices), because they give less than they did before the milestones.
+    public BigDouble PriceAt(int level)
+    {
+        level = Mathf.Max(0, level);
+        BigDouble price = OrignalUpgradeCost * BigDouble.Pow(1 + CostIncreaseMultiplierPerPurchase, level);
+        GameManager game = GameManager.instance;
+        return game != null ? price * game.EarlyPriceShare(level) : price;
+    }
+
     // What buying `times` more levels changes in all, from the level now, with the milestones on the way.
     public BigDouble AmountFor(int times) => TotalAt(Level + times) - TotalAt(Level);
 
