@@ -28,7 +28,10 @@ public class SaveData
     public double PerClickM; public long PerClickE;      // data per key
 
     public List<UpgradeSave> Upgrades = new List<UpgradeSave>();
-    public bool UpgradeMilestones;                       // false in saves from before the 1.5x every 25 levels (added when they load)
+    // How the data per key and per second came from the upgrades' levels. Saves with an older number get them worked out
+    // again from the levels when they load (2: 1.5x every 25 levels, with the same totals as before at 100, 200...).
+    public const int CurrentUpgradeFormula = 2;
+    public int UpgradeFormula;
 
     public bool CityUnlocked;                            // Key Loggers bought
     public double MinedSinceCityOpened;                   // data mined since the city opened (the first protest waits for some)
@@ -197,7 +200,7 @@ public static class SaveGame
             Split(upgrade.CurrentUpgradeCost, out u.CostM, out u.CostE);
             data.Upgrades.Add(u);
         }
-        data.UpgradeMilestones = true;
+        data.UpgradeFormula = SaveData.CurrentUpgradeFormula;
 
         if (KeyboardManager.Instance != null) data.StreakCount = KeyboardManager.Instance.StreakCount;
         if (ResearchTree.Instance != null) ResearchTree.Instance.Capture(data);

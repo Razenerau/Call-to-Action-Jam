@@ -16,7 +16,7 @@ public class ResourceUpgradePerSecondPerClick : ResourceUpgrade
 
     // Bought `times` times at once: one timer for all of them, not one each.
     public override void ApplyUpgrade(int times) {
-        // Levels past a prestige (level 100...) add much more: see Prestige Every.
+        // See Prestige and Milestones on the upgrade.
         BigDouble amount = AmountFor(times);
         Level += times;
 

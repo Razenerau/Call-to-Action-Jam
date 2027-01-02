@@ -23,11 +23,16 @@ public abstract class ResourceUpgrade : ScriptableObject
     public string UpgradeButtonDescription;
 
     [Header("Prestige")]
-    [Tooltip("At this level (and every this many levels after it) the panel the upgrade is written on changes color (GameManager's Prestige " +
-             "Colors) and each level from then on adds much more. 0: never.")]
+    [Tooltip("At this level (and every this many levels after it) the panel the upgrade is written on changes (GameManager's Prestige " +
+             "Designs). 0: never.")]
     public int PrestigeEvery = 100;
-    [Tooltip("Each prestige multiplies what one level adds by this (10: level 101 adds 10 times what level 1 did).")]
+    [Tooltip("How fast the upgrade grows: what each prestige's levels give in all is this many times the one before. The totals at " +
+             "level 100, 200, 300... are always Upgrade Amount x 100, x 1,100, x 11,100... (with 10), whatever the steps and " +
+             "milestones below are.")]
     public float PrestigeAmountTimes = 10f;
+    [Tooltip("What one level adds goes up every this many levels (50: twice per prestige). By how much is worked out from the " +
+             "totals above, so a level adds less than Upgrade Amount at first: the milestones make up for it.")]
+    public int AmountStepEvery = 50;
 
     // 0 before the first prestige, 1 from level 100, 2 from level 200...
     public int PrestigeTier => PrestigeEvery > 0 ? Mathf.Max(0, Level) / PrestigeEvery : 0;
@@ -45,25 +50,58 @@ public abstract class ResourceUpgrade : ScriptableObject
     // The level of the next milestone (0: none).
     public int NextMilestone => MilestoneEvery > 0 ? (Mathf.Max(0, Level) / MilestoneEvery + 1) * MilestoneEvery : 0;
 
-    // Everything `level` levels give, without and with the milestones.
-    public BigDouble PlainTotalAt(int level)
+    // Everything `level` levels give, without the milestones, and what the next level adds.
+    //
+    // At each prestige the total has to be what it was when every level past a prestige added 10 times more: 100, 1,100,
+    // 11,100... times Upgrade Amount. Taking the milestones out of that gives what the levels of each prestige add
+    // together, and that's split into steps that keep growing.
+    private BigDouble Plain(int level, out BigDouble adds)
     {
-        BigDouble sum = 0;
-        for (int at = 0; at < level;)
+        level = Mathf.Max(0, level);
+        adds = UpgradeAmount;
+        if (PrestigeEvery <= 0) return UpgradeAmount * level;
+        int step = AmountStepEvery > 0 && PrestigeEvery % AmountStepEvery == 0 ? AmountStepEvery : PrestigeEvery;
+        int steps = PrestigeEvery / step;
+        BigDouble sum = 0, before = 0;
+        for (int tier = 0; ; tier++)
         {
-            int inTier = PrestigeEvery > 0 ? Mathf.Min(level - at, PrestigeEvery - at % PrestigeEvery) : level - at;
-            sum += AmountAtLevel(at) * inTier;
-            at += inTier;
+            BigDouble levels = TierAdds(tier);
+            // Each step grows as much as the prestiges do (the first prestige: as much as the second grows).
+            BigDouble growth = tier == 0 ? TierAdds(1) / levels : levels / before;
+            double ratio = System.Math.Pow(System.Math.Max(1.0, growth.ToDouble()), 1.0 / steps), shares = 0;
+            for (int i = 0; i < steps; i++) shares += System.Math.Pow(ratio, i);
+            adds = levels / (step * shares);
+            for (int i = 0; i < steps; i++)
+            {
+                int left = level - tier * PrestigeEvery - i * step;
+                sum += adds * Mathf.Min(left, step);
+                if (left < step) return sum;
+                adds *= ratio;
+            }
+            before = levels;
         }
-        return sum;
     }
 
-    public BigDouble TotalAt(int level) =>
-        PlainTotalAt(level) * BigDouble.Pow(MilestoneTimes, MilestoneEvery > 0 ? Mathf.Max(0, level) / MilestoneEvery : 0);
+    // What the levels of a prestige add together, without the milestones.
+    private BigDouble TierAdds(int tier)
+    {
+        BigDouble start = 0;
+        for (int i = 0; i < tier; i++) start += UpgradeAmount * PrestigeEvery * BigDouble.Pow(PrestigeAmountTimes, i);
+        BigDouble end = start + UpgradeAmount * PrestigeEvery * BigDouble.Pow(PrestigeAmountTimes, tier);
+        return end / Milestones((tier + 1) * PrestigeEvery) - start / Milestones(tier * PrestigeEvery);
+    }
+
+    private BigDouble Milestones(int level) => BigDouble.Pow(MilestoneTimes, MilestoneEvery > 0 ? Mathf.Max(0, level) / MilestoneEvery : 0);
+
+    // Everything `level` levels give.
+    public BigDouble TotalAt(int level) => Plain(level, out _) * Milestones(level);
 
     // What the next level bought from `level` adds (a milestone it reaches comes on top).
-    public BigDouble AmountAtLevel(int level) =>
-        UpgradeAmount * BigDouble.Pow(PrestigeAmountTimes, PrestigeEvery > 0 ? Mathf.Max(0, level) / PrestigeEvery : 0);
+    public BigDouble AmountAtLevel(int level)
+    {
+        Plain(level, out BigDouble adds);
+        return adds;
+    }
 
     // What buying `times` more levels changes in all, from the level now, with the milestones on the way.
     public BigDouble AmountFor(int times) => TotalAt(Level + times) - TotalAt(Level);

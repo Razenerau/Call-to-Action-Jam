@@ -14,7 +14,7 @@ public class ResourceUpgradePerClick : ResourceUpgrade
     // Bought `times` times at once. (The upgrade sound is played by GameManager, once per purchase.)
     public override void ApplyUpgrade(int times)
     {
-        // Levels past a prestige (level 100...) add much more: see Prestige Every.
+        // See Prestige and Milestones on the upgrade.
         GameManager.instance.ResourcePerClickUpgrade += AmountFor(times);
         Level += times;
 

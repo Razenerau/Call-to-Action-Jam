@@ -205,6 +205,7 @@ public class GameManager : MonoBehaviour {
             SaveData data = SaveGame.Loaded;
             CurrentResourceCount = SaveGame.Join(data.DataM, data.DataE);
             TotalResourceCount = SaveGame.Join(data.TotalM, data.TotalE);
+            BigDouble startPerClick = ResourcePerClickUpgrade;   // what a key gives without upgrades
             ResourcePerClickUpgrade = SaveGame.Join(data.PerClickM, data.PerClickE);
             BigDouble perSecond = SaveGame.Join(data.PerSecondM, data.PerSecondE);
 
@@ -216,11 +217,6 @@ public class GameManager : MonoBehaviour {
                 _timesBought[upgrade] = u.Bought;
                 upgrade.Level = u.Bought;
                 if (u.Bought > 0) upgrade.CurrentUpgradeCost = SaveGame.Join(u.CostM, u.CostE);
-                // A save from before the milestones: what they give for the levels it has (once).
-                if (data.UpgradeMilestones || u.Bought <= 0) continue;
-                BigDouble milestones = upgrade.TotalAt(u.Bought) - upgrade.PlainTotalAt(u.Bought);
-                if (upgrade is ResourceUpgradePerSecondPerClick) perSecond += milestones;
-                else ResourcePerClickUpgrade += milestones;
             }
             RefreshUpgradeButtons();
 
@@ -229,6 +225,19 @@ public class GameManager : MonoBehaviour {
             BigDouble pigeons = tree != null && data.Pigeons != null ? (BigDouble)(data.Pigeons.Count * tree.PigeonBytesPerSecond) : 0;
             if (pigeons > perSecond) pigeons = perSecond;
             BigDouble bought = perSecond - pigeons;
+            // A save from before the upgrades' formula changed: what its levels give now (once).
+            if (data.UpgradeFormula != SaveData.CurrentUpgradeFormula)
+            {
+                ResourcePerClickUpgrade = startPerClick;
+                bought = 0;
+                foreach (var (_, upgrade) in AllUpgrades())
+                {
+                    BigDouble total = upgrade.TotalAt(upgrade.Level);
+                    if (upgrade is ResourceUpgradePerSecondPerClick) bought += total;
+                    else ResourcePerClickUpgrade += total;
+                }
+                perSecond = bought + pigeons;
+            }
 
             // All the passive income bought so far, from one timer.
             if (bought > 0 && ResourcePerSecondObjectToSpawn != null)
@@ -1079,6 +1088,8 @@ public class GameManager : MonoBehaviour {
     public bool BoldIncreaseNumber = true;
     [Tooltip("Size of those numbers compared to the rest of the text (1.2: 20% bigger).")]
     public float IncreaseNumberSize = 1.2f;
+    [Tooltip("On: those numbers have a color of their own (Increase Number Color). Off: the same color as the rest of their line.")]
+    public bool ColorIncreaseNumber = false;
     [Tooltip("Color of those numbers: the same at every prestige (plain, colored and rainbow panels).")]
     public Color IncreaseNumberColor = new Color(0.4f, 1f, 0.3f, 1f);
     [Tooltip("A dark outline around the upgrade's description text (0: none), so the number reads on every panel, " +
@@ -1117,9 +1128,9 @@ public class GameManager : MonoBehaviour {
     [Tooltip("Confetti bits that burst out of the panel (0: none), their size and how far they fly.")]
     public int PrestigeConfetti = 22;
     public float PrestigeConfettiSize = 16f, PrestigeConfettiDistance = 320f;
-    [Tooltip("Text that pops up over the upgrade ({0}: the prestige number, {1}: how many times more each level adds). " +
+    [Tooltip("Text that pops up over the upgrade ({0}: the prestige number, {1}: how much this milestone multiplies the total by). " +
              "Empty: none.")]
-    public string PrestigeLabel = "PRESTIGE {0}!\n<size=60%>x{1} PER LEVEL</size>";
+    public string PrestigeTitle = "PRESTIGE {0}!\n<size=60%>x{1} TOTAL</size>";
     [Tooltip("The upgrade sound plays this many times, each a little higher (a rising chord), this many seconds apart.")]
     public int PrestigeSoundSteps = 3;
     public float PrestigeSoundPitch = 1.2f, PrestigeSoundPitchStep = 0.25f, PrestigeSoundGap = 0.12f;

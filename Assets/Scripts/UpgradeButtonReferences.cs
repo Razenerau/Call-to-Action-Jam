@@ -35,6 +35,7 @@ public class UpgradeButtonReferences : MonoBehaviour
     private int _shownLevel = -1;
     private Color? _numberColor;       // once the panel's look is known
     private Color _milestoneColor;
+    private readonly Dictionary<TextMeshProUGUI, float> _largest = new Dictionary<TextMeshProUGUI, float>();   // font sizes set in the prefab
 
     private bool _waitingForPigeons;
     // The price text's own settings, put back once the pigeons are there.
@@ -174,11 +175,15 @@ public class UpgradeButtonReferences : MonoBehaviour
             if (game == null || game.DescriptionOutlineWidth <= 0f) continue;
             line.outlineWidth = game.DescriptionOutlineWidth;
             line.outlineColor = game.DescriptionOutlineColor;
+            // TextMeshPro gives the outlined text a new material without the list's mask (it showed over the top of the
+            // screen once its box was scrolled away): this puts the mask back on it.
+            line.SetMaterialDirty();
         }
         // The milestone keeps its own color unless it reads worse here than on the plain panel.
         if (MilestoneText != null)
             MilestoneText.color = LeastContrast(_milestoneColor, panels) >= Contrast(_milestoneColor, PanelOwnColor) * 0.9f ? _milestoneColor : text;
-        _numberColor = game != null ? NumberColor(game, panels, text) : (Color?)null;
+        _numberColor = game != null && game.ColorIncreaseNumber ? NumberColor(game, panels, text) : (Color?)null;
+        FitTexts();
         WriteAmounts();
         if (reached && game != null) PrestigeReached(game, tier);
     }
@@ -199,15 +204,57 @@ public class UpgradeButtonReferences : MonoBehaviour
         }
     }
 
-    // An amount in bold and its own color (GameManager > Upgrade prestige): the first of Increase Number Color and then
-    // Increase Number Colors that reaches Increase Number Min Contrast on this panel (or the one with the most contrast
+    // Each text stays on one line, in the size at which the longest one fits, so every box has the same size.
+    private void FitTexts()
+    {
+        if (ResourceUpgrade == null) return;
+        string longest = Styled("1023.99 MB");
+        float size = Mathf.Min(SizeFor(UpgradeDescriptionText, string.Format(AddFormat, longest, "click")),
+            SizeFor(TotalText, string.Format(TotalFormat, longest, "click")));
+        OneLine(UpgradeDescriptionText, size);
+        OneLine(TotalText, size);
+        OneLine(MilestoneText, SizeFor(MilestoneText, string.Format(MilestoneFormat, ResourceUpgrade.MilestoneTimes.ToString("0.##"), 999)));
+    }
+
+    // The biggest font size at which `longest` fits next to the text's margins (at most the one set in the prefab).
+    private float SizeFor(TextMeshProUGUI line, string longest)
+    {
+        if (line == null) return float.MaxValue;
+        if (!_largest.TryGetValue(line, out float most)) _largest[line] = most = line.enableAutoSizing ? line.fontSizeMax : line.fontSize;
+        line.enableWordWrapping = false;
+        line.enableAutoSizing = false;
+        line.fontSize = most;
+        float margins = line.margin.x + line.margin.z;   // the preferred width has them too
+        float width = line.GetPreferredValues(longest, float.PositiveInfinity, float.PositiveInfinity).x - margins;
+        float room = line.rectTransform.rect.width - margins;
+        return width > room && width > 0f ? most * room / width : most;
+    }
+
+    // Anything longer still shrinks instead of leaving the box.
+    private static void OneLine(TextMeshProUGUI line, float size)
+    {
+        if (line == null) return;
+        line.fontSizeMax = size;
+        line.fontSizeMin = Mathf.Min(line.fontSizeMin, size * 0.5f);
+        line.fontSize = size;
+        line.enableAutoSizing = true;
+    }
+
+    // An amount in bold and, with Color Increase Number, its own color (GameManager > Upgrade
+    // prestige): the first of Increase Number Color and then Increase Number Colors that reaches Increase Number Min Contrast on this panel (or the one with the most contrast
     // if none does).
     private string Number(BigDouble amount)
     {
-        string number = amount == 0 ? "0 Bytes" : Adding.FormatBytesShort(amount);
+        // No decimals from 100 Bytes on, so those aren't longer than every other amount.
+        return Styled(amount == 0 ? "0 Bytes" : Adding.FormatBytesShort(amount, amount < 100 || amount >= 1024));
+    }
+
+    private string Styled(string number)
+    {
         GameManager game = GameManager.instance;
-        if (game == null || _numberColor == null) return number;
-        string start = $"<color=#{ColorUtility.ToHtmlStringRGB(_numberColor.Value)}>", end = "</color>";
+        if (game == null) return number;
+        string start = "", end = "";
+        if (_numberColor != null) { start = $"<color=#{ColorUtility.ToHtmlStringRGB(_numberColor.Value)}>"; end = "</color>"; }
         if (game.BoldIncreaseNumber) { start = "<b>" + start; end += "</b>"; }
         if (!Mathf.Approximately(game.IncreaseNumberSize, 1f))
         {
@@ -378,7 +425,7 @@ public class UpgradeButtonReferences : MonoBehaviour
         Transform top = canvas != null ? canvas.rootCanvas.transform : transform;
         bool rainbow = _design != null && _design.RainbowBehind;
         for (int i = 0; i < game.PrestigeConfetti; i++) Confetti(top, area.position, i % 3 == 0 ? Color.white : rainbow ? Color.HSVToRGB(i / (float)game.PrestigeConfetti, 0.85f, 1f) : c, game);
-        if (!string.IsNullOrEmpty(game.PrestigeLabel)) FloatLabel(top, area, string.Format(game.PrestigeLabel, tier, ResourceUpgrade.PrestigeAmountTimes), c);
+        if (!string.IsNullOrEmpty(game.PrestigeTitle)) FloatLabel(top, area, string.Format(game.PrestigeTitle, tier, ResourceUpgrade.MilestoneTimes.ToString("0.##")), c);
         for (int i = 0; i < Mathf.Max(1, game.PrestigeSoundSteps); i++)
         {
             float pitch = game.PrestigeSoundPitch + game.PrestigeSoundPitchStep * i;
