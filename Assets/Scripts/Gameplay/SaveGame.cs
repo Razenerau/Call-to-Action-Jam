@@ -51,6 +51,8 @@ public class SaveData
     public int ResearchKillsEarned;                      // protesters killed in protest rounds (research spends them)
     public int ResearchKillsSpent;                       // ...and how many of them research has spent
     public int SnakePlays, SnakeHardPlays, FlappyPlays, FlappyHardPlays;
+    public int FlappyGames;                              // Circuit Flapper and Circuit Crusher played to the end
+    public bool FlappyWallLives;                         // Circuit Crusher was won at its highest goal: red walls have lives
     public int BricksPlays, PigeonPlays, SwarmPlays, StackPlays;   // the newer captchas' steps (their goal grows)
     public int ProtestRounds;                            // protest rounds played (the first one comes sooner)
     public int ProtestRoundsWon;                         // protest rounds that cleared their area (the board grows)
